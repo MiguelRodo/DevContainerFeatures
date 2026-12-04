@@ -15,7 +15,7 @@ Installs FIt-SNE (Fast Interpolation-based t-SNE) by compiling from source.
 
 | Options Id | Description | Type | Default Value |
 |-----|-----|-----|-----|
-| version | FIt-SNE version or commit SHA to install. | string | latest |
+| version | FIt-SNE version or commit SHA to install. Use latest to opt into the current default branch. | string | 1.2.1 |
 
 
 
