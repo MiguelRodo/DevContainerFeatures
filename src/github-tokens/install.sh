@@ -82,15 +82,35 @@ ELEVATE_GITHUB_TOKEN=$ELEVATE_GITHUB_TOKEN
 OVERRIDE_GITHUB_TOKEN=$OVERRIDE_GITHUB_TOKEN
 EOF
 
-    # Write post-create script idempotently
+    # Install system-wide profile.d hook (covers all login shells: sh, dash, ash, bash, zsh)
+    mkdir -p /etc/profile.d
+    cat > /etc/profile.d/github-tokens.sh << 'EOF'
+# Sync GitHub authentication tokens (managed by github-tokens DevContainer feature)
+if [ -r /usr/local/bin/github-tokens-github-pat ]; then
+    . /usr/local/bin/github-tokens-github-pat
+fi
+EOF
+    chmod 644 /etc/profile.d/github-tokens.sh
+
+    # Hook interactive non-login bash shells system-wide
+    for bashrc_sys in /etc/bash.bashrc /etc/bashrc; do
+        if [ -f "$bashrc_sys" ] && ! grep -q '/etc/profile.d/github-tokens.sh' "$bashrc_sys"; then
+            printf '\n[ -r /etc/profile.d/github-tokens.sh ] && . /etc/profile.d/github-tokens.sh\n' >> "$bashrc_sys"
+        fi
+    done
+
+    # Hook zsh shells (interactive and non-interactive) system-wide if zsh config dir exists
+    if [ -d /etc/zsh ]; then
+        touch /etc/zsh/zshenv
+        if ! grep -q '/etc/profile.d/github-tokens.sh' /etc/zsh/zshenv; then
+            printf '\n[ -r /etc/profile.d/github-tokens.sh ] && . /etc/profile.d/github-tokens.sh\n' >> /etc/zsh/zshenv
+        fi
+    fi
+
+    # Write post-create script idempotently (keeps ~/.bashrc.d compatibility)
     cat > "$PATH_POST_CREATE_COMMAND" << 'EOF'
 #!/usr/bin/env bash
 /usr/local/bin/github-tokens-bashrc-d || echo "[ERROR] Failed to run github-tokens-bashrc-d"
-if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1; then
-    sudo /usr/local/bin/github-tokens-github-pat || echo "[ERROR] Failed to run github-tokens-github-pat"
-else
-    /usr/local/bin/github-tokens-github-pat || echo "[ERROR] Failed to run github-tokens-github-pat"
-fi
 mkdir -p "$HOME/.bashrc.d" && cp /usr/local/bin/github-tokens-github-pat "$HOME/.bashrc.d/github-tokens-github-pat"
 EOF
     chmod 755 "$PATH_POST_CREATE_COMMAND"
