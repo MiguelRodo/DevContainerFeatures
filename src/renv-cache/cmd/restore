@@ -181,19 +181,24 @@ sync_renv_version() {
             }
         "
     else
-        echo "[INFO] No renv version found in renv.lock. Installing latest renv."
-        Rscript -e "install.packages('renv', repos = c(CRAN = 'https://cloud.r-project.org'))"
+        echo "[INFO] No renv version found in renv.lock. Ensuring renv is installed."
+        Rscript -e "if (!requireNamespace('renv', quietly = TRUE)) install.packages('renv', repos = c(CRAN = 'https://cloud.r-project.org'))"
     fi
 }
 
-# Function to install renvvv
+# Function to install renvvv (skipping download if already available)
 install_renvvv() {
-    echo "[INFO] Installing renvvv..."
-    # Ensure remotes is installed
-    Rscript -e "if (!requireNamespace('remotes', quietly = TRUE)) install.packages('remotes', repos = 'https://cloud.r-project.org')"
-    
-    # Install renvvv matching install.sh
-    Rscript -e "remotes::install_github('MiguelRodo/renvvv@*release', upgrade = 'never')"
+    echo "[INFO] Checking renvvv..."
+    Rscript -e "
+        if (requireNamespace('renvvv', quietly = TRUE)) {
+            message('[OK] renvvv is already installed.')
+            quit(status = 0)
+        }
+        if (!requireNamespace('remotes', quietly = TRUE)) {
+            install.packages('remotes', repos = 'https://cloud.r-project.org')
+        }
+        remotes::install_github('MiguelRodo/renvvv@*release', upgrade = 'never')
+    "
 }
 
 # Activate project
@@ -225,7 +230,7 @@ restore_renv() {
     echo "[INFO] Restoring original renv version"
     Rscript -e "
         tryCatch(
-            renv::restore(packages = 'renv', transactional = TRUE),
+            renv::restore(packages = 'renv', prompt = FALSE),
             error = function(e) {
                 message('[WARN] Restore failed: ', e)
             }
@@ -268,8 +273,10 @@ install_pkg() {
 }
 
 install_pak_bioc() {
-    echo "[INFO] Installing pak and BiocManager"
-    install_pak
+    if [ "$USE_PAK" = "true" ]; then
+        echo "[INFO] Installing pak..."
+        install_pak
+    fi
     install_pkg BiocManager
 }
 
@@ -372,7 +379,7 @@ restore() {
             if (Sys.getenv('FORCE_CACHE_VERSION') == 'true' && file.exists('renv.lock')) {
                 message('[INFO] --force-cache-version enabled. Scanning global cache for available packages...')
                 cache_path <- renv::paths\$cache()
-                if (dir.exists(cache_path)) {
+                if (any(dir.exists(cache_path))) {
                     source('/usr/local/share/renv-cache/lockfile.R')
                     lf_data <- tryCatch(renv::lockfile_read('renv.lock'), error = function(e) NULL)
                     if (!is.null(lf_data) && !is.null(lf_data\$Packages)) {

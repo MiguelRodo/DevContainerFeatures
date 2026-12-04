@@ -191,35 +191,23 @@ install_renvvv_local() {
 setup_pak() {
     if [ "$USE_PAK" = "true" ]; then
         echo "[INFO] Installing pak package manager..."
-        
         for i in 1 2 3; do
-            run_rscript "
-                if (!requireNamespace('pak', quietly = TRUE)) {
-                    message('[INFO] Attempt $i to install pak...')
-                    tryCatch(
-                        renvvv::renvvv_install('pak'),
-                        error = function(e) message('[WARN] Failed to install pak: ', e\\\$message)
-                    )
-                }
-            "
+            if run_rscript "
+                if (requireNamespace('pak', quietly = TRUE)) quit(status = 0)
+                message('[INFO] Attempt $i to install pak...')
+                tryCatch(
+                    { renvvv::renvvv_install('pak'); quit(status = if (requireNamespace('pak', quietly = TRUE)) 0L else 1L) },
+                    error = function(e) { message('[WARN] Failed to install pak: ', e\\\$message); quit(status = 1L) }
+                )
+            "; then
+                break
+            fi
             sleep 1
         done
-        
-        echo "RENV_CONFIG_PAK_ENABLED=TRUE" >> ".Renviron"
 
-        for i in 1 2; do
-            run_rscript "
-                if (!requireNamespace('pak', quietly = TRUE)) {
-                    message('[INFO] Attempt $i to install pak...')
-                    tryCatch(
-                        renvvv::renvvv_install('pak'),
-                        error = function(e) message('[WARN] Failed to install pak: ', e\\\$message)
-                    )
-                }
-                try(renvvv::renvvv_install('tinytest', args_install = list(rebuild = TRUE)))
-            "
-            sleep 1
-        done
+        if ! grep -qx 'RENV_CONFIG_PAK_ENABLED=TRUE' ".Renviron" 2>/dev/null; then
+            echo "RENV_CONFIG_PAK_ENABLED=TRUE" >> ".Renviron"
+        fi
     fi
 }
 
@@ -255,15 +243,17 @@ process_lockfile_dir() {
     if [ "${INSTALL_SYSREQS}" = "true" ]; then
         if command -v apt-get >/dev/null 2>&1; then
             echo "Resolving system requirements..."
-            PKGS=$(jq -r '.Packages | keys[]' "$LOCK_PATH" | paste -sd, -)
-            OS_DIST=$(lsb_release -is | tr '[:upper:]' '[:lower:]')
-            OS_RELEASE=$(lsb_release -cs)
-            SYSREQ_URL="https://packagemanager.posit.co/__api__/repos/1/sysreqs?all=false&pkgname=${PKGS}&distribution=${OS_DIST}&release=${OS_RELEASE}"
-            APT_PKGS=$(curl -sL "$SYSREQ_URL" | jq -r '.requirements[]?.requirements?.packages[]?' | sort -u | paste -sd" " -)
-            if [ -n "$APT_PKGS" ]; then
-                export DEBIAN_FRONTEND=noninteractive
-                read -ra pkgs <<< "$APT_PKGS"
-                apt-get install -y --no-install-recommends "${pkgs[@]}"
+            PKGS=$(jq -r '.Packages // {} | keys[]' "$LOCK_PATH" 2>/dev/null | paste -sd, - || true)
+            if [ -n "$PKGS" ]; then
+                OS_DIST=$(lsb_release -is | tr '[:upper:]' '[:lower:]')
+                OS_RELEASE=$(lsb_release -cs)
+                SYSREQ_URL="https://packagemanager.posit.co/__api__/repos/1/sysreqs?all=false&pkgname=${PKGS}&distribution=${OS_DIST}&release=${OS_RELEASE}"
+                APT_PKGS=$(curl -fsSL "$SYSREQ_URL" 2>/dev/null | jq -r '.requirements[]?.requirements?.packages[]?' 2>/dev/null | sort -u | paste -sd" " - || true)
+                if [ -n "$APT_PKGS" ]; then
+                    export DEBIAN_FRONTEND=noninteractive
+                    read -ra pkgs <<< "$APT_PKGS"
+                    apt-get install -y --no-install-recommends "${pkgs[@]}" || echo "[WARN] Some system requirements failed to install; continuing."
+                fi
             fi
         else
             echo "[INFO] System requirements auto-install only supported on Debian/Ubuntu; skipping on this OS."
@@ -623,10 +613,12 @@ if [ "$CREATE_UNIFIED_LOCKFILE" = "true" ]; then
         pkg_env <- '${PKG}'
         if (nchar(pkg_env) > 0) {
             explicit_pkgs <- trimws(unlist(strsplit(pkg_env, ',')))
+            explicit_pkgs <- sub('^.*/', '', sub('[@#].*$', '', sub('/+$', '', explicit_pkgs)))
+            explicit_pkgs <- explicit_pkgs[nzchar(explicit_pkgs)]
             all_pkgs <- c(all_pkgs, explicit_pkgs)
         }
 
-        all_pkgs <- unique(all_pkgs)
+        all_pkgs <- unique(all_pkgs[nzchar(all_pkgs)])
         if (length(all_pkgs) > 0) {
             writeLines(paste0('library(', all_pkgs, ')'), '_dependencies.R')
         }
@@ -655,7 +647,7 @@ if [ "$CREATE_UNIFIED_LOCKFILE" = "true" ]; then
 
     # 4d. Take snapshot of unified original restores
     echo "[INFO] Taking unified RESTORE snapshot..."
-    DIR_UNIFIED_LOCKFILE_RESTORE="/usr/local/share/renv-cache/unified-lockfiles/restore"
+    DIR_UNIFIED_LOCKFILE_RESTORE="/usr/local/share/renv-cache/lockfiles/_unified/restore"
     mkdir -p "$DIR_UNIFIED_LOCKFILE_RESTORE"
     chown -R "${USERNAME}:${USERNAME}" "$DIR_UNIFIED_LOCKFILE_RESTORE"
     run_rscript "renv::snapshot(lockfile = '${DIR_UNIFIED_LOCKFILE_RESTORE}/renv.lock', type = 'all', force = TRUE, prompt = FALSE)"
@@ -671,7 +663,7 @@ if [ "$CREATE_UNIFIED_LOCKFILE" = "true" ]; then
         run_rscript "renvvv::renvvv_update()"
         
         echo "[INFO] Taking unified UPDATE snapshot..."
-        DIR_UNIFIED_LOCKFILE_UPDATE="/usr/local/share/renv-cache/unified-lockfiles/update"
+        DIR_UNIFIED_LOCKFILE_UPDATE="/usr/local/share/renv-cache/lockfiles/_unified/update"
         mkdir -p "$DIR_UNIFIED_LOCKFILE_UPDATE"
         chown -R "${USERNAME}:${USERNAME}" "${DIR_UNIFIED_LOCKFILE_UPDATE}"
         run_rscript "renv::snapshot(lockfile = '${DIR_UNIFIED_LOCKFILE_UPDATE}/renv.lock', type = 'all', force = TRUE, prompt = FALSE)"
@@ -711,20 +703,20 @@ if [ "$CREATE_UNIFIED_LOCKFILE" = "true" ]; then
             if (purge_strategy == 'keep-both') {
                 if (update == 'true') {
                     message('[INFO] Purging, keeping both the restore- and update-based unified lockfile packages.')
-                    add_to_keep('/usr/local/share/renv-cache/unified-lockfiles/restore/renv.lock')
-                    add_to_keep('/usr/local/share/renv-cache/unified-lockfiles/update/renv.lock')
+                    add_to_keep('/usr/local/share/renv-cache/lockfiles/_unified/restore/renv.lock')
+                    add_to_keep('/usr/local/share/renv-cache/lockfiles/_unified/update/renv.lock')
                 } else {
                     message('[INFO] Purging, keeping the restore-based unified lockfile packages only (update is false).')
-                    add_to_keep('/usr/local/share/renv-cache/unified-lockfiles/restore/renv.lock')
+                    add_to_keep('/usr/local/share/renv-cache/lockfiles/_unified/restore/renv.lock')
                 }
             }
             if (purge_strategy == 'keep-one') {
                 if (update == 'true') {
                     message('[INFO] Purging, keeping the update-based unified lockfile packages only.')
-                    add_to_keep('/usr/local/share/renv-cache/unified-lockfiles/update/renv.lock')
+                    add_to_keep('/usr/local/share/renv-cache/lockfiles/_unified/update/renv.lock')
                 } else {
                     message('[INFO] Purging, keeping the restore-based unified lockfile packages only (update is false).')
-                    add_to_keep('/usr/local/share/renv-cache/unified-lockfiles/restore/renv.lock')
+                    add_to_keep('/usr/local/share/renv-cache/lockfiles/_unified/restore/renv.lock')
                 }
             }
 

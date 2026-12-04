@@ -86,28 +86,32 @@ Rscript -e "
     base_pkgs <- rownames(installed.packages(priority = 'base'))
     pkgs <- setdiff(pkgs, c('renv', base_pkgs))
 
-    cache_path <- renv::paths\$cache()
-    cached_pkgs <- if (dir.exists(cache_path)) list.files(cache_path) else character()
+    cache_paths <- renv::paths\$cache()
+    cache_paths <- cache_paths[nzchar(cache_paths) & dir.exists(cache_paths)]
 
     install_list <- character()
 
     for (pkg in pkgs) {
-        if (pkg %in% cached_pkgs) {
-            pkg_dir <- file.path(cache_path, pkg)
+        best_ver <- NULL
+        for (cp in cache_paths) {
+            pkg_dir <- file.path(cp, pkg)
+            if (!dir.exists(pkg_dir)) next
             versions <- list.files(pkg_dir)
             valid_vers <- versions[grepl('^[0-9]+(?:\\\\.[0-9]+)*\$', versions)]
-
-            if (length(valid_vers) > 0) {
-                parsed_vers <- tryCatch(package_version(valid_vers), error = function(e) NULL)
-                if (!is.null(parsed_vers)) {
-                    latest_ver <- as.character(max(parsed_vers))
-                    
-                    # Target the specific cached version
-                    install_list <- c(install_list, paste0(pkg, '@', latest_ver))
-                    message('  - Match found:  ', pkg, ' (v', latest_ver, ')')
-                    next
-                }
+            if (length(valid_vers) == 0L) next
+            parsed_vers <- tryCatch(package_version(valid_vers), error = function(e) NULL)
+            if (is.null(parsed_vers)) next
+            cand_ver <- max(parsed_vers)
+            if (is.null(best_ver) || cand_ver > best_ver) {
+                best_ver <- cand_ver
             }
+        }
+        if (!is.null(best_ver)) {
+            latest_ver <- as.character(best_ver)
+            # Target the specific cached version
+            install_list <- c(install_list, paste0(pkg, '@', latest_ver))
+            message('  - Match found:  ', pkg, ' (v', latest_ver, ')')
+            next
         }
         # Fallback to standard installation
         install_list <- c(install_list, pkg)

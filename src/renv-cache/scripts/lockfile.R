@@ -27,7 +27,11 @@ renv_cache_force_cached_versions <- function(lock_data, cache_path) {
     return(list(lockfile = lock_data, changed = FALSE))
   }
 
-  cached_pkgs <- list.files(cache_path)
+  cache_paths <- cache_path[nzchar(cache_path) & dir.exists(cache_path)]
+  if (length(cache_paths) == 0L) {
+    return(list(lockfile = lock_data, changed = FALSE))
+  }
+
   changed <- FALSE
 
   for (pkg in names(lock_data$Packages)) {
@@ -35,39 +39,52 @@ renv_cache_force_cached_versions <- function(lock_data, cache_path) {
 
     # Only apply to standard CRAN/Bioc packages (ignore GitHub/Git/Local).
     is_standard <- is.null(pkg_info$Source) || pkg_info$Source %in% c("Repository", "CRAN", "Bioconductor")
-    if (!is_standard || !(pkg %in% cached_pkgs)) {
+    if (!is_standard) {
       next
     }
 
-    pkg_dir <- file.path(cache_path, pkg)
-    versions <- list.files(pkg_dir)
     req_ver <- pkg_info$Version
+    best_ver <- NULL
+    best_hash <- NULL
+    exact_found <- FALSE
 
-    # Only retarget when the requested version is missing from the cache.
-    if (length(versions) == 0 || req_ver %in% versions) {
+    for (cp in cache_paths) {
+      pkg_dir <- file.path(cp, pkg)
+      if (!dir.exists(pkg_dir)) next
+
+      versions <- list.files(pkg_dir)
+      if (length(versions) == 0L) next
+
+      if (!is.null(req_ver) && req_ver %in% versions) {
+        exact_found <- TRUE
+        break
+      }
+
+      valid_vers <- versions[grepl("^[0-9]+(\\.[0-9]+)*$", versions)]
+      if (length(valid_vers) == 0L) next
+
+      parsed_vers <- tryCatch(base::package_version(valid_vers), error = function(e) NULL)
+      if (is.null(parsed_vers)) next
+
+      cand_ver <- max(parsed_vers)
+      cand_ver_str <- as.character(cand_ver)
+      hashes <- list.files(file.path(pkg_dir, cand_ver_str))
+      if (length(hashes) == 0L) next
+
+      if (is.null(best_ver) || cand_ver > best_ver) {
+        best_ver <- cand_ver
+        best_hash <- hashes[1L]
+      }
+    }
+
+    if (exact_found || is.null(best_ver)) {
       next
     }
 
-    valid_vers <- versions[grepl("^[0-9]+(\\.[0-9]+)*$", versions)]
-    if (length(valid_vers) == 0) {
-      next
-    }
-
-    parsed_vers <- tryCatch(base::package_version(valid_vers), error = function(e) NULL)
-    if (is.null(parsed_vers)) {
-      next
-    }
-
-    latest_ver <- as.character(max(parsed_vers))
-    hashes <- list.files(file.path(pkg_dir, latest_ver))
-    if (length(hashes) == 0) {
-      next
-    }
-
-    target_hash <- hashes[1]
+    latest_ver <- as.character(best_ver)
     message("  - Exact v", req_ver, " missing. Retargeting ", pkg, " to cached v", latest_ver)
     lock_data$Packages[[pkg]]$Version <- latest_ver
-    lock_data$Packages[[pkg]]$Hash <- target_hash
+    lock_data$Packages[[pkg]]$Hash <- best_hash
     changed <- TRUE
   }
 

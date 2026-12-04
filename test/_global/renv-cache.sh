@@ -101,13 +101,29 @@ stopifnot(
   identical(force_roundtrip$Packages$cached$Version, "2.0.0"),
   identical(force_roundtrip$Packages$cached$Hash, "hash-20")
 )
+
+# Multi-path cache support (colon-separated RENV_PATHS_CACHE)
+cache_path_2 <- tempfile("renv-cache-second-")
+dir.create(file.path(cache_path_2, "cached", "2.5.0", "hash-25"), recursive = TRUE)
+multi_lock_data <- force_roundtrip
+multi_lock_data$Packages$cached$Version <- "1.0.0"
+multi_result <- renv_cache_force_cached_versions(
+  multi_lock_data,
+  c(cache_path, cache_path_2)
+)
+stopifnot(
+  isTRUE(multi_result$changed),
+  identical(multi_result$lockfile$Packages$cached$Version, "2.5.0"),
+  identical(multi_result$lockfile$Packages$cached$Hash, "hash-25")
+)
 EOF
 
 check "lockfile transformations use public renv round-trips" Rscript /tmp/renv-cache-lockfile-test.R
 rm -f /tmp/renv-cache-lockfile-test.R
 
-# Test that renv-restore help works
+# Test that renv-restore and copy-lockfile help work
 check "restore help works" bash -c "/usr/local/bin/renv-cache-restore --help"
+check "copy-lockfile help works" bash -c "/usr/local/bin/renv-cache-copy-lockfile --help"
 
 # Report result
 # If any of the checks above exited with a non-zero exit code, the test will fail.

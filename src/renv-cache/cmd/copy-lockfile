@@ -30,7 +30,15 @@ usage() {
 while [[ "$#" -gt 0 ]]; do
     case $1 in
         --list) ACTION="list"; shift ;;
-        -p|--project) SELECTED_PROJECT="$2"; shift 2 ;;
+        -p|--project)
+            if [ -n "${2:-}" ] && [[ "$2" != -* ]]; then
+                SELECTED_PROJECT="$2"
+                shift 2
+            else
+                echo "[ERROR] --project requires a project name argument."
+                exit 1
+            fi
+            ;;
         --update) PREFER_UPDATE=true; shift ;;
         --overwrite) OVERWRITE=true; shift ;;
         -h|--help) usage ;;
@@ -98,18 +106,25 @@ if [ "$ACTION" = "copy" ]; then
         SELECTED_PROJECT="_unified"
     fi
 
-    # Smart Fallback: If they requested the unified file but it doesn't exist
-    # (e.g. they opted out), check if there is exactly ONE project available.
-    if [ "$SELECTED_PROJECT" = "_unified" ] && [ ! -d "$CACHE_DIR/_unified" ]; then
-        PROJ_COUNT=$(find "$CACHE_DIR" -mindepth 1 -maxdepth 1 -type d | wc -l)
-        if [ "$PROJ_COUNT" -eq 1 ]; then
-            SELECTED_PROJECT=$(basename "$(find "$CACHE_DIR" -mindepth 1 -maxdepth 1 -type d)")
-            echo "[INFO] Unified lockfile disabled, but only one project exists."
-            echo "       Automatically defaulting to project: '$SELECTED_PROJECT'."
+    # Backwards-compatibility fallback for older images that stored unified
+    # lockfiles in /usr/local/share/renv-cache/unified-lockfiles
+    LEGACY_UNIFIED_DIR="/usr/local/share/renv-cache/unified-lockfiles"
+    if [ "$SELECTED_PROJECT" = "_unified" ] && [ ! -d "$CACHE_DIR/_unified" ] && [ -d "$LEGACY_UNIFIED_DIR" ]; then
+        PROJ_DIR="$LEGACY_UNIFIED_DIR"
+    else
+        # Smart Fallback: If they requested the unified file but it doesn't exist
+        # (e.g. they opted out), check if there is exactly ONE project available.
+        if [ "$SELECTED_PROJECT" = "_unified" ] && [ ! -d "$CACHE_DIR/_unified" ]; then
+            PROJ_COUNT=$(find "$CACHE_DIR" -mindepth 1 -maxdepth 1 -type d | wc -l)
+            if [ "$PROJ_COUNT" -eq 1 ]; then
+                SELECTED_PROJECT=$(basename "$(find "$CACHE_DIR" -mindepth 1 -maxdepth 1 -type d)")
+                echo "[INFO] Unified lockfile disabled, but only one project exists."
+                echo "       Automatically defaulting to project: '$SELECTED_PROJECT'."
+            fi
         fi
-    fi
 
-    PROJ_DIR="$CACHE_DIR/$SELECTED_PROJECT"
+        PROJ_DIR="$CACHE_DIR/$SELECTED_PROJECT"
+    fi
 
     if [ ! -d "$PROJ_DIR" ]; then
         echo "[ERROR] Project '$SELECTED_PROJECT' not found in cache."
