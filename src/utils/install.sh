@@ -4,9 +4,9 @@ set -e
 [ "$(id -u)" -eq 0 ] || { echo "Please run as root (or via sudo)." >&2; exit 1; }
 
 INSTALL_REPOS=${INSTALLREPOS:-true}
-REPOS_VERSION=${REPOSVERSION:-2.7.1}
+REPOS_VERSION=${REPOSVERSION:-2.8.0}
 INSTALL_SETUPMJR=${INSTALLSETUPMJR:-true}
-SETUPMJR_VERSION=${SETUPMJRVERSION:-0.7.5}
+SETUPMJR_VERSION=${SETUPMJRVERSION:-0.10.0}
 RUN_ON_START=${RUNONSTART:-false}
 
 for opt_pair in "installRepos:$INSTALL_REPOS" "installSetupmjr:$INSTALL_SETUPMJR" "runOnStart:$RUN_ON_START"; do
