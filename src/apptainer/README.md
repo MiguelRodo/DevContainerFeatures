@@ -15,6 +15,7 @@ Install Apptainer, a container system for HPC
 
 | Options Id | Description | Type | Default Value |
 |-----|-----|-----|-----|
+| version | Apptainer release version for the Debian GitHub-release fallback, or 'latest'. | string | 1.5.3 |
 | timezone | Timezone to configure in the container (required for Apptainer mounts) | string | UTC |
 
 
