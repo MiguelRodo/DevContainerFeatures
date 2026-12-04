@@ -33,12 +33,14 @@ trap cleanup EXIT
 echo "Installing dependencies..."
 case "$OS_ID" in
     ubuntu|debian)
+        export DEBIAN_FRONTEND=noninteractive
         apt-get update
         apt-get install -y --no-install-recommends \
             build-essential \
             wget \
             git \
             ca-certificates
+        rm -rf /var/lib/apt/lists/*
         ;;
     alpine)
         apk add --no-cache \
@@ -51,16 +53,19 @@ case "$OS_ID" in
         dnf install -y \
             gcc gcc-c++ make \
             wget git ca-certificates
+        dnf clean all
         ;;
     centos|rhel|rocky|almalinux)
         yum install -y \
             gcc gcc-c++ make \
             wget git ca-certificates
+        yum clean all
         ;;
     opensuse*|sles)
         zypper install -y \
             gcc gcc-c++ make \
             wget git ca-certificates
+        zypper clean
         ;;
     *)
         echo "Warning: Unknown OS '$OS_ID'. Checking for required build tools..."
@@ -78,7 +83,8 @@ cd /tmp
 
 # Install FFTW
 echo "Downloading and compiling FFTW ${FFTW_VERSION}..."
-wget "https://www.fftw.org/fftw-${FFTW_VERSION}.tar.gz"
+rm -rf "fftw-${FFTW_VERSION}" "fftw-${FFTW_VERSION}.tar.gz"
+wget --tries=3 --waitretry=2 -O "fftw-${FFTW_VERSION}.tar.gz" "https://www.fftw.org/fftw-${FFTW_VERSION}.tar.gz"
 printf '%s  %s\n' "$FFTW_SHA256" "fftw-${FFTW_VERSION}.tar.gz" | sha256sum -c -
 tar -xzf "fftw-${FFTW_VERSION}.tar.gz"
 cd "fftw-${FFTW_VERSION}"
@@ -95,6 +101,7 @@ fi
 cd /tmp
 
 # Install FIt-SNE
+rm -rf /tmp/FIt-SNE
 if [ "${FITSNE_VERSION}" = "latest" ]; then
     echo "Cloning latest FIt-SNE..."
     git clone --depth 1 https://github.com/KlugerLab/FIt-SNE.git

@@ -9,7 +9,20 @@ INSTALL_SETUPMJR=${INSTALLSETUPMJR:-true}
 SETUPMJR_VERSION=${SETUPMJRVERSION:-0.7.5}
 RUN_ON_START=${RUNONSTART:-false}
 
+for opt_pair in "installRepos:$INSTALL_REPOS" "installSetupmjr:$INSTALL_SETUPMJR" "runOnStart:$RUN_ON_START"; do
+    opt_name="${opt_pair%%:*}"
+    opt_val="${opt_pair#*:}"
+    if [ "$opt_val" != "true" ] && [ "$opt_val" != "false" ]; then
+        echo "Error: Invalid boolean value for ${opt_name}: '${opt_val}'. Must be 'true' or 'false'." >&2
+        exit 1
+    fi
+done
+
+POST_START_SCRIPT=/usr/local/bin/utils-post-start
+
 if [ "$INSTALL_REPOS" = "false" ] && [ "$INSTALL_SETUPMJR" = "false" ]; then
+    printf '#!/usr/bin/env bash\n' > "$POST_START_SCRIPT"
+    chmod +x "$POST_START_SCRIPT"
     echo "Both installRepos and installSetupmjr are false. Nothing to do."
     exit 0
 fi
@@ -43,8 +56,8 @@ install_release_binary() (
     trap 'rm -rf "$tmp"' EXIT
 
     echo "Installing ${name} ${version}..."
-    curl -fsSL "${base}/${asset}" -o "${tmp}/${asset}"
-    curl -fsSL "${base}/${checksums}" -o "${tmp}/${checksums}"
+    curl -fsSL --retry 3 --retry-delay 2 "${base}/${asset}" -o "${tmp}/${asset}"
+    curl -fsSL --retry 3 --retry-delay 2 "${base}/${checksums}" -o "${tmp}/${checksums}"
 
     expected=$(awk -v asset="$asset" '$2 == asset || $2 == "*" asset {print $1; exit}' "${tmp}/${checksums}")
     if [[ ! "$expected" =~ ^[0-9a-fA-F]{64}$ ]]; then
@@ -70,20 +83,23 @@ fi
 
 # Install runtime dependencies using the image's native package manager.
 if command -v apt-get >/dev/null 2>&1; then
+    export DEBIAN_FRONTEND=noninteractive
     apt-get update
-    apt-get install -y ca-certificates curl git jq wget
+    apt-get install -y --no-install-recommends ca-certificates curl git jq wget
     mkdir -p -m 755 /etc/apt/keyrings
-    wget -qO- https://cli.github.com/packages/githubcli-archive-keyring.gpg > /etc/apt/keyrings/githubcli-archive-keyring.gpg
+    curl -fsSL --retry 3 --retry-delay 2 https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /etc/apt/keyrings/githubcli-archive-keyring.gpg
     chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg
     echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list
     apt-get update
-    apt-get install -y gh
+    apt-get install -y --no-install-recommends gh
 elif command -v apk >/dev/null 2>&1; then
     apk add --no-cache bash ca-certificates curl git jq github-cli gcompat
 elif command -v dnf >/dev/null 2>&1; then
     dnf install -y bash ca-certificates curl git jq gh
+    dnf clean all
 elif command -v yum >/dev/null 2>&1; then
     yum install -y bash ca-certificates curl git jq gh
+    yum clean all
 elif command -v pacman >/dev/null 2>&1; then
     pacman -Sy --noconfirm bash ca-certificates curl git jq github-cli
 else
@@ -105,7 +121,6 @@ if command -v apt-get >/dev/null 2>&1; then
     rm -rf /var/lib/apt/lists/*
 fi
 
-POST_START_SCRIPT=/usr/local/bin/utils-post-start
 cat > "$POST_START_SCRIPT" << 'EOF'
 #!/usr/bin/env bash
 EOF

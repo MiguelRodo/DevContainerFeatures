@@ -34,11 +34,13 @@ copy_and_set_execute_bit() {
     local script_name="$1"
 
     if ! cp "cmd/$script_name" "/usr/local/bin/github-tokens-$script_name"; then
-        echo "Failed to copy cmd/$script_name"
+        echo "[ERROR] Failed to copy cmd/$script_name" >&2
+        exit 1
     fi
 
     if ! chmod 755 "/usr/local/bin/github-tokens-$script_name"; then
-        echo "Failed to set execute bit for /usr/local/bin/github-tokens-$script_name"
+        echo "[ERROR] Failed to set execute bit for /usr/local/bin/github-tokens-$script_name" >&2
+        exit 1
     fi
 }
 
@@ -80,15 +82,18 @@ ELEVATE_GITHUB_TOKEN=$ELEVATE_GITHUB_TOKEN
 OVERRIDE_GITHUB_TOKEN=$OVERRIDE_GITHUB_TOKEN
 EOF
 
-    # Add post-create steps:
-    # 1. Set up ~/.bashrc.d sourcing in ~/.bashrc
-    echo '/usr/local/bin/github-tokens-bashrc-d || echo "[ERROR] Failed to run github-tokens-bashrc-d"' >> "$PATH_POST_CREATE_COMMAND"
-
-    # 2. Run github-pat once to set tokens immediately
-    echo 'sudo /usr/local/bin/github-tokens-github-pat || echo "[ERROR] Failed to run github-tokens-github-pat"' >> "$PATH_POST_CREATE_COMMAND"
-
-    # 3. Copy github-pat to ~/.bashrc.d/ so it runs on every shell startup
-    echo 'mkdir -p "$HOME/.bashrc.d" && cp /usr/local/bin/github-tokens-github-pat "$HOME/.bashrc.d/github-tokens-github-pat"' >> "$PATH_POST_CREATE_COMMAND"
+    # Write post-create script idempotently
+    cat > "$PATH_POST_CREATE_COMMAND" << 'EOF'
+#!/usr/bin/env bash
+/usr/local/bin/github-tokens-bashrc-d || echo "[ERROR] Failed to run github-tokens-bashrc-d"
+if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1; then
+    sudo /usr/local/bin/github-tokens-github-pat || echo "[ERROR] Failed to run github-tokens-github-pat"
+else
+    /usr/local/bin/github-tokens-github-pat || echo "[ERROR] Failed to run github-tokens-github-pat"
+fi
+mkdir -p "$HOME/.bashrc.d" && cp /usr/local/bin/github-tokens-github-pat "$HOME/.bashrc.d/github-tokens-github-pat"
+EOF
+    chmod 755 "$PATH_POST_CREATE_COMMAND"
 
     echo "[OK] github-tokens feature installed successfully"
 }

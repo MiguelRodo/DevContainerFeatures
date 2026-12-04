@@ -10,6 +10,11 @@ if ! echo "$USERNAME" | grep -Eq '^[a-zA-Z0-9_][a-zA-Z0-9_-]*$'; then
 fi
 
 CONFIG_DIR="${PUPPETEERCONFIGDIR:-"/usr/local/share/mermaid-config"}"
+# Validate CONFIG_DIR to prevent path traversal or injection
+if [[ "$CONFIG_DIR" != /* ]] || [[ "$CONFIG_DIR" =~ (^|/)\.\.($|/) ]] || [[ "$CONFIG_DIR" =~ [[:space:]\;\|\&\>\<\$\(\)\`] ]] || [[ "$CONFIG_DIR" == "/" ]]; then
+    echo "Error: Invalid PUPPETEERCONFIGDIR '$CONFIG_DIR'. Must be a safe non-root absolute path." >&2
+    exit 1
+fi
 PUPPETEER_CONFIG="$CONFIG_DIR/puppeteer-config.json"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WRAPPER_SCRIPT="$SCRIPT_DIR/cmd/mmdc"
@@ -173,9 +178,9 @@ install_nodejs() {
     local RESOLVED_NODE_VERSION="${NODE_VERSION}"
     if [ "${NODE_VERSION}" = "lts" ]; then
         echo "[INFO] Resolving Node.js LTS version from NodeSource..."
-        RESOLVED_NODE_VERSION=$(curl -fsSL https://deb.nodesource.com/setup_lts.x | grep '^NODE_VERSION=' | cut -d'"' -f2 | cut -d'.' -f1)
+        RESOLVED_NODE_VERSION=$(curl -fsSL --retry 3 --retry-delay 2 https://deb.nodesource.com/setup_lts.x | grep '^NODE_VERSION=' | cut -d'"' -f2 | cut -d'.' -f1 || true)
         if [ -z "$RESOLVED_NODE_VERSION" ]; then
-            echo "[ERROR] Failed to resolve Node.js LTS version. Falling back to 22."
+            echo "[WARN] Failed to resolve Node.js LTS version. Falling back to 22."
             RESOLVED_NODE_VERSION="22"
         fi
         echo "[INFO] Resolved LTS version to ${RESOLVED_NODE_VERSION}.x"
@@ -184,7 +189,7 @@ install_nodejs() {
     case "$OS_ID" in
         ubuntu|debian)
             mkdir -p /usr/share/keyrings
-            curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor -o /usr/share/keyrings/nodesource.gpg
+            curl -fsSL --retry 3 --retry-delay 2 https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor --batch --yes -o /usr/share/keyrings/nodesource.gpg
             
             cat <<EOF > /etc/apt/sources.list.d/nodesource.sources
 Types: deb

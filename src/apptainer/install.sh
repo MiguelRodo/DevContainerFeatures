@@ -24,6 +24,7 @@ echo "Installing Apptainer..."
 
 case "$OS_ID" in
     ubuntu)
+        export DEBIAN_FRONTEND=noninteractive
         apt-get update
         apt-get install -y --no-install-recommends \
             ca-certificates \
@@ -31,7 +32,7 @@ case "$OS_ID" in
             gnupg \
             tzdata
         install -d -m 0755 /usr/share/keyrings
-        curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xAFE36534FC6218AE" \
+        curl -fsSL --retry 3 --retry-delay 2 "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xAFE36534FC6218AE" \
             | gpg --dearmor --batch --yes -o /usr/share/keyrings/apptainer-archive-keyring.gpg
         UBUNTU_PPA_CODENAME="${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}"
         if [ -z "$UBUNTU_PPA_CODENAME" ]; then
@@ -41,21 +42,23 @@ case "$OS_ID" in
         echo "deb [signed-by=/usr/share/keyrings/apptainer-archive-keyring.gpg] https://ppa.launchpadcontent.net/apptainer/ppa/ubuntu ${UBUNTU_PPA_CODENAME} main" \
             > /etc/apt/sources.list.d/apptainer.list
         apt-get update
-        apt-get install -y apptainer
+        apt-get install -y --no-install-recommends apptainer
         rm -rf /var/lib/apt/lists/*
         ;;
     debian)
+        export DEBIAN_FRONTEND=noninteractive
+        trap 'rm -f /tmp/apptainer.deb /tmp/libfuse3-3-compat.control /tmp/libfuse3-3_999.0.0_all.deb' EXIT
         apt-get update
         apt-get install -y --no-install-recommends \
             ca-certificates curl jq tzdata
         # Try installing apptainer from distribution repositories first (available in Debian 13+).
         # apt-get update has already been run above, so the cache is current.
         if apt-cache show apptainer >/dev/null 2>&1; then
-            apt-get install -y apptainer
+            apt-get install -y --no-install-recommends apptainer
         else
             ARCH=$(dpkg --print-architecture)
             if [ "$APPTAINER_VERSION" = "latest" ]; then
-                APPTAINER_VERSION=$(curl -fsSL https://api.github.com/repos/apptainer/apptainer/releases/latest \
+                APPTAINER_VERSION=$(curl -fsSL --retry 3 --retry-delay 2 https://api.github.com/repos/apptainer/apptainer/releases/latest \
                     | jq -r '.tag_name // empty' | sed 's/^v//')
             fi
             # 🛡️ Sentinel: Validate the version before using it in URLs or file names.
@@ -71,7 +74,7 @@ case "$OS_ID" in
                     APPTAINER_SHA256="82b0bdddf459087d202383360b8318d526ad6826c748a2f669913cc6aef9ee40"
                     ;;
                 *)
-                    RELEASE_JSON=$(curl -fsSL \
+                    RELEASE_JSON=$(curl -fsSL --retry 3 --retry-delay 2 \
                         "https://api.github.com/repos/apptainer/apptainer/releases/tags/v${APPTAINER_VERSION}")
                     APPTAINER_SHA256=$(printf '%s' "$RELEASE_JSON" \
                         | jq -r --arg name "$DEB_NAME" '.assets[] | select(.name == $name) | .digest // empty')
@@ -84,7 +87,7 @@ case "$OS_ID" in
             fi
 
             echo "Downloading Apptainer ${APPTAINER_VERSION} for ${ARCH}..."
-            curl -fL -o /tmp/apptainer.deb \
+            curl -fL --retry 3 --retry-delay 2 -o /tmp/apptainer.deb \
                 "https://github.com/apptainer/apptainer/releases/download/v${APPTAINER_VERSION}/${DEB_NAME}"
             printf '%s  %s\n' "$APPTAINER_SHA256" /tmp/apptainer.deb | sha256sum -c -
 
@@ -147,6 +150,10 @@ echo "Configuring timezone to ${TIMEZONE}..."
 # 🛡️ Sentinel: Validate TIMEZONE to prevent path traversal
 if echo "$TIMEZONE" | grep -Fq ".." || { echo "$TIMEZONE" | grep -Fq "/" && ! echo "$TIMEZONE" | grep -Eq '^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)+$'; }; then
     echo "Error: Invalid or dangerous TIMEZONE provided."
+    exit 1
+fi
+if [ ! -f "/usr/share/zoneinfo/${TIMEZONE}" ]; then
+    echo "Error: Timezone '${TIMEZONE}' not found under /usr/share/zoneinfo."
     exit 1
 fi
 
