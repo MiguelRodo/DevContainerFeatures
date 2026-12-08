@@ -69,6 +69,7 @@ cat > renv.lock << 'EOF'
 EOF
 
 check "renv.lock file created" test -f "$TEST_PROJECT_DIR/renv.lock"
+cp renv.lock /tmp/renv-cache-restore-original.lock
 
 # Initialize renv project
 echo "🔧 Initializing renv project..."
@@ -93,20 +94,28 @@ check "jsonlite exists in renv cache" bash -c "find $CACHE_DIR -type d -name 'js
 echo "✅ Found jsonlite in cache:"
 find $CACHE_DIR -type d -name 'jsonlite*' | head -5
 
-# Test cache restoration by removing the project library and restoring from cache
+# Test cache restoration by removing the installed package from the actual project library
 echo "🧹 Testing cache restoration..."
-RENV_LIB_DIR="$TEST_PROJECT_DIR/renv/library"
-if [ -d "$RENV_LIB_DIR" ]; then
-    echo "Removing project library to test cache restoration..."
-    rm -rf "$RENV_LIB_DIR"
-fi
+RENV_LIB_DIR="$(Rscript -e 'cat(renv::paths$library())' | tail -n 1)"
+check "jsonlite is in the project library" test -d "$RENV_LIB_DIR/jsonlite"
+rm -rf "$RENV_LIB_DIR/jsonlite"
+check "jsonlite removed from project library" test ! -e "$RENV_LIB_DIR/jsonlite"
 
-# Restore again - this time it should use the cache
-echo "⬇️  Restoring from cache..."
-Rscript -e "renv::restore(prompt = FALSE)"
+# Deny repository access to ensure this restore cannot download the package.
+echo "⬇️  Restoring from cache with repositories unavailable..."
+env RENV_CONFIG_REPOS_OVERRIDE="file:///nonexistent-renv-test-repository" \
+    http_proxy="http://127.0.0.1:9" https_proxy="http://127.0.0.1:9" \
+    HTTP_PROXY="http://127.0.0.1:9" HTTPS_PROXY="http://127.0.0.1:9" \
+    ALL_PROXY="http://127.0.0.1:9" NO_PROXY="" no_proxy="" \
+    Rscript -e "renv::restore(prompt = FALSE)"
 
 # Verify jsonlite is available again (restored from cache)
 check "jsonlite restored from cache" Rscript -e "if (!requireNamespace('jsonlite', quietly = TRUE)) quit(status = 1)"
+check "restored package links to the cache" bash -c \
+    'test -L "$1/jsonlite" && case "$(readlink -f "$1/jsonlite")" in /renv/cache/*/jsonlite) true ;; *) false ;; esac' _ "$RENV_LIB_DIR"
+check "restore did not modify the lockfile" cmp -s renv.lock /tmp/renv-cache-restore-original.lock
+check "restored jsonlite version matches lockfile" Rscript -e \
+    "stopifnot(as.character(packageVersion('jsonlite')) == '1.8.8')"
 
 # Verify the cache directory has appropriate permissions
 check "renv cache has correct permissions" bash -c "test -r $CACHE_DIR && test -w $CACHE_DIR && test -x $CACHE_DIR"
@@ -118,6 +127,7 @@ check "jsonlite can be loaded and used" Rscript -e "library(jsonlite); x <- toJS
 # Clean up
 cd /
 rm -rf "$TEST_PROJECT_DIR"
+rm -f /tmp/renv-cache-restore-original.lock
 
 echo "✅ All renv cache tests passed!"
 

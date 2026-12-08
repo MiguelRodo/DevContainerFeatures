@@ -302,3 +302,33 @@ If you also want GitHub token elevation on every shell startup (e.g., for intera
 ## Acknowledgments
 
 This project incorporates code from [AwesomeProject](https://github.com/rocker-org/devcontainer-features), which is licensed under the MIT License.
+
+## Integration test coverage
+
+From the repository root, run:
+
+```bash
+devcontainer features test --global-scenarios-only . --filter renv-cache-restore
+```
+
+The scenario builds the feature, downloads `jsonlite` 1.8.8 at runtime, removes
+it from the actual project library, and restores it with repositories
+unavailable and HTTP proxies set to reject connections. It checks the version,
+cache link, loadability, and unchanged lockfile. The initial download and
+feature bootstrap still need external services; the proxy check is not a
+network-namespace isolation test.
+
+This scenario does **not** establish image-time prewarming, user-facing command
+or lifecycle-hook behavior, non-root provisioning, failure recovery, cache
+misses, alternative versions, retained-workspace rebuilds, exclusions, or
+purge/unification behavior.
+
+One prewarming failure can be reproduced by configuring the scenario with
+`pkg: "jsonlite@1.8.8"`, `createUnifiedLockfile: "false"`, and
+`installSystemRequirements: false`, then running the command above with
+`miguelrodo.r-universe.dev` unavailable. In the observed run, project-local
+`renvvv` installation failed, the explicit package installation reported
+`there is no package called 'renvvv'`, and the feature build still succeeded
+without warming `jsonlite`. The subsequent runtime restore also encountered a
+permissions error under `/renv/local/source/repository` after the container
+user ID changed. These paths need dedicated regression coverage and fixes.
