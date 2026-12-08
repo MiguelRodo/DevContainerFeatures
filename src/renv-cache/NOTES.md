@@ -318,10 +318,11 @@ cache link, loadability, and unchanged lockfile. The initial download and
 feature bootstrap still need external services; the proxy check is not a
 network-namespace isolation test.
 
-This scenario does **not** establish image-time prewarming, user-facing command
-or lifecycle-hook behavior, non-root provisioning, failure recovery, cache
-misses, alternative versions, retained-workspace rebuilds, exclusions, or
-purge/unification behavior.
+This PR is a partial contribution to #319; it does **not** establish image-time
+prewarming, user-facing command or lifecycle-hook behavior, non-root
+provisioning, failure recovery, cache misses, alternative versions,
+retained-workspace rebuilds, exclusions, or purge/unification behavior. Keep
+#319 open until those behaviours have focused coverage.
 
 One prewarming failure can be reproduced by configuring the scenario with
 `pkg: "jsonlite@1.8.8"`, `createUnifiedLockfile: "false"`, and
@@ -331,10 +332,15 @@ One prewarming failure can be reproduced by configuring the scenario with
 `there is no package called 'renvvv'`, and the feature build still succeeded
 without warming `jsonlite`. The subsequent runtime restore also encountered a
 permissions error under `/renv/local/source/repository` after the container
-user ID changed. These paths need dedicated regression coverage and fixes.
+user ID changed. Track the bootstrap and independent-package failure cases
+with #322. Add acceptance coverage proving the requested package is either
+cached or reported as failed (never silently skipped), and that a deliberately
+failing package does not prevent independent packages from being installed
+and reported.
 
 Separately, running `renv-cache-restore -r` as the image's `rstudio` user on a
 fresh project with an empty lockfile in a `docker run --network none` container
 failed while trying to download `remotes` after project activation. Thus the
 offline runtime-cache test above must not be interpreted as an offline test of
-the user-facing command.
+the user-facing command. Track fixes and non-root lifecycle coverage in #322;
+test older image/workspace permission compatibility under #321.
