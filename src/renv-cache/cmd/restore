@@ -169,26 +169,24 @@ sync_renv_version() {
                 message('[INFO] Installing remotes package...')
                 install.packages('remotes', repos = 'https://cloud.r-project.org')
             }
-            installed <- tryCatch({
-                remotes::install_version('renv', version = target, upgrade = FALSE, repos = 'https://cloud.r-project.org')
-                message('[OK] renv version ', target, ' installed successfully.')
-                TRUE
-            }, error = function(e) {
-                message('[WARN] Failed to install renv version ', target, ': ', e)
-                FALSE
-            })
-            if (!installed) {
-                message('[ERROR] Could not install the pinned renv version; refusing to substitute another version.')
-                quit(status = 1)
-            }
-            if (!requireNamespace('renv', quietly = TRUE)) {
-                message('[ERROR] renv is not installed after all attempts.')
-                quit(status = 1)
-            }
+            remotes::install_version('renv', version = target, upgrade = FALSE, repos = 'https://cloud.r-project.org')
         "
     else
         echo "[INFO] No renv version found in renv.lock. Ensuring renv is installed."
         Rscript -e "options(renv.config.pak.enabled = FALSE); Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE'); if (!requireNamespace('renv', quietly = TRUE)) install.packages('renv', repos = c(CRAN = 'https://cloud.r-project.org'))"
+    fi
+}
+
+verify_renv_version() {
+    local target_version
+    target_version=$(extract_renv_version_from_lock "renv.lock")
+    if [ -n "$target_version" ]; then
+        RENV_TARGET_VERSION="$target_version" Rscript -e "
+            target <- Sys.getenv('RENV_TARGET_VERSION')
+            current <- as.character(packageVersion('renv'))
+            if (!identical(current, target))
+                stop('renv.lock requires renv ', target, ', but the active library has ', current)
+        "
     fi
 }
 
@@ -469,17 +467,9 @@ main() {
     fi
     r_lib_paths
     sync_renv_version
+    verify_renv_version
     renv_activate
-    local pinned_renv
-    pinned_renv="$(extract_renv_version_from_lock renv.lock)"
-    if [ -n "$pinned_renv" ]; then
-        RENV_TARGET_VERSION="$pinned_renv" Rscript -e "
-            actual <- as.character(getNamespaceVersion('renv'))
-            expected <- Sys.getenv('RENV_TARGET_VERSION')
-            message('[INFO] Activated renv version: ', actual)
-            if (!identical(actual, expected)) stop('Activated renv does not match the lockfile pin.')
-        "
-    fi
+    verify_renv_version
     r_lib_paths
     install_gitcreds
     install_pak_bioc

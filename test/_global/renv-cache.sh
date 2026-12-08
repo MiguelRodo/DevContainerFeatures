@@ -142,6 +142,23 @@ rm -f /tmp/renv-cache-lockfile-test.R
 check "restore help works" bash -c "/usr/local/bin/renv-cache-restore --help"
 check "copy-lockfile help works" bash -c "/usr/local/bin/renv-cache-copy-lockfile --help"
 
+project_dir="$(mktemp -d)"
+cat > "$project_dir/renv.lock" <<'EOF'
+{"R":{"Version":"4.4.0","Repositories":[{"Name":"CRAN","URL":"https://cloud.r-project.org"}]},"Packages":{"renv":{"Package":"renv","Version":"999.0.0","Source":"Repository","Repository":"CRAN"}}}
+EOF
+cp "$project_dir/renv.lock" "$project_dir/original.lock"
+if env http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 \
+    HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 \
+    ALL_PROXY=http://127.0.0.1:9 NO_PROXY= no_proxy= R_DEFAULT_INTERNET_TIMEOUT=5 \
+    renv-cache-restore --restore --directory "$project_dir" > "$project_dir/output" 2>&1; then
+    echo "Restore unexpectedly succeeded without the pinned renv version"
+    exit 1
+fi
+check "failed renv pin does not fall back or activate" bash -c \
+    '! grep -Eq "Falling back to latest renv|Activating project" "$1"' _ "$project_dir/output"
+check "failed renv pin preserves lockfile" cmp -s "$project_dir/renv.lock" "$project_dir/original.lock"
+rm -rf "$project_dir"
+
 # Report result
 # If any of the checks above exited with a non-zero exit code, the test will fail.
 reportResults

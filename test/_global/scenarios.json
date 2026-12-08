@@ -28,6 +28,15 @@
             }
         }
     },
+    "renv-cache-r40": {
+        "image": "rocker/r-ver:4.0.0@sha256:b535e8fa40eb474914d9c7fd73263b28a5c8c239ca88b53982b839055c087be8",
+        "features": {
+            "renv-cache": {
+                "restore": false,
+                "usePak": false
+            }
+        }
+    },
     "renv-cache-pak": {
         "image": "ghcr.io/rocker-org/devcontainer/r-ver:4.4",
         "features": {

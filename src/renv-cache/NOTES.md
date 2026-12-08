@@ -10,7 +10,7 @@ This significantly speeds up container rebuilds by avoiding repeated package dow
 The feature modifies the site-wide `Renviron.site` file during the build process.
 This file is located at `$R_HOME/lib/R/etc/Renviron.site` (typically `/usr/local/lib/R/etc/Renviron.site` or similar depending on R installation).
 
-Two different configurations are applied at different stages:
+The installed feature currently applies the build configuration:
 
 **During Image Build** (`scripts/r-lib.sh`):
 
@@ -21,13 +21,9 @@ RENV_PATHS_CACHE=/renv/cache
 R_LIBS=/workspaces/.local/lib/R
 ```
 
-**After Container Creation** (`scripts/r-lib-update.sh`):
-```bash
-RENV_PATHS_ROOT=/workspaces/.local/renv
-RENV_PATHS_LIBRARY_ROOT=/workspaces/.local/lib/R/library
-RENV_PATHS_CACHE=/workspaces/.cache/renv:/renv/cache
-R_LIBS=/workspaces/.local/lib/R
-```
+The repository also contains `scripts/r-lib-update.sh`, but the installed
+post-create command does not currently invoke it. Do not assume the
+workspace-first cache configuration in that script is active.
 
 #### 2. Image Build Phase
 
@@ -51,18 +47,20 @@ When the container image is built:
 
 When the container starts:
 
-1. `Renviron.site` is updated by `scripts/r-lib-update.sh` (called during post-create).
-   `RENV_PATHS_CACHE` is updated to `/workspaces/.cache/renv:/renv/cache`.
-   This creates a two-level cache: workspace-specific cache first, then the built-in cache as fallback.
-   `RENV_PATHS_ROOT` points to `/workspaces/.local/renv` for workspace-specific project data.
-2. Packages from the build cache are automatically available.
-  When renv needs a package, it first checks `/workspaces/.cache/renv`.
-  If not found, it checks `/renv/cache` (populated during build).
-  If found in either cache, renv links the package instead of reinstalling.
+The installed configuration continues to use `/renv/local` and `/renv/cache`.
+Project libraries are under `/workspaces/.local/lib/R/library`; their contents
+can persist if that location is mounted persistently. `/renv/cache` belongs to
+the image/container unless separately mounted. Do not assume the two-level
+workspace cache is active or that a container rebuild preserves `/renv/cache`.
 
 ### The `renv-cache-restore` CLI
 
 This feature also installs a built-in CLI tool, `renv-cache-restore`, which serves as a robust wrapper around `renvvv::renvvv_restore()`. It handles environment activation, ensures the correct version of `renv` is synced, and provides advanced cache-targeting capabilities.
+
+When `Packages.renv.Version` is present in `renv.lock`, the CLI now stops if
+that exact version cannot be installed or is not active after activation; it
+does not fall back to the latest version. Runtime restores do not write
+snapshots into the image's build-time lockfile directory.
 
 **Basic usage:**
 
@@ -377,6 +375,47 @@ If you also want GitHub token elevation on every shell startup (e.g., for intera
 This project incorporates code from [AwesomeProject](https://github.com/rocker-org/devcontainer-features), which is licensed under the MIT License.
 
 ## Integration test coverage
+
+### Compatibility evidence and boundaries
+
+These are observed configurations, not a promise of compatibility with all
+R, OS, Bioconductor, or renv releases:
+
+| Image and digest | OS / architecture | R / Bioconductor | Feature | Observed coverage |
+| --- | --- | --- | --- | --- |
+| `rocker/r-ver:4.0.0@sha256:b535e8fa40eb474914d9c7fd73263b28a5c8c239ca88b53982b839055c087be8` | Ubuntu 20.04 / amd64 | 4.0.0 / not installed | 1.15.7 | Build bootstrap: renv 1.3.1, renvvv 0.5.1. Runtime: renv 1.0.0, native package restore and cache reuse as a non-root user. |
+| `ghcr.io/rocker-org/devcontainer/r-ver:4.4@sha256:4e73f112147c9befd417b926e988a68f47128eb0827c582189e7eff1cc86d72f` | Ubuntu 24.04 / amd64 | 4.4.3 / not installed | 1.15.6 | Existing native `renv-cache-restore` scenario: renv 1.3.1, renvvv 0.5.1; runtime download and offline cache reuse. It exercises native renv, not the CLI. |
+
+R 4.0.0 is the oldest configuration exercised here. Ubuntu 20.04 requires
+appropriate security maintenance; this test is not a recommendation to deploy
+an unmaintained base. R 3.x is out of scope. The pinned renv 1.0.0 corresponds
+to [an existing project lockfile](https://github.com/MiguelRodo/Dem23RodoSTA2005SIntroduction/blob/9740807c3839b6d14d4d5901245396944195eb4b/renv.lock);
+the R 4.0 fixture itself is synthetic. The current
+[devcontainers base](https://github.com/MiguelRodo/devcontainers/blob/34f5bb1d3cda55f03b726fe5e0d4b6ad37768e21/.devcontainer/Dockerfile)
+uses Bioconductor 3.23, but that image and intermediate R releases have not
+been verified in this matrix.
+
+Run the bounded older-R smoke test with:
+
+```bash
+devcontainer features test --global-scenarios-only . --filter renv-cache-r40
+```
+
+The test needs network access for bootstrap and the initial package download;
+its offline step blocks repositories and proxies rather than isolating the
+network namespace. It does not establish image-time prewarming, an offline CLI
+bootstrap, retained-volume rebuilds, profile handling, or cache isolation
+across different OS/R versions. Pak combinations are tracked separately in
+#320; cache preference is not a substitute for exact restoration and is
+subject to the upstream renvvv API investigation.
+
+An already-built image retains its originally installed CLI. To obtain the
+newer feature, rebuild the devcontainer with the desired feature version;
+back up the workspace, lockfile and persistent library/cache mounts first.
+If the pinned renv version or its dependencies cannot be installed, retain
+the lockfile and use the original compatible image, or deliberately migrate
+the project after validating it. Do not silently upgrade renv to make a
+restore appear successful.
 
 From the repository root, run:
 
