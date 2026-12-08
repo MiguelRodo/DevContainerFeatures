@@ -71,6 +71,7 @@ EOF
 
 check "renv.lock file created" test -f "$TEST_PROJECT_DIR/renv.lock"
 cp renv.lock "$ORIGINAL_LOCKFILE"
+printf 'RENV_PATHS_ROOT=%s/.renv-root\n' "$TEST_PROJECT_DIR" > .Renviron
 
 # Initialize renv project
 echo "🔧 Initializing renv project..."
@@ -142,6 +143,83 @@ check "renv cache has correct permissions" bash -c "test -r $CACHE_DIR && test -
 # Test that we can use the installed package
 echo "🧪 Testing installed package functionality..."
 check "jsonlite can be loaded and used" Rscript -e "library(jsonlite); x <- toJSON(list(a=1, b=2)); if(is.null(x)) quit(status=1)"
+
+# Exercise both runtime backend choices against a project-pinned renv and hostile
+# inherited/project settings. The build scenario controls the independent build backend.
+printf 'RENV_CONFIG_PAK_ENABLED=TRUE\n' >> .Renviron
+printf 'RENV_PATHS_CACHE=%s/.runtime-cache\n' "$TEST_PROJECT_DIR" >> .Renviron
+ORIGINAL_RENVIRON="$TEST_PROJECT_DIR/.Renviron.original"
+cat >> .Rprofile <<'EOF'
+if (requireNamespace("pak", quietly = TRUE)) {
+  trace("pkg_install", where = asNamespace("pak"),
+        tracer = quote(message("[TEST] pak::pkg_install invoked")),
+        print = FALSE)
+}
+EOF
+add_lockfile_package() {
+    local name="$1"
+    local version="$2"
+    jq --arg name "$name" --arg version "$version" \
+        '.Packages[$name] = {Package: $name, Version: $version, Source: "Repository", Repository: "CRAN", Requirements: ["R"]}' \
+        renv.lock > renv.lock.tmp
+    mv renv.lock.tmp renv.lock
+}
+add_lockfile_package digest 0.6.37
+NATIVE_OUTPUT="$(RENV_CONFIG_PAK_ENABLED=TRUE renv-cache-restore -r -d "$TEST_PROJECT_DIR" 2>&1)" || {
+    status=$?
+    echo "$NATIVE_OUTPUT"
+    exit "$status"
+}
+echo "$NATIVE_OUTPUT"
+check "runtime native restore overrides inherited and project pak settings" \
+    bash -c 'grep -Fq "Restore pak backend: FALSE" <<< "$1"' _ "$NATIVE_OUTPUT"
+check "runtime native restore installs the uncached locked package" \
+    Rscript -e "source('renv/activate.R'); stopifnot(as.character(packageVersion('digest')) == '0.6.37')"
+check "runtime native restore does not invoke pak" \
+    bash -c '! grep -Fq "[TEST] pak::pkg_install invoked" <<< "$1"' _ "$NATIVE_OUTPUT"
+
+FIXTURE_DIR="$TEST_PROJECT_DIR/pakfixture"
+LOCAL_REPO="$TEST_PROJECT_DIR/.localrepo"
+mkdir -p "$FIXTURE_DIR/R" "$LOCAL_REPO/src/contrib"
+cat > "$FIXTURE_DIR/DESCRIPTION" <<'EOF'
+Package: pakfixture
+Title: Minimal Pak Backend Integration Fixture
+Version: 0.1.0
+Authors@R: person("Test", "Fixture", email = "test@example.org", role = c("aut", "cre"))
+Description: Minimal package used to exercise runtime pak installation.
+License: GPL-3
+Encoding: UTF-8
+EOF
+cat > "$FIXTURE_DIR/NAMESPACE" <<'EOF'
+export(pakfixture_value)
+EOF
+cat > "$FIXTURE_DIR/R/value.R" <<'EOF'
+pakfixture_value <- function() "installed"
+EOF
+R CMD build "$FIXTURE_DIR" --no-build-vignettes --no-manual >/dev/null
+mv pakfixture_0.1.0.tar.gz "$LOCAL_REPO/src/contrib/"
+Rscript -e "tools::write_PACKAGES('$LOCAL_REPO/src/contrib')"
+printf 'RENV_CONFIG_REPOS_OVERRIDE=file://%s\n' "$LOCAL_REPO" >> .Renviron
+cp .Renviron "$ORIGINAL_RENVIRON"
+add_lockfile_package pakfixture 0.1.0
+PAK_OUTPUT="$(RENV_CONFIG_PAK_ENABLED=FALSE renv-cache-restore -r --pak -d "$TEST_PROJECT_DIR" 2>&1)" || {
+    status=$?
+    echo "$PAK_OUTPUT"
+    exit "$status"
+}
+echo "$PAK_OUTPUT"
+check "runtime pak restore overrides inherited and project settings" \
+    bash -c 'grep -Fq "Restore pak backend: TRUE" <<< "$1"' _ "$PAK_OUTPUT"
+check "runtime pak restore invokes pak for an uncached package" \
+    bash -c 'grep -Fq "[TEST] pak::pkg_install invoked" <<< "$1"' _ "$PAK_OUTPUT"
+check "runtime pak restore installs the uncached locked package" \
+    Rscript -e "source('renv/activate.R'); stopifnot(pakfixture::pakfixture_value() == 'installed')"
+check "runtime pak-installed package is synchronized to the cache" \
+    bash -c 'find "$1" -type d -path "*/pakfixture/0.1.0/*/pakfixture" -print -quit | grep -q .' _ "$TEST_PROJECT_DIR/.runtime-cache"
+check "runtime renv version is reported after activation" \
+    Rscript -e "source('renv/activate.R'); cat('Runtime renv version:', as.character(packageVersion('renv')), '\n')"
+check "runtime backend selection does not modify project settings" \
+    cmp -s "$TEST_PROJECT_DIR/.Renviron" "$ORIGINAL_RENVIRON"
 
 # Clean up
 cd /

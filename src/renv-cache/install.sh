@@ -157,11 +157,16 @@ fi
 # Automatically injects CRAN mirrors and passes GITHUB_PAT through the su boundary.
 run_rscript() {
     local r_code="$1"
-    su "${USERNAME}" -c "GITHUB_PAT=\"${GITHUB_PAT}\" Rscript -e \"options(repos = c(CRAN = '${CRAN_MIRROR}')); ${r_code}\""
+    local use_pak="${2:-$USE_PAK}"
+    local pak_enabled="FALSE"
+    if [ "$use_pak" = "true" ]; then
+        pak_enabled="TRUE"
+    fi
+    su "${USERNAME}" -c "GITHUB_PAT=\"${GITHUB_PAT}\" Rscript -e \"Sys.setenv(RENV_CONFIG_PAK_ENABLED = '${pak_enabled}'); options(repos = c(CRAN = '${CRAN_MIRROR}')); ${r_code}\""
 }
 
 init_bare_renv() {
-    run_rscript "renv::init(bare = TRUE, restart = FALSE)"
+    run_rscript "renv::init(bare = TRUE, restart = FALSE)" false
 }
 
 install_gitcreds() {
@@ -173,7 +178,7 @@ install_gitcreds() {
                 error = function(e) message('[WARN] Failed to install gitcreds: ', e\\\$message)
             )
         }
-    "
+    " false
 }
 
 install_renvvv_local() {
@@ -185,7 +190,7 @@ install_renvvv_local() {
                 error = function(e) message('[WARN] Failed to install renvvv: ', e\\\$message)
             )
         }
-    "
+    " false
 }
 
 setup_pak() {
@@ -199,23 +204,19 @@ setup_pak() {
                     { renvvv::renvvv_install('pak'); quit(status = if (requireNamespace('pak', quietly = TRUE)) 0L else 1L) },
                     error = function(e) { message('[WARN] Failed to install pak: ', e\\\$message); quit(status = 1L) }
                 )
-            "; then
+            " false; then
                 break
             fi
             sleep 1
         done
-
-        if ! grep -qx 'RENV_CONFIG_PAK_ENABLED=TRUE' ".Renviron" 2>/dev/null; then
-            echo "RENV_CONFIG_PAK_ENABLED=TRUE" >> ".Renviron"
-        fi
     fi
 }
 
 # Function to install renvvv globally (Bootstrapping phase)
 install_renvvv_global() {
     echo "[INFO] Installing renvvv globally..."
-    run_rscript "if (!requireNamespace('remotes', quietly = TRUE)) install.packages('remotes')"
-    run_rscript "remotes::install_github('MiguelRodo/renvvv@*release')"
+    run_rscript "if (!requireNamespace('remotes', quietly = TRUE)) install.packages('remotes')" false
+    run_rscript "remotes::install_github('MiguelRodo/renvvv@*release')" false
 }
 
 # ==============================================================================
