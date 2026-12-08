@@ -332,3 +332,9 @@ One prewarming failure can be reproduced by configuring the scenario with
 without warming `jsonlite`. The subsequent runtime restore also encountered a
 permissions error under `/renv/local/source/repository` after the container
 user ID changed. These paths need dedicated regression coverage and fixes.
+
+Separately, running `renv-cache-restore -r` as the image's `rstudio` user on a
+fresh project with an empty lockfile in a `docker run --network none` container
+failed while trying to download `remotes` after project activation. Thus the
+offline runtime-cache test above must not be interpreted as an offline test of
+the user-facing command.
