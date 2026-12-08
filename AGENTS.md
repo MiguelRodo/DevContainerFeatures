@@ -103,3 +103,15 @@ For GitHub Actions, avoid mutable branch references such as `@main`. Prefer a st
 ## Release
 
 Publishing is manual via `.github/workflows/release.yaml` from `main`. Do not create or move release tags manually unless an issue explicitly requires changing the release process.
+
+## Copilot environment and renv-cache guidance
+
+For GitHub Actions agent sessions, use the setup workflow at `.github/workflows/copilot-setup-steps.yml`. Match the devcontainer CLI version pinned in `test.yaml` when changing setup. Use `python3 scripts/docs_catalogue.py --check` for catalogue changes, `quarto render docs` for website changes, and the same actionlint Docker image/flags as the static CI job for workflow edits. Report tests actually executed and distinguish skipped/unavailable Docker scenarios from successful tests. Instructions-only changes do not require building every feature image.
+
+For `renv-cache` specifically:
+
+- Distinguish image-build cache population, post-create/runtime provisioning, manual restore/init and exact reproducible analysis. Recoverable package failures must not stop independent packages being attempted; do not hide fatal configuration or security failures. Verify installed versions, loadability, cache paths, permissions and offline cache hits rather than only successful exit status.
+- Delegate package provisioning to released, compatible public renv/renvvv APIs where possible; do not duplicate the installation engine or rely on unmerged renvvv APIs. Do not silently rewrite workspace lockfiles or override pinned renv versions for strict restoration.
+- Target compatibility down to R 4.0.0, not R 3.x; test representative older and current bases and actual renv versions loaded at build and after project activation. Gate newer optional behaviour appropriately. Treat build-time pak and runtime pak as independent choices; do not change the default or claim a combination works without measured cache reuse and correctness.
+- Keep the image cache and persistent workspace cache/library distinct; test non-root restore, rebuilds and incompatible R/OS cache segregation. Preserve existing user libraries and enforce recursive private/excluded-package stripping. Use synthetic fixtures, not real private source or tokens.
+- See #319, #320, #321 and #322 for the current investigation scope; coordinate with MiguelRodo/renvvv#62 before changing cache-preference semantics. These are investigation targets, not claims of already verified support.
