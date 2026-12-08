@@ -389,7 +389,7 @@ R, OS, Bioconductor, or renv releases:
 R 4.0.0 is the oldest configuration exercised here. Ubuntu 20.04 requires
 appropriate security maintenance; this test is not a recommendation to deploy
 an unmaintained base. R 3.x is out of scope. The pinned renv 1.0.0 corresponds
-to [an existing project lockfile](https://github.com/MiguelRodo/Dem23RodoSTA2005SIntroduction/blob/9740807c3839b6d14d4d5901245396944195eb4b/renv.lock);
+to [an existing project lockfile](https://github.com/MiguelRodo/Dem23RodoSTA2005SIntroduction/blob/d47bc7a24c0b9fed2fa4a79687be910b98be75a3/renv.lock);
 the R 4.0 fixture itself is synthetic. The current
 [devcontainers base](https://github.com/MiguelRodo/devcontainers/blob/34f5bb1d3cda55f03b726fe5e0d4b6ad37768e21/.devcontainer/Dockerfile)
 uses Bioconductor 3.23, but that image and intermediate R releases have not
