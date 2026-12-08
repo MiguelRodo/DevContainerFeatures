@@ -1,5 +1,7 @@
 # Copilot instructions
 
-Follow the repository instructions in `../AGENTS.md`. They are the canonical source for repository structure, implementation conventions, validation, testing, dependency handling, pull requests and release behaviour.
+Read and follow the repository-root `AGENTS.md` before making changes. It is the canonical source for scope, architecture, testing and release policy.
 
-Copilot-specific environment setup is maintained separately in `.github/workflows/copilot-setup-steps.yml`.
+Use the pinned devcontainer CLI from the feature-test workflow. Exercise real feature behaviour, not just installation artefacts. For renv-cache, follow the build/runtime, version compatibility, cache reuse and failure-handling rules in AGENTS.md.
+
+For GitHub Actions agent sessions, `.github/workflows/copilot-setup-steps.yml` prepares the Linux development environment. Check the session setup logs and report unavailable tools, skipped checks and untested platforms. A successful setup is not a successful test suite; never claim checks passed without running them.
