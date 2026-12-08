@@ -302,3 +302,45 @@ If you also want GitHub token elevation on every shell startup (e.g., for intera
 ## Acknowledgments
 
 This project incorporates code from [AwesomeProject](https://github.com/rocker-org/devcontainer-features), which is licensed under the MIT License.
+
+## Integration test coverage
+
+From the repository root, run:
+
+```bash
+devcontainer features test --global-scenarios-only . --filter renv-cache-restore
+```
+
+The scenario builds the feature, downloads `jsonlite` 1.8.8 at runtime, removes
+it from the actual project library, and restores it with repositories
+unavailable and HTTP proxies set to reject connections. It checks the version,
+cache link, loadability, and unchanged lockfile. The initial download and
+feature bootstrap still need external services; the proxy check is not a
+network-namespace isolation test.
+
+This PR is a partial contribution to #319; it does **not** establish image-time
+prewarming, user-facing command or lifecycle-hook behavior, non-root
+provisioning, failure recovery, cache misses, alternative versions,
+retained-workspace rebuilds, exclusions, or purge/unification behavior. Keep
+#319 open until those behaviours have focused coverage.
+
+One prewarming failure can be reproduced by configuring the scenario with
+`pkg: "jsonlite@1.8.8"`, `createUnifiedLockfile: "false"`, and
+`installSystemRequirements: false`, then running the command above with
+`miguelrodo.r-universe.dev` unavailable. In the observed run, project-local
+`renvvv` installation failed, the explicit package installation reported
+`there is no package called 'renvvv'`, and the feature build still succeeded
+without warming `jsonlite`. The subsequent runtime restore also encountered a
+permissions error under `/renv/local/source/repository` after the container
+user ID changed. Track the bootstrap and independent-package failure cases
+with #322. Add acceptance coverage proving the requested package is either
+cached or reported as failed (never silently skipped), and that a deliberately
+failing package does not prevent independent packages from being installed
+and reported.
+
+Separately, running `renv-cache-restore -r` as the image's `rstudio` user on a
+fresh project with an empty lockfile in a `docker run --network none` container
+failed while trying to download `remotes` after project activation. Thus the
+offline runtime-cache test above must not be interpreted as an offline test of
+the user-facing command. Track fixes and non-root lifecycle coverage in #322;
+test older image/workspace permission compatibility under #321.
