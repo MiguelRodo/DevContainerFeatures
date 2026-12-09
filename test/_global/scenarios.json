@@ -15,7 +15,8 @@
         "image": "ghcr.io/rocker-org/devcontainer/r-ver:4.4",
         "features": {
             "renv-cache": {
-                "restore": false
+                "restore": false,
+                "createUnifiedLockfile": "true"
             }
         }
     },
@@ -33,8 +34,7 @@
         "features": {
             "renv-cache": {
                 "restore": false,
-                "usePak": false,
-                "createUnifiedLockfile": "true"
+                "usePak": false
             }
         }
     },

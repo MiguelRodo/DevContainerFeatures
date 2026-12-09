@@ -67,6 +67,8 @@ restore/update process checks the loaded renv namespace, active project and
 target library before and after provisioning, including the installed package
 version and namespace path. The CLI disables renv's implicit startup
 synchronization so explicit `renvvv` provisioning owns package restoration.
+Restore keeps the lockfile repositories rather than replacing CRAN with
+`renvvv`'s preferred binary mirror, which can miss older source archives.
 `--update` and `--restore --update` retain a lockfile's renv pin by excluding
 renv from updates. Changing that pin requires a deliberate lockfile migration.
 Runtime commands do not snapshot or modify `_dependencies.R`; build-time

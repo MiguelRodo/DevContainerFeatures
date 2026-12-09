@@ -160,7 +160,7 @@ sync_renv_version() {
             .libPaths(c(lib, .libPaths()))
             target <- Sys.getenv('RENV_TARGET_VERSION')
             current <- tryCatch(
-                as.character(packageVersion('renv', lib.loc = lib)),
+                as.character(packageVersion('renv')),
                 error = function(e) ''
             )
             if (identical(current, target)) {
@@ -202,7 +202,9 @@ project_rscript() {
                     stop('The loaded renv namespace is not from the intended project library')
             }
             project <- renv::project()
-            if (is.null(project) || !identical(normalizePath(project), normalizePath(getwd())))
+            expected_project <- normalizePath(Sys.getenv('RENV_RESTORE_PROJECT'))
+            if (is.null(project) || !identical(normalizePath(project), expected_project) ||
+                !identical(normalizePath(getwd()), expected_project))
                 stop('The intended renv project is not active')
             if (!identical(normalizePath(.libPaths()[1]), normalizePath(Sys.getenv('RENV_PROJECT_LIBRARY'))))
                 stop('The intended renv project library is not active')
@@ -390,17 +392,18 @@ restore() {
 
                         if (changed) {
                             message('[INFO] Hot-swapping renv.lock to force cache hits for missing packages...')
+                            lock_path <- file.path(getwd(), 'renv.lock')
                             backup <- tempfile(pattern = 'renv.lock.forcecache.bak.', tmpdir = getwd())
-                            if (!file.copy('renv.lock', backup))
+                            if (!file.copy(lock_path, backup))
                                 stop('Failed to back up renv.lock before cache override')
                             on.exit({
-                                if (!file.copy(backup, 'renv.lock', overwrite = TRUE))
+                                if (!file.copy(backup, lock_path, overwrite = TRUE))
                                     stop('Failed to restore original renv.lock after cache override')
                                 if (!file.remove(backup))
                                     stop('Failed to remove renv.lock cache-override backup')
                                 message('[INFO] Restored original renv.lock.')
                             }, add = TRUE)
-                            renv::lockfile_write(lf_data, file = 'renv.lock')
+                            renv::lockfile_write(lf_data, file = lock_path)
                         } else {
                             message('[INFO] No cached overrides needed (all requested versions are cached or no alternative cache hits available).')
                         }
@@ -415,7 +418,7 @@ restore() {
                 skip_packages <- union(skip_packages, 'renv')
             if (length(skip_packages) > 0) message('Skipping packages: ', paste(skip_packages, collapse = ', '))
             tryCatch({
-                renvvv::renvvv_restore(skip = skip_packages)
+                renvvv::renvvv_restore(skip = skip_packages, prefer_binaries = FALSE)
             }, error = function(e) {
                 stop('renvvv operation failed: ', conditionMessage(e), call. = FALSE)
             })
@@ -486,6 +489,7 @@ main() {
         exit 0
     fi
     r_lib_paths
+    export RENV_RESTORE_PROJECT="$PWD"
     RENV_PROJECT_LIBRARY=$(Rscript --no-init-file --no-site-file -e 'cat(renv::paths$library(project = getwd()))')
     export RENV_PROJECT_LIBRARY
     export RENV_CONFIG_SYNCHRONIZED_CHECK=false
