@@ -23,6 +23,8 @@ measure <- function(mode, cache, workers) {
     split_depth <- if (mode == "prewarm-no-split") 0L else 3L
     native_warm <- mode == "native-prewarm"
     bisect_policy <- mode %in% c("bisect-prewarm", "bisect-relaxed")
+    skip_incompatible <- mode == "relaxed-skip"
+    if (skip_incompatible) mode <- "relaxed"
     if (bisect_policy) mode <- sub("^bisect-", "", mode)
     if (mode %in% c("cran-prewarm", "prewarm-no-split", "native-prewarm"))
         mode <- "prewarm"
@@ -134,7 +136,7 @@ measure <- function(mode, cache, workers) {
                 invisible(trace("meta_list", where = asNamespace("pak"),
                                 tracer = quote(stop("no diagnostic metadata")), print = FALSE))
             recovery <- if (mode == "prewarm") renv_cache_prewarm("renv.lock", split_depth = split_depth, use_pak = !native_warm) else
-                renv_cache_recover("renv.lock", relaxed = mode == "relaxed")
+                renv_cache_recover("renv.lock", relaxed = mode == "relaxed", skip_incompatible = skip_incompatible)
         } else {
             restore(mode != "native")
         }
@@ -205,7 +207,7 @@ measure <- function(mode, cache, workers) {
     compatible <- vapply(pkgs[!is.na(installed)], renv_cache_dependencies_ok, FALSE,
                          lib = library, allowed = pkgs, base_packages = base_packages)
     if (mode == "relaxed" && "dcBlockedBoth" %in% names(compatible))
-        stopifnot(sum(!compatible) == 4L, sum(result == "exact") == 11L)
+        stopifnot(sum(!compatible) == if (skip_incompatible) 0L else 4L, sum(result == "exact") == 11L)
     exact_cached <- paste(pkgs, versions, sep = "@") %in% cached
     cat("BENCH inventory: cache_ids=", length(intersect(ids, pkgs)), "; cache_exact=",
         sum(exact_cached), "; cache_substituted=", sum(!exact_cached & pkgs %in% ids),
@@ -318,6 +320,7 @@ run <- function(case, lock, mode, cache = file.path(workspace, paste(case, mode,
         stopifnot(pak_calls == 0L)
     result <- grep("BENCH result:", output, fixed = TRUE, value = TRUE)
     stopifnot(length(result) == 1L)
+    attr(result, "attempts") <- grep("^\\[INFO\\] (Recovery|Relaxed) (pak|native renv): ", output, value = TRUE)
     result
 }
 
@@ -337,8 +340,16 @@ if (objectives) {
             for (policy in c("prewarm", "relaxed")) {
                 comparison <- run(case, cases[[case]], paste0("bisect-", policy))
                 reference <- if (policy == "prewarm") warm else runtime
-                stopifnot(identical(sub("; cached=.*", "", comparison), sub("; cached=.*", "", reference)))
+                stopifnot(identical(sub("; cached=.*", "", as.character(comparison)), sub("; cached=.*", "", as.character(reference))))
             }
+            # The publication policy must not change what is attempted or cached when work remains.
+            skip <- run(case, cases[[case]], "relaxed-skip")
+            inventory <- function(x) sub("^.*; cached=([^;]*);.*$", "\\1", as.character(x))
+            stopifnot(identical(inventory(skip), inventory(runtime)),
+                      identical(attr(skip, "attempts"), attr(runtime, "attempts")),
+                      lengths(regmatches(skip, gregexpr("=exact", skip, fixed = TRUE))) == 11L)
+            cat("BENCH skip-incompatible: same cache inventory and ", length(attr(skip, "attempts")),
+                " attempts as permissive relaxed\n", sep = "")
             if (case == "variants") {
                 exact <- run(case, cases[[case]], "staged")
                 stopifnot(lengths(regmatches(exact, gregexpr("=exact", exact, fixed = TRUE))) == 11L)

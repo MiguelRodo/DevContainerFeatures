@@ -115,6 +115,7 @@ This improves usage of the cache. The original `renv.lock` file is automatically
 * `-p, --pak`: Request pak independently of the image-build backend. Native renv is the default.
 * `--dev-renv`: Use the separate provisioning renv for exact R package restores without replacing the project pin or lockfile. Requires `devProvisioningRenv`; does not combine with `--update` or `--force-cache-version`.
 * `--relaxed`: With `--restore`, prefer exact cache entries, then allow same-repository version substitutions. Uses the isolated cache-aware provisioner automatically; does not overwrite existing packages.
+* `--skip-incompatible`: With `--relaxed`, do not link absent cached packages whose hard dependencies (`Depends`, `Imports`, `LinkingTo`) fail in the final library. Builds, cache contents, compatible substitutions and existing packages are unchanged; skipped candidates are reported.
 
 On R 4.4 and later, projects pinned to renv before 1.1.0 must explicitly set `RENV_PATHS_PREFIX` or `RENV_PATHS_PREFIX_AUTO` to match their current library layout when using `--dev-renv`.
 
@@ -134,7 +135,16 @@ Partial results exit with status 2. `renv-cache-restore --restore --relaxed`
 can add otherwise blocked identities without changing the lockfile; it reports
 installed, loadable, incompatible and substituted packages separately. Status
 2 is expected even when all identities are installed if they are not all exact
-and usable. Relaxation requires a single-repository R lockfile and a compatible
+and usable. By default relaxed restore also links cached packages
+whose dependencies are incompatible with the final library; add
+`--skip-incompatible` to leave those absent. Either way, a final report
+inspects the real project library: same-origin cache entries (not counted as
+usable builds), installed versions, transitive dependency compatibility and a
+separate namespace load probe. Each incompatibility names the package,
+dependency, constraint, the version in the library and any cached versions that
+would satisfy it. A dependency whose origin cannot be verified is reported as
+unverified, and nothing that depends on it is load-probed or published as
+compatible. Relaxation requires a single-repository R lockfile and a compatible
 isolated provisioner; it is not an update, exclusion or remote-source policy.
 
 

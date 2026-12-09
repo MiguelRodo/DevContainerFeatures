@@ -22,6 +22,9 @@ usage() {
     echo "      --relaxed                    Best-effort restore with cache, pak and native fallback; implies --pak --dev-renv --recover."
     echo "                                   Requires an image built with devProvisioningRenv=true and compatible pak."
     echo "                                   Never replaces existing packages. Status 2 means not an exact usable restore."
+    echo "      --skip-incompatible          With --relaxed, do not link absent cached packages whose hard dependencies"
+    echo "                                   fail in the final library. Builds, cache contents, compatible substitutions"
+    echo "                                   and existing packages are unchanged; skipped candidates are reported."
     echo "      --recover-split-depth N      With --recover, allow N split rounds per unresolved branch (0-3; default 3)."
     echo "  -c, --force-cache-version        For non-GitHub packages, if the specific version of a required package is not available in the cache, then it preferentially installs the highest available cached version."
     echo "  --debug-renv                     Enable verbose mode for renv."
@@ -37,6 +40,7 @@ USE_PAK=false
 DEV_RENV=false
 RECOVER=false
 RELAXED=false
+SKIP_INCOMPATIBLE=false
 RECOVER_SPLIT_DEPTH=
 FORCE_CACHE_VERSION=false
 DEBUG_RENV=false
@@ -86,6 +90,10 @@ while [ "$#" -gt 0 ]; do
             RECOVER=true
             USE_PAK=true
             DEV_RENV=true
+            shift
+            ;;
+        --skip-incompatible)
+            SKIP_INCOMPATIBLE=true
             shift
             ;;
         --recover-split-depth)
@@ -489,6 +497,10 @@ restore() {
 }
 
 main() {
+    if [ "$SKIP_INCOMPATIBLE" = "true" ] && [ "$RELAXED" != "true" ]; then
+        echo "[ERROR] --skip-incompatible requires --restore --relaxed." >&2
+        exit 1
+    fi
     if [ -n "$RECOVER_SPLIT_DEPTH" ] && [ "$RECOVER" != "true" ]; then
         echo "[ERROR] --recover-split-depth requires --recover." >&2
         exit 1
@@ -522,7 +534,7 @@ main() {
             exit 1
         fi
         RENV_CACHE_PAK="$USE_PAK" RENV_CACHE_RECOVER="$RECOVER" PKG_EXCLUDE="$PKG_EXCLUDE" \
-            RENV_CACHE_RELAXED="$RELAXED" \
+            RENV_CACHE_RELAXED="$RELAXED" RENV_CACHE_SKIP_INCOMPATIBLE="$SKIP_INCOMPATIBLE" \
             RENV_CACHE_RECOVER_SPLIT_DEPTH="${RECOVER_SPLIT_DEPTH:-3}" \
             Rscript --no-init-file --no-site-file -e '
                 source("/usr/local/share/renv-cache/pak.R")
@@ -535,7 +547,8 @@ main() {
                     if (!pak) stop("Pak recovery requires compatible cache-aware renv and pak.")
                     source("/usr/local/share/renv-cache/recovery.R")
                     result <- renv_cache_recover(split_depth = as.integer(Sys.getenv("RENV_CACHE_RECOVER_SPLIT_DEPTH")),
-                                                 relaxed = Sys.getenv("RENV_CACHE_RELAXED") == "true")
+                                                 relaxed = Sys.getenv("RENV_CACHE_RELAXED") == "true",
+                                                 skip_incompatible = Sys.getenv("RENV_CACHE_SKIP_INCOMPATIBLE") == "true")
                     quit(status = if (all(result == "exact")) 0L else 2L)
                 }
                 skip <- unique(c("renv", trimws(strsplit(Sys.getenv("PKG_EXCLUDE"), ",", fixed = TRUE)[[1L]])))

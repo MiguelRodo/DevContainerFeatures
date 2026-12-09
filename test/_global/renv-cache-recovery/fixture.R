@@ -6,20 +6,22 @@ conflict_fixture <- function(workspace, wide = FALSE) {
     dir.create(archive, recursive = TRUE)
     repo <- paste0("file://", file.path(workspace, "repo"))
     imports_by_package <- list()
-    make <- function(name, version = "1.0.0", imports = NULL, c_body = NULL, directory = contrib) {
+    make <- function(name, version = "1.0.0", imports = NULL, c_body = NULL, directory = contrib,
+                     linking = NULL, r_extra = NULL) {
         dir.create(file.path(name, "R"), recursive = TRUE, showWarnings = FALSE)
         writeLines(c(paste("Package:", name), paste("Version:", version),
                      "Title: Test Fixture", "Description: Synthetic provisioning fixture.",
                      "Author: Fixture Author", "Maintainer: Fixture Author <fixture@example.invalid>",
-                     "License: CC0", if (!is.null(imports)) paste("Imports:", paste(imports, collapse = ", "))),
+                     "License: CC0", if (!is.null(imports)) paste("Imports:", paste(imports, collapse = ", ")),
+                     if (!is.null(linking)) paste("LinkingTo:", paste(linking, collapse = ", "))),
                    file.path(name, "DESCRIPTION"))
         dep <- sub(" .*", "", imports)
-        imports_by_package[[name]] <<- dep
+        imports_by_package[[name]] <<- c(dep, sub(" .*", "", linking))
         writeLines(c("export(fixture)", if (length(dep)) paste0("import(", dep, ")"),
                      if (!is.null(c_body)) paste0("useDynLib(", name, ")")), file.path(name, "NAMESPACE"))
         body <- if (!is.null(c_body)) '.Call("fixture_version")' else
             if (length(dep)) sprintf('{ %s; "%s" }', paste(paste0(dep, "::fixture()"), collapse = "; "), version) else shQuote(version)
-        writeLines(paste("fixture <- function()", body), file.path(name, "R", "fixture.R"))
+        writeLines(c(paste("fixture <- function()", body), r_extra), file.path(name, "R", "fixture.R"))
         if (!is.null(c_body)) {
             dir.create(file.path(name, "src"), showWarnings = FALSE)
             writeLines(c("#include <Rinternals.h>", c_body), file.path(name, "src", "fixture.c"))
@@ -42,6 +44,16 @@ conflict_fixture <- function(workspace, wide = FALSE) {
     make("dcLegacy", imports = "dcDep (== 2.0.0)")
     make("dcBlocked", imports = "dcMissing")
     make("dcBroken", c_body = '#error "intentional fixture compilation failure"')
+    make("dcLeftUser", imports = "dcLeft")
+    # Header-only coupling: the namespace loads whatever dcDep version is present.
+    make("dcLinker", linking = "dcDep (== 1.0.0)")
+    # Records the origin of every load, so a test can prove a wrong-origin copy was never executed.
+    make("dcProbe", r_extra = c(".onLoad <- function(lib, pkg) {",
+        "    marker <- Sys.getenv('DC_PROBE_MARKER')",
+        "    origin <- read.dcf(file.path(lib, pkg, 'DESCRIPTION'), c('RemoteRepos', 'Repository'))",
+        "    if (nzchar(marker)) cat(origin, '\\n', file = marker, append = TRUE)",
+        "}"))
+    make("dcProbeUser", imports = "dcProbe (>= 1.0.0)")
     extra <- if (wide) sprintf("dcTree%02d", seq_len(12L)) else character()
     for (i in seq_along(extra))
         make(extra[[i]], imports = if (i <= 3L) "dcRight (>= 1.0)" else
@@ -83,6 +95,11 @@ conflict_fixture <- function(workspace, wide = FALSE) {
                            "dcBlockedBoth", "dcGoodBoth", shared)))
     cases$unavailable <- lock("dcABefore")
     cases$unavailable$Packages$dcABefore$Version <- "9.0.0"
+    # Runtime publication policy: substitute, missing, transitive, LinkingTo-only and wrong-origin cases.
+    cases$policy <- lock(c("dcABefore", "dcDep", "dcRight", "dcLeft", "dcLeftUser", "dcLinker",
+                           "dcProbe", "dcProbeUser", "dcMissing"))
+    cases$policy$Packages$dcABefore$Version <- "9.0.0"
+    cases$build_policy <- lock(c("dcDep", "dcLeft", "dcLeftUser", "dcLinker", "dcProbe", "dcProbeUser"))
     cases$project_pak <- lock(c("pak", "dcPakClient", "dcPakIndependent"))
     cases$legacy_build <- lock("dcLegacy")
     cases$legacy <- lock(c("dcLegacy", "dcDep"))

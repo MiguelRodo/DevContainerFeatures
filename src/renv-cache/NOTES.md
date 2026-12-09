@@ -59,6 +59,15 @@ The runner converts that exact Docker image. It verifies that build prewarming i
 | Image prewarming | A requested identity is built, loaded in a disposable library, and linked to the global cache. Different libraries can verify opposing dependency versions. Substitutes are reported separately. |
 | `renv-cache-restore --restore` | Restore the locked records using the selected backend (native by default). A missing pin or an incompatible project is not a successful exact restore. |
 | `renv-cache-restore --restore --relaxed` | Prefer usable same-repository cache entries, exact first. Keep existing installations; try changed dependency versions in isolation, then publish only absent packages. Installed but incompatible packages are reported, not counted as usable. Requires an image with `devProvisioningRenv` and compatible pak. |
+| `... --relaxed --skip-incompatible` | Same builds, cache entries and compatible substitutions, but an absent cached package is not linked if its transitive hard dependencies fail in the final library. Pre-existing packages are never removed. Skipped candidates are reported separately from missing identities. |
+
+The final report for `--recover`/`--relaxed` inspects the project library, not a
+staging library. It keeps four measures apart: same-origin cache entries (not
+verified builds), installed versions, dependency compatibility (`Depends`,
+`Imports`, `LinkingTo`, transitively, against what is actually installed) and
+namespace loadability. A `LinkingTo` mismatch can still load. Load probes run
+only when the package and every resolved non-base dependency come from the
+locked origin; otherwise loadability is `unverified`, not `unloadable`.
 
 `renv-cache-restore --restore --pak --dev-renv --recover` tries a full
 cache-aware pak restore. After a solver failure it checks pak's public
