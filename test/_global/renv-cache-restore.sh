@@ -145,26 +145,28 @@ check "jsonlite can be loaded and used" Rscript -e "library(jsonlite); x <- toJS
 
 echo "🧪 Checking init error handling..."
 echo 'library(jsonlite)' > fixture.R
-cat > "$TEST_PROJECT_DIR/test-profile.R" <<'EOF'
-if (file.exists("renv/activate.R")) source("renv/activate.R")
+cat >> "$TEST_PROJECT_DIR/renv/activate.R" <<'EOF'
 if (Sys.getenv("RENV_TEST_ERROR") == "discovery") {
   trace("dependencies", where = asNamespace("renv"),
         tracer = quote(stop("injected discovery failure")), print = FALSE)
-} else if (Sys.getenv("RENV_TEST_ERROR") == "install") {
+} else if (Sys.getenv("RENV_TEST_ERROR") == "install" &&
+           requireNamespace("renvvv", quietly = TRUE)) {
   trace("renvvv_install", where = asNamespace("renvvv"),
         tracer = quote(stop("injected provisioning failure")), print = FALSE)
 }
 EOF
 for failure in discovery install; do
-    if R_PROFILE_USER="$TEST_PROJECT_DIR/test-profile.R" RENV_TEST_ERROR="$failure" \
+    if RENV_TEST_ERROR="$failure" \
         renv-cache-init --directory "$TEST_PROJECT_DIR" > "$TEST_PROJECT_DIR/init-output" 2>&1; then
         echo "[ERROR] init unexpectedly succeeded after $failure failure"
         cat "$TEST_PROJECT_DIR/init-output"
         exit 1
     fi
-    check "init reports $failure error" grep -q "injected .* failure" "$TEST_PROJECT_DIR/init-output"
-    check "init does not report success or retry with renv after $failure error" bash -c \
-        '! grep -Eq "successfully initialized|fallback with standard renv" "$1"' _ "$TEST_PROJECT_DIR/init-output"
+    expected="$failure"
+    [ "$failure" != install ] || expected=provisioning
+    check "init reports $failure error" grep -q "injected $expected failure" "$TEST_PROJECT_DIR/init-output"
+    check "init does not snapshot or retry with renv after $failure error" bash -c \
+        '! grep -Eq "Phase 5: Snapshotting|fallback with standard renv" "$1"' _ "$TEST_PROJECT_DIR/init-output"
 done
 
 # Clean up
