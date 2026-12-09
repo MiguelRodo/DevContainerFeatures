@@ -196,8 +196,8 @@ if (requireNamespace("renvvv", quietly = TRUE)) {
   stop("test setup: renvvv is not visible")
 }
 EOF
-check "provisioning fixture has renvvv available" Rscript -e \
-    "if (!requireNamespace('renvvv', quietly = TRUE)) quit(status=1)"
+check "provisioning fixture has renvvv visible after activation" bash -c \
+    'cd "$1" && Rscript -e "source(\"renv/activate.R\"); if (!requireNamespace(\"renvvv\", quietly = TRUE)) quit(status=1)"' _ "$INSTALL_DIR"
 if env TMPDIR="$INSTALL_TMPDIR" \
     renv-cache-init --directory "$INSTALL_DIR" > "$INSTALL_DIR/init-output" 2>&1; then
     echo "[ERROR] init unexpectedly succeeded after provisioning failure"
