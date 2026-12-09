@@ -11,7 +11,7 @@ devcontainer features test --global-scenarios-only . --filter renv-cache-recover
 
 The first command creates local source archives and fresh project libraries and caches. It checks lockfile bytes, executes installed packages in fresh processes (including compiled code), traces `renv::restore()` and `pak::pkg_install()`, and inventories the installed-package cache. `--staged-only` runs the core recovery cases. The question is **which compatible packages pak can provision after a failed solve**, not which installer is fastest.
 
-`--cran-warm` uses ggplot2, dplyr, knitr, htmltools, testthat, R.utils, digest, jsonlite and their hard dependencies from a dated repository. It prewarms all but two independent leaves, exercises the warmed subset offline, then gives the four comparison arms fresh project libraries and private writable caches over the same baseline. The optional `--cran-cold` uses the full consistent lock, no shared cache, and plain pak/native restores at one and four workers. `Ncpus` controls pak workers; this pinned native renv uses **`install.jobs`**, not `Ncpus`. Total elapsed time includes provisioning, not a separate measurement of solver or metadata overhead.
+`--cran-warm` uses ggplot2, dplyr, knitr, htmltools, testthat, R.utils, digest, jsonlite and their hard dependencies from a dated repository. It prewarms all but two independent leaves, exercises the warmed subset offline, then gives each comparison arm a fresh library and private writable cache over the same baseline. `mostly-source-only` deliberately reproduces the old platform restriction; normal warm arms use pak's default platforms. The optional `--cran-cold` uses the full consistent lock, no shared cache, and plain pak/native restores at one and four workers. `Ncpus` controls pak workers; this pinned native renv uses **`install.jobs`**, not `Ncpus`. Total elapsed time includes provisioning, not a separate measurement of solver or metadata overhead.
 
 ## What pak actually reports
 
@@ -19,7 +19,7 @@ We inspected **pak 0.11.2** and its bundled **pkgdepends 0.9.1.9000**. After res
 
 On the shared-dependency fixture, `proposal$get_solution()$failures` identified `dcLeft@1.0.0`, `failure_type = "dep-failed"`, `failure_down = "dcDep"`, with required version `== 1.0.0`. But [`pak::pkg_deps()`](https://github.com/r-lib/pak/blob/v0.11.2/R/package.R#L242-L275) calls `stop_for_solution_error()` before returning its table. That method [formats the failures into a message](https://github.com/r-lib/pak/blob/v0.11.2/src/library/pkgdepends/R/solve.R#L178-L195). The observed subprocess error carried no failure rows; a missing package had the same outer error class. [`pkg_deps_explain()`](https://github.com/r-lib/pak/blob/v0.11.2/R/deps-explain.R#L39-L41) also needs a successful solution.
 
-The feature neither calls private solver APIs nor solves again for diagnostics. Only after a recognized solver failure does it call `pak::meta_list()`, at most once per recovery. A uniquely matching repository, package and version can provide a **partition hint**: a typed hard dependency must also be in the lock record and its constraint must contradict the dependency pin. This is repository metadata, **not** pak's hidden solver explanation. Recovery retries the unaffected requests together and defers the incompatible root and requests that require it to native renv. If metadata is missing, ambiguous or unavailable, it bisects by **unresolved package count**, to a maximum of three splits per branch. Every batch restores its complete locked dependency closure; shared dependencies can appear in both batches. Identical sets of records are not retried with the same backend. Acceptance is based on the staged library, not the solver message.
+The feature neither calls private solver APIs nor solves again just for diagnostics. After a recognized solver failure, a uniquely matching repository, package and version from `pak::meta_list()` can provide a **partition hint**: a hard requirement must contradict a locked dependency. This is repository metadata, **not** pak's hidden solver explanation. If metadata is missing, ambiguous or unavailable, recovery bisects by unresolved package count, to a maximum of three splits per branch. Exact batches retain overlapping locked dependency closures. Relaxed attempts can use `pak::pkg_deps()` to propose changed records for one root; a retry must change the records or relevant verified cache state. Acceptance is based on the staged library, not the solver message.
 
 ## Controlled comparison
 
@@ -52,6 +52,8 @@ The original repository serves `dcDep` 1.0.0 in its archive, but **does not serv
 
 No requested root version was substituted in those rows. In a separate one-record lock for unavailable `dcABefore@9.0.0`, both prewarmers cached the same-source `1.0.0` instead (one identity, zero exact). Relaxed runtime installed and executed `1.0.0`, explicitly a substitution rather than an exact restore.
 
+With both variants served, a separate exact runtime restore still verified 11/15. For both image and relaxed runtime objectives, disabling only the partition hint (not the version proposals) produced the same final inventory: 10 versus 3 pak install calls on the original repository and 11 versus 8 with both variants.
+
 | Cold arm | Restore / pak calls | Payload acquisitions / successful source builds | Installed cache bytes | Seconds |
 |---|---:|---:|---:|---:|
 | Original: pak image / native image | 8 / 3; 7 / 0 | 19 / 13; 26 / 13 | 153,930; 148,438 | 34.1; 32.9 |
@@ -63,16 +65,21 @@ Acquisitions are package payloads reported by pak (`Got`) or renv (`Successfully
 
 ## Mostly-warm comparison
 
-A dated 53-record lock omits `R.utils` and `testthat` from a shared 51-record baseline. The warmed subset restored offline with zero pak install calls, payload downloads or builds. Four fresh writable caches and project libraries over the same baseline all delivered **53 installed, 53 at locked versions and 53 independently loadable**. All four had **51 actual baseline links**, with exactly those two leaves elsewhere. The baseline contents stayed byte-for-byte unchanged.
+A dated 53-record lock omits `R.utils` and `testthat` from a shared 51-record baseline. The warmed subset restored offline with zero pak install calls, downloads or builds. All 53 records were independently loadable at their locked versions in the mixed-cache arms, with 51 links to the baseline and just the two leaves in each private cache. Baseline contents and input lockfiles were unchanged.
 
 | Runtime strategy | Restore / pak calls | Payload acquisitions / completed builds | Shared + private cache bytes | Seconds |
 |---|---:|---:|---:|---:|
-| Metadata-informed | 1 / 1 | 12 / 12 | 72,590,401 | 155.7 |
-| Bisection control | 1 / 1 | 12 / 12 | 72,590,312 | 152.5 |
+| Metadata-informed, pak default platforms | 1 / 1 | **2 / 2** | 72,589,635 | 105.0 |
+| Same staged restore, `PKG_PLATFORMS=source` control | 1 / 1 | **12 / 12** | 72,590,628 | 178.8 |
+| Bisection control, historical `PKG_PLATFORMS=source` | 1 / 1 | 12 / 12 | 72,590,312 | 152.5 |
 | Native renv | 1 / 0 | 2 / 2 | 73,660,325 | 58.0 |
 | Released renvvv | 1 / 0 | 2 / 2 | 73,658,499 | 61.1 |
 
-There was no solver conflict here. Two final misses **did not mean two downloads or builds** for pak. These are single-host measurements, not a general speed comparison.
+**Why ten cached dependencies rebuilt.** renv linked all 51 hits *before* calling `pak::pkg_install(c("R.utils@2.13.0", "testthat@3.3.2"), ask=FALSE)`. `upgrade=FALSE` was already the default. The benchmark had set `PKG_PLATFORMS=source`; the feature does not set it. In pak 0.11.2, [installed packages are classified by their DESCRIPTION `Built` platform](https://github.com/r-lib/pak/blob/v0.11.2/src/library/pkgdepends/R/type-installed.R#L127-L170), not by the format they were originally downloaded in. Pure R packages had platform `*`, but `brio`, `cli`, `diffobj`, `fs`, `glue`, `jsonlite`, `magrittr`, `processx`, `ps` and `rlang` had `x86_64-pc-linux-gnu`. They are precisely the ten compiled packages in the two misses' hard dependency closures. The [platform constraint](https://github.com/r-lib/pak/blob/v0.11.2/src/library/pkgdepends/R/platform.R#L72-L102) rejected their installed copies under `source` alone. Pak then chose repository source at the **same versions**; this was not a pin upgrade, missing cache entry or a failed cache link.
+
+**Controlled check.** `pak::lockfile_create(c("R.utils@2.13.0", "testthat@3.3.2"), lib=warm_library, upgrade=FALSE)` selected 12 source and 15 installed records. With only `PKG_PLATFORMS` unset, it selected **2 source and 25 installed**, at the same 27 versions. An actual fresh restore then downloaded and compiled only `R.utils` and `testthat`: no binaries, disabled dependency checks or manual cache linking were needed. Use pak's supported default (current platform **and** source). `pkg_deps()` is not a substitute for this comparison: it plans against an empty library.
+
+**Backend policy.** Keep exact cache reuse first and native renv as the default; an explicitly selected pak need not be bypassed just because a cache is mostly warm. At 51/53 hits both backends built two packages with normal settings. Native completed sooner in these observations, but the staged arm also performs extra verification. At 51/51 hits renv never called pak. A percentage alone does not say which dependency closures or compiled packages remain, or whether there is a conflict. These runs do not establish a crossover or justify an automatic switching threshold.
 
 ## Upstream boundary and limitations
 

@@ -17,9 +17,13 @@ measure <- function(mode, cache, workers) {
     mostly <- startsWith(mode, "mostly-")
     cold <- startsWith(mode, "cold-")
     mode <- sub("^(mostly|cold)-", "", mode)
+    source_only <- !mostly || mode == "source-only"
+    if (mode == "source-only") mode <- "staged"
     online <- identical(mode, "cran-prewarm") || mostly || cold
     split_depth <- if (mode == "prewarm-no-split") 0L else 3L
     native_warm <- mode == "native-prewarm"
+    bisect_policy <- mode %in% c("bisect-prewarm", "bisect-relaxed")
+    if (bisect_policy) mode <- sub("^bisect-", "", mode)
     if (mode %in% c("cran-prewarm", "prewarm-no-split", "native-prewarm"))
         mode <- "prewarm"
     loadNamespace("renv")
@@ -44,8 +48,9 @@ measure <- function(mode, cache, workers) {
                RENV_CONFIG_INSTALL_JOBS = workers,
                PKG_METADATA_CACHE_DIR = file.path(getwd(), "pak-metadata"),
                PKG_PACKAGE_CACHE_DIR = file.path(getwd(), "pak-downloads"),
-               PKG_PLATFORMS = "source", PKG_USE_BIOCONDUCTOR = "false",
+               PKG_USE_BIOCONDUCTOR = "false",
                PKG_SYSREQS = "false", PKG_SYSREQS_DB_UPDATE = "false", PKG_HTTP_RETRY = "false")
+    if (source_only) Sys.setenv(PKG_PLATFORMS = "source") else Sys.unsetenv("PKG_PLATFORMS")
     Sys.setenv(TERM = "dumb")
     if (!online) {
         proxy <- "http://127.0.0.1:9"
@@ -66,6 +71,8 @@ measure <- function(mode, cache, workers) {
     library <- .libPaths()[1L]
     before <- tools::md5sum("renv.lock")
     source(file.path(dirname(script), "..", "..", "src", "renv-cache", "scripts", "recovery.R"), local = TRUE)
+    # Disable just the partition hint; allow the same version proposals in both arms.
+    if (bisect_policy) renv_cache_pak_conflicts <- function(...) character()
     resolve <- function(roots) {
         repeat {
             deps <- unique(unlist(lapply(lock$Packages[roots], `[[`, "Requirements")))
@@ -167,6 +174,8 @@ measure <- function(mode, cache, workers) {
             stopifnot(all(hits | startsWith(installed, paste0(normalizePath(cache, mustWork = TRUE), "/"))))
             cat("BENCH baseline links: ", sum(hits), "/", length(pkgs), "; other=",
                 paste(pkgs[!hits], collapse = ","), "\n", sep = "")
+            if ("testthat" %in% pkgs)
+                stopifnot(setequal(pkgs[!hits], c("R.utils", "testthat")))
         } else {
             stopifnot(all(startsWith(installed, paste0(normalizePath(cache, mustWork = TRUE), "/"))))
         }
@@ -262,9 +271,16 @@ run <- function(case, lock, mode, cache = file.path(workspace, paste(case, mode,
     cat("BENCH call counts: restore=", sum(startsWith(output, "BENCH restore:")),
         "; pak=", pak_calls, "\n", sep = "")
     downloads <- grep("Successfully downloaded [0-9]+ package", output, value = TRUE)
-    cat("BENCH reported payloads: downloads=", sum(grepl("✔ Got ", output, fixed = TRUE)) +
-            sum(as.integer(sub(".*Successfully downloaded ([0-9]+) package.*", "\\1", downloads))),
-        "; successful_source_builds=", sum(grepl("✔ Built |\\[built from source in", output)), "\n", sep = "")
+    acquired <- sum(grepl("✔ Got ", output, fixed = TRUE)) +
+        sum(as.integer(sub(".*Successfully downloaded ([0-9]+) package.*", "\\1", downloads)))
+    built <- sum(grepl("✔ Built |\\[built from source in", output))
+    cat("BENCH reported payloads: downloads=", acquired, "; successful_source_builds=", built, "\n", sep = "")
+    if (case == "cran" && mode == "mostly-staged") {
+        events <- grep("✔ (Got|Built) ", output, value = TRUE)
+        touched <- sub(".*✔ (Got|Built) ([^ ]+) .*", "\\2", events)
+        stopifnot(pak_calls == 1L, acquired == 2L, built <= 2L,
+                  setequal(touched, c("R.utils", "testthat")))
+    }
     batches <- grep("^\\[INFO\\] Recovery pak: ", output, value = TRUE)
     requests <- strsplit(sub("^\\[INFO\\] Recovery pak: ", "", batches), ", ", fixed = TRUE)
     stopifnot(!anyDuplicated(vapply(requests, function(pkgs) paste(sort(pkgs), collapse = ","), "")))
@@ -318,6 +334,15 @@ if (objectives) {
             stopifnot(all(lengths(regmatches(c(warm, native_warm), gregexpr("=exact", c(warm, native_warm), fixed = TRUE))) == identities),
                       lengths(regmatches(runtime, gregexpr("=missing", runtime, fixed = TRUE))) == 15L - identities,
                       grepl("dcDep@1.0.0,dcDep@2.0.0", warm, fixed = TRUE))
+            for (policy in c("prewarm", "relaxed")) {
+                comparison <- run(case, cases[[case]], paste0("bisect-", policy))
+                reference <- if (policy == "prewarm") warm else runtime
+                stopifnot(identical(sub("; cached=.*", "", comparison), sub("; cached=.*", "", reference)))
+            }
+            if (case == "variants") {
+                exact <- run(case, cases[[case]], "staged")
+                stopifnot(lengths(regmatches(exact, gregexpr("=exact", exact, fixed = TRUE))) == 11L)
+            }
         }
     }
     quit()
@@ -360,7 +385,7 @@ if (cran_warm || cran_cold) {
     invisible(run("cran", partial, "offline-staged", cache))
     before <- tools::md5sum(list.files(cache, recursive = TRUE, full.names = TRUE))
     Sys.setenv(RENV_BENCH_SHARED_CACHE = cache)
-    for (mode in c("staged", "bisect", "native", "renvvv", "relaxed"))
+    for (mode in c("staged", "source-only", "bisect", "native", "renvvv", "relaxed"))
         invisible(run("cran", lock, paste0("mostly-", mode)))
     stopifnot(identical(before, tools::md5sum(list.files(cache, recursive = TRUE, full.names = TRUE))))
     quit()
