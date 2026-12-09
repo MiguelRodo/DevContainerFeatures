@@ -54,6 +54,8 @@ conflict_fixture <- function(workspace, wide = FALSE) {
         "    if (nzchar(marker)) cat(origin, '\\n', file = marker, append = TRUE)",
         "}"))
     make("dcProbeUser", imports = "dcProbe (>= 1.0.0)")
+    # A known LinkingTo conflict must not mask an unverified imported origin.
+    make("dcMixed", imports = "dcProbe (>= 1.0.0)", linking = "dcDep (== 1.0.0)")
     extra <- if (wide) sprintf("dcTree%02d", seq_len(12L)) else character()
     for (i in seq_along(extra))
         make(extra[[i]], imports = if (i <= 3L) "dcRight (>= 1.0)" else
@@ -97,9 +99,9 @@ conflict_fixture <- function(workspace, wide = FALSE) {
     cases$unavailable$Packages$dcABefore$Version <- "9.0.0"
     # Runtime publication policy: substitute, missing, transitive, LinkingTo-only and wrong-origin cases.
     cases$policy <- lock(c("dcABefore", "dcDep", "dcRight", "dcLeft", "dcLeftUser", "dcLinker",
-                           "dcProbe", "dcProbeUser", "dcMissing"))
+                           "dcProbe", "dcProbeUser", "dcMixed", "dcMissing"))
     cases$policy$Packages$dcABefore$Version <- "9.0.0"
-    cases$build_policy <- lock(c("dcDep", "dcLeft", "dcLeftUser", "dcLinker", "dcProbe", "dcProbeUser"))
+    cases$build_policy <- lock(c("dcDep", "dcLeft", "dcLeftUser", "dcLinker", "dcProbe", "dcProbeUser", "dcMixed"))
     cases$project_pak <- lock(c("pak", "dcPakClient", "dcPakIndependent"))
     cases$legacy_build <- lock("dcLegacy")
     cases$legacy <- lock(c("dcLegacy", "dcDep"))

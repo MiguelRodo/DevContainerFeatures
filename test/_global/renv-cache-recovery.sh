@@ -169,7 +169,8 @@ check "the substitute actually runs offline without changing the lock" Rscript -
     .libPaths(renv::paths$library())
     stopifnot(dcABefore::fixture() == "1.0.0", renv::lockfile_read("renv.lock")$Packages$dcABefore$Version == "9.0.0")'
 # Paired runtime publication policies: same lock, same shared prewarmed cache, offline.
-# Each project starts with a retained incompatible dcLeft and a same-version wrong-origin dcProbe.
+# Each project starts with a retained incompatible dcLeft, a same-version wrong-origin dcProbe,
+# and a retained dcMixed whose LinkingTo conflict must not mask that wrong-origin import.
 for policy in permissive skip; do
     project "policy-$policy" policy
     Rscript --no-init-file -e '
@@ -177,6 +178,7 @@ for policy in permissive skip; do
         dir.create(lib, recursive = TRUE, showWarnings = FALSE)
         entry <- function(pkg) Sys.glob(file.path(renv::paths$cache(), pkg, "1.0.0", "*", pkg))[1L]
         stopifnot(file.symlink(entry("dcLeft"), file.path(lib, "dcLeft")),
+                  file.symlink(entry("dcMixed"), file.path(lib, "dcMixed")),
                   file.copy(entry("dcProbe"), lib, recursive = TRUE))
         path <- file.path(lib, "dcProbe", "DESCRIPTION")
         desc <- as.data.frame(read.dcf(path))
@@ -184,7 +186,11 @@ for policy in permissive skip; do
         write.dcf(desc, path)'
 done
 cache_state() {
-    find -P "$root/cache" /renv/cache \( -type f -o -type l \) -printf '%p %s %l\n' 2>/dev/null | sort | sha256sum
+    # Contents, not just names: every file hash plus every symlink target.
+    {
+        find -P "$root/cache" /renv/cache -type f -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum
+        find -P "$root/cache" /renv/cache -type l -printf '%p -> %l\n' 2>/dev/null | sort
+    } | sha256sum
 }
 cache_before="$(cache_state)"
 probe_marker="$root/probe-origins.log"
@@ -205,42 +211,48 @@ check "both policies see the same cache entries" test \
     "$(grep '^\[INFO\] Cache entries' "$root/policy-permissive/policy.log")" = \
     "$(grep '^\[INFO\] Cache entries' "$root/policy-skip/policy.log")"
 check "cache entries are reported without counting them as usable builds" grep -Fxq \
-    '[INFO] Cache entries (same origin, not verified builds): 8/9 identities; 7 at locked versions.' \
+    '[INFO] Cache entries (same origin, not verified builds): 9/10 identities; 8 at locked versions.' \
     "$root/policy-skip/policy.log"
 check "no namespace probe executed the wrong-origin dependency" \
     bash -c '! grep -Fq wrong-probe-origin "$1" 2>/dev/null' _ "$probe_marker"
 both() { grep -Fq "$1" "$root/policy-permissive/policy.log" && grep -Fq "$1" "$root/policy-skip/policy.log"; }
 check "a compatible substitution is linked under both policies" both \
-    '[INFO] Target dcABefore: publication=installed; version=1.0.0 (locked 9.0.0); origin=verified; dependencies=compatible; loadability=loadable; cached=1.0.0'
+    '[INFO] Target dcABefore: publication=installed; version=1.0.0 (locked 9.0.0); origin=verified; dependency-origins=verified; dependencies=compatible; loadability=loadable; cached=1.0.0'
 check "a missing identity is distinct from a skipped candidate" both \
-    '[INFO] Target dcMissing: publication=missing; version=none (locked 1.0.0); origin=n/a; dependencies=missing; loadability=not-installed; cached=none'
+    '[INFO] Target dcMissing: publication=missing; version=none (locked 1.0.0); origin=n/a; dependency-origins=n/a; dependencies=missing; loadability=not-installed; cached=none'
 check "the pre-existing incompatible entry is retained" both \
-    '[INFO] Target dcLeft: publication=retained; version=1.0.0 (locked 1.0.0); origin=verified; dependencies=incompatible; loadability=unloadable'
+    '[INFO] Target dcLeft: publication=retained; version=1.0.0 (locked 1.0.0); origin=verified; dependency-origins=verified; dependencies=incompatible; loadability=unloadable'
 check "the incompatibility names the dependency, constraint, target and cached variant" both \
     '[WARN]   dcLeft@1.0.0 requires dcDep == 1.0.0: target has 2.0.0; same-origin cached versions satisfying it: 1.0.0'
 check "the wrong-origin dependency is retained but never probed" both \
-    '[INFO] Target dcProbe: publication=retained; version=1.0.0 (locked 1.0.0); origin=unverified; dependencies=compatible; loadability=unverified'
+    '[INFO] Target dcProbe: publication=retained; version=1.0.0 (locked 1.0.0); origin=unverified; dependency-origins=verified; dependencies=compatible; loadability=unverified'
 check "a root over a wrong-origin dependency is not published as compatible" both \
-    '[INFO] Target dcProbeUser: publication=skipped; version=1.0.0 (locked 1.0.0); origin=verified; dependencies=unverified; loadability=not-installed'
+    '[INFO] Target dcProbeUser: publication=skipped; version=1.0.0 (locked 1.0.0); origin=verified; dependency-origins=unverified; dependencies=unverified; loadability=not-installed'
 check "the unverified dependency origin is named" both \
     '[WARN]   dcProbeUser@1.0.0 requires dcProbe >= 1.0.0: target 1.0.0 has an unverified origin'
+check "a LinkingTo conflict does not mask an unverified imported origin" both \
+    '[INFO] Target dcMixed: publication=retained; version=1.0.0 (locked 1.0.0); origin=verified; dependency-origins=unverified; dependencies=incompatible; loadability=unverified'
+check "the masked case names both the version conflict and the origin" bash -c \
+    'for f in "$@"; do grep -Fq "[WARN]   dcMixed@1.0.0 requires dcDep == 1.0.0: target has 2.0.0" "$f" &&
+     grep -Fq "[WARN]   dcMixed@1.0.0 requires dcProbe >= 1.0.0: target 1.0.0 has an unverified origin" "$f" &&
+     grep -Fq "dcMixed=unverified" "$f" || exit 1; done' _ "$root/policy-permissive/policy.log" "$root/policy-skip/policy.log"
 check "permissive publishes the LinkingTo-only mismatch, which still loads" grep -Fq \
-    '[INFO] Target dcLinker: publication=installed; version=1.0.0 (locked 1.0.0); origin=verified; dependencies=incompatible; loadability=loadable' \
+    '[INFO] Target dcLinker: publication=installed; version=1.0.0 (locked 1.0.0); origin=verified; dependency-origins=verified; dependencies=incompatible; loadability=loadable' \
     "$root/policy-permissive/policy.log"
 check "permissive publishes the transitive mismatch as unloadable" grep -Fq \
-    '[INFO] Target dcLeftUser: publication=installed; version=1.0.0 (locked 1.0.0); origin=verified; dependencies=incompatible; loadability=unloadable' \
+    '[INFO] Target dcLeftUser: publication=installed; version=1.0.0 (locked 1.0.0); origin=verified; dependency-origins=verified; dependencies=incompatible; loadability=unloadable' \
     "$root/policy-permissive/policy.log"
 check "skip-incompatible reports the cached LinkingTo candidate as skipped" grep -Fq \
-    '[INFO] Target dcLinker: publication=skipped; version=1.0.0 (locked 1.0.0); origin=verified; dependencies=incompatible; loadability=not-installed' \
+    '[INFO] Target dcLinker: publication=skipped; version=1.0.0 (locked 1.0.0); origin=verified; dependency-origins=verified; dependencies=incompatible; loadability=not-installed' \
     "$root/policy-skip/policy.log"
 check "skip-incompatible reports the transitive candidate as skipped" grep -Fq \
-    '[INFO] Target dcLeftUser: publication=skipped; version=1.0.0 (locked 1.0.0); origin=verified; dependencies=incompatible; loadability=not-installed' \
+    '[INFO] Target dcLeftUser: publication=skipped; version=1.0.0 (locked 1.0.0); origin=verified; dependency-origins=verified; dependencies=incompatible; loadability=not-installed' \
     "$root/policy-skip/policy.log"
 check "permissive counts" grep -Fxq \
-    '[INFO] Target library: 7/9 installed (6 at locked versions; 5 newly published; 2 retained). Dependencies of installed: 4 compatible, 3 incompatible, 0 unverified. Namespaces: 4 loadable, 2 unloadable, 1 not probed. Not installed: 1 cached candidate(s) skipped, 1 without a candidate.' \
+    '[INFO] Target library: 8/10 installed (7 at locked versions; 5 newly published; 3 retained). Dependencies of installed: 4 compatible, 4 incompatible, 0 unverified; 1 with unverified dependency origins. Namespaces: 4 loadable, 2 unloadable, 2 not probed. Not installed: 1 cached candidate(s) skipped, 1 without a candidate.' \
     "$root/policy-permissive/policy.log"
 check "skip-incompatible counts" grep -Fxq \
-    '[INFO] Target library: 5/9 installed (4 at locked versions; 3 newly published; 2 retained). Dependencies of installed: 4 compatible, 1 incompatible, 0 unverified. Namespaces: 3 loadable, 1 unloadable, 1 not probed. Not installed: 3 cached candidate(s) skipped, 1 without a candidate.' \
+    '[INFO] Target library: 6/10 installed (5 at locked versions; 3 newly published; 3 retained). Dependencies of installed: 4 compatible, 2 incompatible, 0 unverified; 1 with unverified dependency origins. Namespaces: 3 loadable, 1 unloadable, 2 not probed. Not installed: 3 cached candidate(s) skipped, 1 without a candidate.' \
     "$root/policy-skip/policy.log"
 for policy in permissive skip; do
     cd "$root/policy-$policy"
@@ -253,7 +265,7 @@ for policy in permissive skip; do
                   cached("dcLeft"), !requireNamespace("dcLeft", quietly = TRUE),
                   !cached("dcProbe"), read.dcf(file.path(lib, "dcProbe", "DESCRIPTION"), "Repository")[1L, 1L] ==
                       "file:///wrong-probe-origin",
-                  !linked("dcProbeUser"), !linked("dcMissing"))
+                  cached("dcMixed"), !linked("dcProbeUser"), !linked("dcMissing"))
         if (Sys.getenv("POLICY") == "permissive") {
             stopifnot(cached("dcLinker"), cached("dcLeftUser"), requireNamespace("dcLinker", quietly = TRUE),
                       !requireNamespace("dcLeftUser", quietly = TRUE))

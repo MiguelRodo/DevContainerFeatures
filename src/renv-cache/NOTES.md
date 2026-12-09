@@ -68,6 +68,8 @@ verified builds), installed versions, dependency compatibility (`Depends`,
 namespace loadability. A `LinkingTo` mismatch can still load. Load probes run
 only when the package and every resolved non-base dependency come from the
 locked origin; otherwise loadability is `unverified`, not `unloadable`.
+Dependency provenance is reported separately (`dependency-origins`), so a
+known version conflict cannot mask an unverified dependency origin.
 
 `renv-cache-restore --restore --pak --dev-renv --recover` tries a full
 cache-aware pak restore. After a solver failure it checks pak's public
