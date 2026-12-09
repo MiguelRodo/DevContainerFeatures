@@ -34,7 +34,21 @@
             "renv-cache": {
                 "restore": true,
                 "usePak": true,
+                "devProvisioningRenv": true,
+                "pkg": "tinytest@1.4.3,digest@0.6.37,R.utils@2.13.0,R.oo@1.27.1,R.methodsS3@1.8.2",
+                "createUnifiedLockfile": "false",
                 "debug": true
+            }
+        }
+    },
+    "renv-cache-pak-native-build": {
+        "image": "ghcr.io/rocker-org/devcontainer/r-ver:4.4",
+        "features": {
+            "renv-cache": {
+                "restore": true,
+                "devProvisioningRenv": true,
+                "pkg": "tinytest@1.4.3,digest@0.6.37,R.utils@2.13.0,R.oo@1.27.1,R.methodsS3@1.8.2",
+                "createUnifiedLockfile": "false"
             }
         }
     },
