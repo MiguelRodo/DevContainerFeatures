@@ -528,7 +528,8 @@ copy_and_set_execute_bit copy-lockfile
 copy_and_set_execute_bit restore
 copy_and_set_execute_bit init
 mkdir -p /usr/local/share/renv-cache
-install -m 644 scripts/lockfile.R /usr/local/share/renv-cache/
+cp scripts/lockfile.R /usr/local/share/renv-cache/lockfile.R
+chmod 644 /usr/local/share/renv-cache/lockfile.R
 
 # 1. Fetch Dynamic Repositories (Downloads renv.lock directly via GitHub API)
 if [ -n "$REPOSITORIES" ]; then
