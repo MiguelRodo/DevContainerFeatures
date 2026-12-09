@@ -88,6 +88,7 @@ writeLines(c(
   "{",
   "  \"R\": {\"Version\": \"4.4.0\", \"Repositories\": [{\"Name\": \"CRAN\", \"URL\": \"https://cloud.r-project.org\"}]},",
   "  \"Packages\": {",
+  "    \"renv\": {\"Package\": \"renv\", \"Version\": \"1.0.0\", \"Source\": \"Repository\", \"Repository\": \"CRAN\"},",
   "    \"cached\": {\"Package\": \"cached\", \"Version\": \"1.0.0\", \"Source\": \"Repository\", \"Repository\": \"CRAN\", \"Hash\": \"old\"},",
   "    \"present\": {\"Package\": \"present\", \"Version\": \"1.0.0\", \"Source\": \"CRAN\", \"Hash\": \"present-old\"},",
   "    \"githubpkg\": {\"Package\": \"githubpkg\", \"Version\": \"1.0.0\", \"Source\": \"GitHub\", \"RemoteUsername\": \"example\", \"RemoteRepo\": \"githubpkg\", \"Hash\": \"github-old\"}",
@@ -96,6 +97,7 @@ writeLines(c(
 ), force_lock)
 
 cache_path <- tempfile("renv-cache-")
+dir.create(file.path(cache_path, "renv", "2.0.0", "hash-renv"), recursive = TRUE)
 dir.create(file.path(cache_path, "cached", "1.5.0", "hash-15"), recursive = TRUE)
 dir.create(file.path(cache_path, "cached", "2.0.0", "hash-20"), recursive = TRUE)
 dir.create(file.path(cache_path, "present", "1.0.0", "present-hash"), recursive = TRUE)
@@ -105,6 +107,7 @@ dir.create(file.path(cache_path, "githubpkg", "3.0.0", "github-newer"), recursiv
 force_result <- renv_cache_force_cached_versions(renv::lockfile_read(force_lock), cache_path)
 stopifnot(
   isTRUE(force_result$changed),
+  identical(force_result$lockfile$Packages$renv$Version, "1.0.0"),
   identical(force_result$lockfile$Packages$cached$Version, "2.0.0"),
   identical(force_result$lockfile$Packages$cached$Hash, "hash-20"),
   identical(force_result$lockfile$Packages$present$Version, "1.0.0"),
@@ -141,6 +144,25 @@ rm -f /tmp/renv-cache-lockfile-test.R
 # Test that renv-restore and copy-lockfile help work
 check "restore help works" bash -c "/usr/local/bin/renv-cache-restore --help"
 check "copy-lockfile help works" bash -c "/usr/local/bin/renv-cache-copy-lockfile --help"
+check "build snapshot can be exported" renv-cache-copy-lockfile /tmp/renv-build.lock
+check "exported build snapshot is valid" Rscript -e 'lock <- renv::lockfile_read("/tmp/renv-build.lock"); stopifnot(length(lock$Packages) > 0)'
+
+project_dir="$(mktemp -d)"
+cat > "$project_dir/renv.lock" <<'EOF'
+{"R":{"Version":"4.4.0","Repositories":[{"Name":"CRAN","URL":"https://cloud.r-project.org"}]},"Packages":{"renv":{"Package":"renv","Version":"999.0.0","Source":"Repository","Repository":"CRAN"}}}
+EOF
+cp "$project_dir/renv.lock" "$project_dir/original.lock"
+if env http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 \
+    HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 \
+    ALL_PROXY=http://127.0.0.1:9 NO_PROXY= no_proxy= R_DEFAULT_INTERNET_TIMEOUT=5 \
+    renv-cache-restore --restore --directory "$project_dir" > "$project_dir/output" 2>&1; then
+    echo "Restore unexpectedly succeeded without the pinned renv version"
+    exit 1
+fi
+check "failed renv pin does not fall back or activate" bash -c \
+    '! grep -Eq "Falling back to latest renv|Activating project" "$1"' _ "$project_dir/output"
+check "failed renv pin preserves lockfile" cmp -s "$project_dir/renv.lock" "$project_dir/original.lock"
+rm -rf "$project_dir"
 
 # Report result
 # If any of the checks above exited with a non-zero exit code, the test will fail.

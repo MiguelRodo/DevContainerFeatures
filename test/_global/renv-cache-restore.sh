@@ -157,6 +157,30 @@ check "renv cache has correct permissions" bash -c "test -r $CACHE_DIR && test -
 echo "🧪 Testing installed package functionality..."
 check "jsonlite can be loaded and used" Rscript -e "library(jsonlite); x <- toJSON(list(a=1, b=2)); if(is.null(x)) quit(status=1)"
 
+OLD_PIN_DIR="$TEST_PROJECT_DIR/old-pin"
+mkdir "$OLD_PIN_DIR"
+jq '.Packages |= {renv: (.renv | .Version = "1.0.3")}' "$ORIGINAL_LOCKFILE" > "$OLD_PIN_DIR/renv.lock"
+cp "$OLD_PIN_DIR/renv.lock" "$OLD_PIN_DIR/renv.lock.before"
+printf 'RENV_PATHS_ROOT=%s/root\nRENV_PATHS_LIBRARY=%s/library\n' "$OLD_PIN_DIR" "$OLD_PIN_DIR" > "$OLD_PIN_DIR/.Renviron"
+cd "$OLD_PIN_DIR"
+if env -u RENV_PATHS_PREFIX -u RENV_PATHS_PREFIX_AUTO renv-cache-restore --restore > restore.log 2>&1; then
+    echo "[ERROR] Old pin unexpectedly restored without an explicit library prefix"
+    exit 1
+fi
+check "old pin reports the required library prefix" grep -Fq 'Set RENV_PATHS_PREFIX or RENV_PATHS_PREFIX_AUTO' restore.log
+check "ambiguous prefix stops before installing the pin" test ! -e library
+check "ambiguous prefix stops before project activation" test ! -e .Rprofile
+printf 'RENV_PATHS_PREFIX_AUTO=FALSE\n' >> .Renviron
+check "old pin restores with the original library layout" \
+    env -u RENV_PATHS_PREFIX renv-cache-restore --restore
+check "fresh R uses the old pin from the unprefixed project library" env -u RENV_PATHS_PREFIX Rscript -e '
+    lib <- file.path(getwd(), "library", "R-4.4", R.version$platform)
+    stopifnot(as.character(getNamespaceVersion("renv")) == "1.0.3",
+              normalizePath(.libPaths()[1]) == normalizePath(lib),
+              normalizePath(getNamespaceInfo("renv", "path")) == normalizePath(file.path(lib, "renv")))'
+check "prefix handling preserves the original lockfile" cmp -s renv.lock renv.lock.before
+cd "$TEST_PROJECT_DIR"
+
 echo "🧪 Checking init error handling..."
 DISCOVERY_DIR=$(mktemp -d /tmp/renv-cache-init-discovery.XXXXXX)
 DISCOVERY_TMPDIR=$(mktemp -d /tmp/renv-cache-init-discovery-tmp.XXXXXX)

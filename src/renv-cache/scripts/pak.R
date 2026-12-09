@@ -3,7 +3,7 @@ renv_cache_install_renvvv <- function() {
         return(invisible())
     if (!requireNamespace("cli", quietly = TRUE))
         utils::install.packages("cli", repos = "https://cloud.r-project.org")
-    utils::install.packages("https://codeload.github.com/MiguelRodo/renvvv/tar.gz/refs/tags/v0.5.1",
+    utils::install.packages("https://github.com/MiguelRodo/renvvv/releases/download/v0.5.1/renvvv_0.5.1.tar.gz",
                             repos = NULL, type = "source")
     if (!requireNamespace("renvvv", quietly = TRUE))
         stop("Unable to load the released renvvv provisioner.")

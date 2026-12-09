@@ -34,7 +34,7 @@ renv_cache_force_cached_versions <- function(lock_data, cache_path) {
 
   changed <- FALSE
 
-  for (pkg in names(lock_data$Packages)) {
+  for (pkg in setdiff(names(lock_data$Packages), "renv")) {
     pkg_info <- lock_data$Packages[[pkg]]
 
     # Only apply to standard CRAN/Bioc packages (ignore GitHub/Git/Local).

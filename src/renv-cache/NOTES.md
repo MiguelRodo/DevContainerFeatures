@@ -10,7 +10,7 @@ This significantly speeds up container rebuilds by avoiding repeated package dow
 The feature modifies the site-wide `Renviron.site` file during the build process.
 This file is located at `$R_HOME/lib/R/etc/Renviron.site` (typically `/usr/local/lib/R/etc/Renviron.site` or similar depending on R installation).
 
-Two different configurations are applied at different stages:
+The installed feature currently applies the build configuration:
 
 **During Image Build** (`scripts/r-lib.sh`):
 
@@ -21,13 +21,9 @@ RENV_PATHS_CACHE=/renv/cache
 R_LIBS=/workspaces/.local/lib/R
 ```
 
-**After Container Creation** (`scripts/r-lib-update.sh`):
-```bash
-RENV_PATHS_ROOT=/workspaces/.local/renv
-RENV_PATHS_LIBRARY_ROOT=/workspaces/.local/lib/R/library
-RENV_PATHS_CACHE=/workspaces/.cache/renv:/renv/cache
-R_LIBS=/workspaces/.local/lib/R
-```
+The repository also contains `scripts/r-lib-update.sh`, but the installed
+post-create command does not currently invoke it. Do not assume the
+workspace-first cache configuration in that script is active.
 
 #### 2. Image Build Phase
 
@@ -51,18 +47,45 @@ When the container image is built:
 
 When the container starts:
 
-1. `Renviron.site` is updated by `scripts/r-lib-update.sh` (called during post-create).
-   `RENV_PATHS_CACHE` is updated to `/workspaces/.cache/renv:/renv/cache`.
-   This creates a two-level cache: workspace-specific cache first, then the built-in cache as fallback.
-   `RENV_PATHS_ROOT` points to `/workspaces/.local/renv` for workspace-specific project data.
-2. Packages from the build cache are automatically available.
-  When renv needs a package, it first checks `/workspaces/.cache/renv`.
-  If not found, it checks `/renv/cache` (populated during build).
-  If found in either cache, renv links the package instead of reinstalling.
+The installed configuration continues to use `/renv/local` and `/renv/cache`.
+Project libraries are under `/workspaces/.local/lib/R/library`; their contents
+can persist if that location is mounted persistently. `/renv/cache` belongs to
+the image/container unless separately mounted. Do not assume the two-level
+workspace cache is active or that a container rebuild preserves `/renv/cache`.
 
 ### The `renv-cache-restore` CLI
 
 This feature also installs a built-in CLI tool, `renv-cache-restore`, which serves as a robust wrapper around `renvvv::renvvv_restore()`. It handles environment activation, ensures the correct version of `renv` is synced, and provides advanced cache-targeting capabilities.
+
+When `Packages.renv.Version` is present in `renv.lock`, the CLI now stops if
+that exact version cannot be installed or is not active after activation; it
+does not fall back to the latest version. Runtime restores do not write
+snapshots into the image's build-time lockfile directory.
+Pin synchronization installs into the intended project library, never replacing
+a shared or system renv installation. Activation errors are fatal; each
+restore/update process checks the loaded renv namespace, active project and
+target library before and after provisioning, including the installed package
+version and namespace path. The CLI disables renv's implicit startup
+synchronization so explicit `renvvv` provisioning owns package restoration.
+Restore keeps the lockfile repositories rather than replacing CRAN with
+`renvvv`'s preferred binary mirror, which can miss older source archives.
+This can be slower when packages need to be built from source. The update
+step still uses `renvvv`'s default binary preference.
+`--update` and `--restore --update` retain a lockfile's renv pin by excluding
+renv from updates. Changing that pin requires a deliberate lockfile migration.
+The post-provisioning checks report unexpected pin drift as an error; they
+do not undo changes to installed packages.
+Runtime commands do not snapshot or modify `_dependencies.R`; build-time
+lockfile exports remain available through `renv-cache-copy-lockfile`.
+Forced-cache restores use a unique checked lockfile backup and restore it on R
+errors; abrupt process or container termination cannot guarantee cleanup.
+
+On R 4.4 or later, if the bootstrap and pinned renv versions are on opposite
+sides of renv 1.1.0, ordinary restore requires an explicit `RENV_PATHS_PREFIX`
+or `RENV_PATHS_PREFIX_AUTO` (for example, in the project's `.Renviron`). Set
+it to match the existing library layout; use `RENV_PATHS_PREFIX_AUTO=FALSE`
+for the old default without an OS prefix. Without an explicit setting, the
+CLI stops before attempting pin installation or activation.
 
 **Basic usage:**
 
@@ -84,9 +107,11 @@ renv-cache-restore -r -c
 renv-cache-restore --restore --force-cache-version
 ```
 
-**How it works:** When this flag is passed, the script temporarily hot-swaps your `renv.lock` file in memory before the restoration begins. It scans the container's global package cache for standard CRAN and Bioconductor packages. If your lockfile specifies a version of a package not available in the cache but the cache contains other version(s) of that package, then it forcibly injects the highest-available version and cache hash into the lockfile.
-
-This improves usage of the cache. The original `renv.lock` file is automatically rolled back to its unmodified state immediately after the restoration process finishes. Run `renv::snapshot()` if you are happy with the updated versions afterwards.
+**How it works:** The CLI checks the global cache for eligible packages whose
+exact version is missing. It backs up `renv.lock` before temporarily substituting
+the highest available cached version and hash. It never substitutes renv itself.
+The original lockfile is restored on normal completion or a catchable R error.
+Run `renv::snapshot()` to record the results deliberately.
 
 *(Note: This forced cache override ignores GitHub, Git, and Local package sources).*
 
@@ -95,7 +120,8 @@ This improves usage of the cache. The original `renv.lock` file is automatically
 * `-e, --exclude <pkg1,pkg2>`: Temporarily skip specific packages during the restoration process.
 * `-p, --pak`: Request pak for this restore/update. The command falls back to
   native renv if the selected renv lacks installed-package cache support for
-  pak (including release 1.3.1), or if a compatible pak is unavailable.
+  pak (including release 1.3.1), or if a compatible pak is unavailable. It
+  does not rehash the shared cache, which can break other projects' links.
 * `--dev-renv`: Use the experimental provisioning renv installed by the
   `devProvisioningRenv` feature option for exact R package restores. It uses
   a copy of the lockfile and skips the project's renv package. Ordinary R
@@ -296,12 +322,12 @@ configuration and bootstrap errors should not be treated as package failures.
 
 | Path | Backend and error policy |
 | --- | --- |
-| Build bootstrap | `remotes::install_github` installs the latest renvvv release globally; project-local bootstrap uses R-universe and currently only warns on failure. These sources can resolve different versions. |
+| Build bootstrap | Installs the published renvvv 0.5.1 archive globally without a GitHub Releases API lookup; build project-local bootstrap uses R-universe and currently only warns on failure. These sources can resolve different versions. |
 | Build, per lockfile | `renvvv_restore`, `renvvv_update`, or `renvvv_restore_and_update`; an uncaught R error stops the build. Exclusions are recursively removed from the copied lockfile first. |
 | Build, explicit `pkg` | `renvvv_install`; the surrounding `try()` currently also suppresses unexpected errors. Explicit packages are not filtered by the lockfile exclusion step. |
 | Build, unified project | Each lockfile uses `renvvv_restore(clean = FALSE)`, explicit packages use `renvvv_install`, optional update uses `renvvv_update`, and `renv::snapshot` writes the unified snapshots. Explicit-install errors are currently wrapped in `try()`. |
 | Post-create/start | The feature registers a generated post-create command, but currently does not add package provisioning to it; no start hook is registered. |
-| `renv-cache-restore` | Uses renvvv restore/update with the exclusion list. Bootstrap/activation precede provisioning; uncaught renvvv errors stop the command, although some bootstrap and activation errors are currently warnings. Runtime snapshots and backend selection are being addressed in #325 and #326. |
+| `renv-cache-restore` | The ordinary path verifies activation and the project renv pin before and after provisioning, and installs the same published archive if renvvv is missing. The opt-in `--dev-renv` path uses the separate provisioning renv and a scratch lockfile. Activation and uncaught provisioning errors are fatal; auxiliary package installation can still warn. No runtime snapshots are written. |
 | `renv-cache-init` | Uses `renv::init`, fatal `renv::dependencies(progress = FALSE, errors = "fatal")`, cache-version scanning, `renvvv_install`, then `renv::snapshot`. Dependency-discovery and provisioning errors stop the command; individual package failures are handled by renvvv. A snapshot of a partial environment is not proof of reproducibility. |
 | `renv-cache-copy-lockfile` | Copies a selected build snapshot; it does not provision packages. |
 
@@ -310,8 +336,9 @@ packages failed. Inspect its warnings and the actual project library rather
 than treating its return value or an init snapshot as proof of completeness.
 For exact restoration, use the project's pinned renv and `renv::restore()`
 with the unchanged lockfile, then verify the installed versions and status.
-The feature's CPU and binary preferences are not explicitly forwarded to
-renvvv; pak behavior and older-R compatibility are tracked in #325 and #326.
+CLI restore preserves the lockfile repositories rather than preferring a
+binary mirror. Pak behavior and broader older-R compatibility are tracked in
+#320 and #321.
 
 On the tested R 4.4.3 image, root and `rstudio` both saw global renv 1.3.1
 and renvvv 0.5.1. After a fresh non-root project activation, renv 1.3.1 was
@@ -377,6 +404,47 @@ If you also want GitHub token elevation on every shell startup (e.g., for intera
 This project incorporates code from [AwesomeProject](https://github.com/rocker-org/devcontainer-features), which is licensed under the MIT License.
 
 ## Integration test coverage
+
+### Compatibility evidence and boundaries
+
+These are observed configurations, not a promise of compatibility with all
+R, OS, Bioconductor, or renv releases:
+
+| Image and digest | OS / architecture | R / Bioconductor | Feature | Observed coverage |
+| --- | --- | --- | --- | --- |
+| `rocker/r-ver:4.0.0@sha256:b535e8fa40eb474914d9c7fd73263b28a5c8c239ca88b53982b839055c087be8` | Ubuntu 20.04 / amd64 | 4.0.0 / not installed | 1.15.7 | Build bootstrap: renv 1.3.1, renvvv 0.5.1. Runtime: renv 1.0.0, native package restore and cache reuse as a non-root user. |
+| `ghcr.io/rocker-org/devcontainer/r-ver:4.4@sha256:4e73f112147c9befd417b926e988a68f47128eb0827c582189e7eff1cc86d72f` | Ubuntu 24.04 / amd64 | 4.4.3 / not installed | 1.15.6 | Existing native `renv-cache-restore` scenario: renv 1.3.1, renvvv 0.5.1; runtime download and offline cache reuse. It exercises native renv, not the CLI. |
+
+R 4.0.0 is the oldest configuration exercised here. Ubuntu 20.04 requires
+appropriate security maintenance; this test is not a recommendation to deploy
+an unmaintained base. R 3.x is out of scope. The pinned renv 1.0.0 corresponds
+to [an existing project lockfile](https://github.com/MiguelRodo/Dem23RodoSTA2005SIntroduction/blob/d47bc7a24c0b9fed2fa4a79687be910b98be75a3/renv.lock);
+the R 4.0 fixture itself is synthetic. The current
+[devcontainers base](https://github.com/MiguelRodo/devcontainers/blob/34f5bb1d3cda55f03b726fe5e0d4b6ad37768e21/.devcontainer/Dockerfile)
+uses Bioconductor 3.23, but that image and intermediate R releases have not
+been verified in this matrix.
+
+Run the bounded older-R smoke test with:
+
+```bash
+devcontainer features test --global-scenarios-only . --filter renv-cache-r40
+```
+
+The test needs network access for bootstrap and the initial package download;
+its offline step blocks repositories and proxies rather than isolating the
+network namespace. It does not establish image-time prewarming, an offline CLI
+bootstrap, retained-volume rebuilds, profile handling, or cache isolation
+across different OS/R versions. Pak combinations are tracked separately in
+#320; cache preference is not a substitute for exact restoration and is
+subject to the upstream renvvv API investigation.
+
+An already-built image retains its originally installed CLI. To obtain the
+newer feature, rebuild the devcontainer with the desired feature version;
+back up the workspace, lockfile and persistent library/cache mounts first.
+If the pinned renv version or its dependencies cannot be installed, retain
+the lockfile and use the original compatible image, or deliberately migrate
+the project after validating it. Do not silently upgrade renv to make a
+restore appear successful.
 
 From the repository root, run:
 

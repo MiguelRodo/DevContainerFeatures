@@ -260,6 +260,7 @@ install_renvvv_global() {
     echo "[INFO] Installing renvvv globally..."
     run_rscript "
         if (!requireNamespace('remotes', quietly = TRUE)) utils::install.packages('remotes')
+        if (!length(find.package('renv', quiet = TRUE))) utils::install.packages('renv')
         renv_cache_install_renvvv()
     " false
 }
