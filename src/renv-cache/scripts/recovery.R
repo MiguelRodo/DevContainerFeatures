@@ -147,20 +147,29 @@ renv_cache_runtime_restore <- function(skip, pak) {
         if (!file.exists(path)) return(TRUE)
         description <- read.dcf(path)[1L, ]
         same_source <- TRUE
+        row <- rows[[pkg]]
+        report_ok <- is.null(report) || identical(row$lockfile_match, "match")
         if (identical(record$Source, "Repository")) {
             repos <- unlist(lock$R$Repositories)
-            wanted <- if (isTRUE(record$Repository %in% names(repos))) unname(repos[record$Repository]) else record$Repository
+            url <- function(x) sub("/+$", "", if (isTRUE(x %in% names(repos))) unname(repos[x]) else x)
+            wanted <- url(record$Repository)
             origin <- unname(description["RemoteRepos"])
             label <- unname(description["Repository"])
-            same_source <- if (!is.na(origin)) identical(sub("/+$", "", origin), sub("/+$", "", wanted)) else
+            same_source <- if (!is.na(origin)) identical(sub("/+$", "", origin), wanted) else
                 !is.na(label) && label %in% c(record$Repository, wanted)
+            # 0.7.0 compares the lock's repository name to the installed URL literally.
+            actual <- if (is.na(origin)) label else origin
+            if (!report_ok && identical(row$after$version, record$Version) &&
+                isTRUE(grepl("^(https?://|file:///)", wanted)) && identical(sub("/+$", "", actual), wanted)) {
+                report_ok <- identical(row$lockfile_match, "unverified") ||
+                    (identical(url(row$lockfile$source), wanted) && identical(url(row$after$source), wanted) &&
+                     (is.na(row$lockfile$commit) || identical(row$lockfile$commit, row$after$commit)))
+            }
         }
         !same_source || !identical(unname(description["Package"]), pkg) ||
             !identical(unname(description["Version"]), record$Version) ||
             (!is.null(record$RemoteSha) && !identical(unname(description["RemoteSha"]), record$RemoteSha)) ||
-            (!is.null(report) && !identical(rows[[pkg]]$lockfile_match, "match") &&
-             !(identical(rows[[pkg]]$lockfile_match, "unverified") && identical(record$Source, "Repository") &&
-               !is.na(unname(description["RemoteRepos"])) && same_source)) ||
+            !report_ok ||
             !isTRUE(renv_cache_dependencies_ok(pkg, lib, names(lock$Packages), base)) || !renv_cache_loadable(pkg, lib)
     }, pkgs)
     if (length(failures)) {

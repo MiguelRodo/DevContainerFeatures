@@ -147,7 +147,7 @@ RENV_CONFIG_REPOS_OVERRIDE="file://$HOME/partial-repo" renv-cache-restore --rest
 cat partial.log
 test "$status" -eq 2
 grep -Fq 'renvvv 0.7.0:' partial.log
-grep -Fq 'Not verified at the locked records: dcABroken' partial.log
+grep -Fxq '[WARN] Not verified at the locked records: dcABroken' partial.log
 Rscript -e 'stopifnot(dcZGood::answer() == 42L, !file.exists(file.path(.libPaths()[1L], "dcABroken")))'
 assert_pinned_renv
 cmp -s renv.lock partial-original.lock
