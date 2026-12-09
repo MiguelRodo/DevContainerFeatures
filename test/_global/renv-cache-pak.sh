@@ -9,7 +9,8 @@ cd "$project"
 revision=f7cc5022e8d17558d9f4fa4840365e8339a11964
 shared_renv="$(Rscript --no-init-file -e 'cat(find.package("renv"), as.character(packageVersion("renv")))')"
 check "test runs as a non-root user" test "$(id -u)" -ne 0
-printf 'RENV_PATHS_CACHE=%s/runtime-cache:/renv/cache\n' "$project" > .Renviron
+printf 'RENV_PATHS_ROOT=%s/runtime-root\n' "$project" > .Renviron
+printf 'RENV_PATHS_CACHE=%s/runtime-cache:/renv/cache\n' "$project" >> .Renviron
 printf 'RENV_PATHS_LIBRARY=%s/library\n' "$project" >> .Renviron
 printf 'RENV_PATHS_PREFIX_AUTO=TRUE\n' >> .Renviron
 
