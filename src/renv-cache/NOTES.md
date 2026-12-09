@@ -61,6 +61,14 @@ When `Packages.renv.Version` is present in `renv.lock`, the CLI now stops if
 that exact version cannot be installed or is not active after activation; it
 does not fall back to the latest version. Runtime restores do not write
 snapshots into the image's build-time lockfile directory.
+Pin synchronization installs into the intended project library, never replacing
+a shared or system renv installation. Activation errors are fatal; each
+restore/update process checks the loaded renv namespace, active project and
+target library before and after provisioning. `--update` and combined
+`--restore --update` retain a lockfile's renv pin by excluding renv from updates.
+Changing that pin requires a deliberate lockfile migration. Runtime commands
+do not snapshot or modify `_dependencies.R`; build-time lockfile exports remain
+available through `renv-cache-copy-lockfile`.
 
 **Basic usage:**
 

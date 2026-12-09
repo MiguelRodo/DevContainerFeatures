@@ -148,12 +148,16 @@ sync_renv_version() {
     if [ -f "$lock_file" ]; then
         target_version=$(extract_renv_version_from_lock "$lock_file")
     fi
+    export RENV_TARGET_VERSION="$target_version"
 
     if [ -n "$target_version" ]; then
         echo "[INFO] renv.lock requires renv version: $target_version"
-        RENV_TARGET_VERSION="$target_version" Rscript -e "
+        Rscript --no-init-file --no-site-file -e "
             options(renv.config.pak.enabled = FALSE)
             Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE')
+            lib <- Sys.getenv('RENV_PROJECT_LIBRARY')
+            dir.create(lib, recursive = TRUE, showWarnings = FALSE)
+            .libPaths(c(lib, .libPaths()))
             target <- Sys.getenv('RENV_TARGET_VERSION')
             current <- tryCatch(
                 as.character(packageVersion('renv')),
@@ -169,7 +173,9 @@ sync_renv_version() {
                 message('[INFO] Installing remotes package...')
                 install.packages('remotes', repos = 'https://cloud.r-project.org')
             }
-            remotes::install_version('renv', version = target, upgrade = FALSE, repos = 'https://cloud.r-project.org')
+            remotes::install_version('renv', version = target, lib = lib, upgrade = FALSE, repos = 'https://cloud.r-project.org')
+            if (!identical(as.character(packageVersion('renv', lib.loc = lib)), target))
+                stop('Failed to install pinned renv ', target, ' into ', lib)
         "
     else
         echo "[INFO] No renv version found in renv.lock. Ensuring renv is installed."
@@ -177,17 +183,28 @@ sync_renv_version() {
     fi
 }
 
-verify_renv_version() {
-    local target_version
-    target_version=$(extract_renv_version_from_lock "renv.lock")
-    if [ -n "$target_version" ]; then
-        RENV_TARGET_VERSION="$target_version" Rscript -e "
+project_rscript() {
+    Rscript -e "
+        verify_project <- function() {
+            if (!requireNamespace('renv', quietly = TRUE))
+                stop('renv is not available in the project')
             target <- Sys.getenv('RENV_TARGET_VERSION')
-            current <- as.character(packageVersion('renv'))
-            if (!identical(current, target))
-                stop('renv.lock requires renv ', target, ', but the active library has ', current)
-        "
-    fi
+            current <- as.character(getNamespaceVersion('renv'))
+            if (nzchar(target) && !identical(current, target))
+                stop('renv.lock requires renv ', target, ', but the loaded namespace has ', current)
+            project <- renv::project()
+            if (is.null(project) || !identical(normalizePath(project), normalizePath(getwd())))
+                stop('The intended renv project is not active')
+            if (!identical(normalizePath(.libPaths()[1]), normalizePath(Sys.getenv('RENV_PROJECT_LIBRARY'))))
+                stop('The intended renv project library is not active')
+        }
+        run <- function() {
+            verify_project()
+            $1
+            verify_project()
+        }
+        run()
+    "
 }
 
 # Function to install renvvv (skipping download if already available)
@@ -204,16 +221,14 @@ install_renvvv() {
 # Activate project
 renv_activate() {
     echo "[INFO] Activating project"
-    Rscript -e "
+    Rscript --no-init-file --no-site-file -e "
         options(renv.config.pak.enabled = FALSE)
         Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE')
-        tryCatch(
-            renv::activate(),
-            error = function(e) {
-                message('[WARN] Activation threw error: ', e)
-            }
-        )"
-    echo "[OK] Activation process attempted"
+        .libPaths(c(Sys.getenv('RENV_PROJECT_LIBRARY'), .libPaths()))
+        renv::activate(project = getwd())
+    "
+    project_rscript ""
+    echo "[OK] Project activated"
     echo "---------------------------------------------"
 }
 
@@ -343,14 +358,11 @@ restore() {
 
     if [ "$RESTORE" = "true" ]; then
         echo "[INFO] Restore requested - using renvvv_restore()"
-        RENVVV_ACTION="restore" Rscript -e "
+        RENVVV_ACTION="restore" project_rscript "
             options(renv.config.pak.enabled = FALSE)
             Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE')
             if (!requireNamespace('renvvv', quietly = TRUE)) {
                 stop('renvvv not found. Please ensure it was installed by the feature.')
-            }
-            if (file.exists('renv/activate.R')) {
-                source('renv/activate.R')
             }
             source('/usr/local/share/renv-cache/pak.R')
             renv_cache_select_backend('${pak_enabled}' == 'TRUE')
@@ -390,6 +402,8 @@ restore() {
 
             pkg_exclude_str <- Sys.getenv('PKG_EXCLUDE', '')
             skip_packages <- if (nzchar(pkg_exclude_str)) trimws(unlist(strsplit(pkg_exclude_str, ','))) else character(0)
+            if (nzchar(Sys.getenv('RENV_TARGET_VERSION')))
+                skip_packages <- union(skip_packages, 'renv')
             if (length(skip_packages) > 0) message('Skipping packages: ', paste(skip_packages, collapse = ', '))
             tryCatch({
                 renvvv::renvvv_restore(skip = skip_packages)
@@ -403,19 +417,18 @@ restore() {
 
     if [ "$UPDATE" = "true" ]; then
         echo "[INFO] Update requested - using renvvv_update()"
-        RENVVV_ACTION="update" Rscript -e "
+        RENVVV_ACTION="update" project_rscript "
             options(renv.config.pak.enabled = FALSE)
             Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE')
             if (!requireNamespace('renvvv', quietly = TRUE)) {
                 stop('renvvv not found. Please ensure it was installed by the feature.')
             }
-            if (file.exists('renv/activate.R')) {
-                source('renv/activate.R')
-            }
             source('/usr/local/share/renv-cache/pak.R')
             renv_cache_select_backend('${pak_enabled}' == 'TRUE')
             pkg_exclude_str <- Sys.getenv('PKG_EXCLUDE', '')
             skip_packages <- if (nzchar(pkg_exclude_str)) trimws(unlist(strsplit(pkg_exclude_str, ','))) else character(0)
+            if (nzchar(Sys.getenv('RENV_TARGET_VERSION')))
+                skip_packages <- union(skip_packages, 'renv')
             if (length(skip_packages) > 0) message('Skipping packages: ', paste(skip_packages, collapse = ', '))
             tryCatch({
                 renvvv::renvvv_update(skip = skip_packages)
@@ -466,10 +479,10 @@ main() {
         exit 0
     fi
     r_lib_paths
+    RENV_PROJECT_LIBRARY=$(Rscript --no-init-file --no-site-file -e 'cat(renv::paths$library(project = getwd()))')
+    export RENV_PROJECT_LIBRARY
     sync_renv_version
-    verify_renv_version
     renv_activate
-    verify_renv_version
     r_lib_paths
     install_gitcreds
     install_pak_bioc
