@@ -122,9 +122,10 @@ It keeps existing packages and only adds loadable packages with verified source,
 locked version, and compatible hard dependencies. For image prewarming,
 `pakRecovery` caches records in disposable libraries instead of publishing them
 into a project.
-After the initial pak batch, recovery separates roots with verified pin
-conflicts, or bisects the unresolved packages when the diagnostics are
-inconclusive. It splits at most three times per branch before native fallback.
+After a failed pak solve, recovery retries compatible requests together when
+pak's repository metadata identifies a contradictory hard dependency. If the
+metadata is unavailable or inconclusive, recovery bisects the unresolved
+requests. It splits at most three times per branch before native fallback.
 Each batch retains its locked dependencies, even when another batch shares
 them. To prewarm conflicting variants, use separate lockfiles. Use
 `--recover-split-depth 0` to skip splitting at runtime, or `1` or `2` to limit it.

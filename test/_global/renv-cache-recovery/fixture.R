@@ -11,14 +11,14 @@ conflict_fixture <- function(workspace, wide = FALSE) {
         writeLines(c(paste("Package:", name), paste("Version:", version),
                      "Title: Test Fixture", "Description: Synthetic provisioning fixture.",
                      "Author: Fixture Author", "Maintainer: Fixture Author <fixture@example.invalid>",
-                     "License: CC0", if (!is.null(imports)) paste("Imports:", imports)),
+                     "License: CC0", if (!is.null(imports)) paste("Imports:", paste(imports, collapse = ", "))),
                    file.path(name, "DESCRIPTION"))
         dep <- sub(" .*", "", imports)
         imports_by_package[[name]] <<- dep
         writeLines(c("export(fixture)", if (length(dep)) paste0("import(", dep, ")"),
                      if (!is.null(c_body)) paste0("useDynLib(", name, ")")), file.path(name, "NAMESPACE"))
         body <- if (!is.null(c_body)) '.Call("fixture_version")' else
-            if (length(dep)) sprintf('{ %s::fixture(); "%s" }', dep, version) else shQuote(version)
+            if (length(dep)) sprintf('{ %s; "%s" }', paste(paste0(dep, "::fixture()"), collapse = "; "), version) else shQuote(version)
         writeLines(paste("fixture <- function()", body), file.path(name, "R", "fixture.R"))
         if (!is.null(c_body)) {
             dir.create(file.path(name, "src"), showWarnings = FALSE)
@@ -49,6 +49,11 @@ conflict_fixture <- function(workspace, wide = FALSE) {
             make(pkg)
         for (pkg in shared)
             make(pkg, imports = "dcDep (>= 2.0.0)")
+        make("dcOther")
+        make("dcOtherBad", imports = "dcOther (>= 2.0.0)")
+        make("dcOverlap", imports = c("dcDep (== 1.0.0)", "dcOther (>= 2.0.0)"))
+        make("dcBlockedBoth", imports = c("dcLeft", "dcOtherBad"))
+        make("dcGoodBoth", imports = c("dcDep (== 2.0.0)", "dcOther (>= 1.0.0)"))
     }
     tools::write_PACKAGES(contrib)
 
@@ -69,5 +74,7 @@ conflict_fixture <- function(workspace, wide = FALSE) {
          build_right = lock(c(consistent, "dcLeft", "dcMissing")),
          wide = lock(c(consistent, extra)),
          split = lock(c(consistent, split_packages, "dcAMissing", "dcNMissing")),
-         shared = lock(c("dcDep", "dcLeft", shared)))
+         shared = lock(c("dcDep", "dcLeft", shared)),
+         multiple = lock(c("dcDep", "dcLeft", "dcOther", "dcOtherBad", "dcOverlap",
+                           "dcBlockedBoth", "dcGoodBoth", shared)))
 }

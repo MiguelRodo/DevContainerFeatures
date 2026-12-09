@@ -55,9 +55,10 @@ The runner converts that exact Docker image. It verifies that build prewarming i
 ### Opt-in pak conflict recovery
 
 `renv-cache-restore --restore --pak --dev-renv --recover` tries a full
-cache-aware pak restore, then retries unresolved requests without roots
-whose solver diagnostic contradicts a locked dependency version. When no
-such conflict is identifiable, it bisects the unresolved package list.
+cache-aware pak restore. After a solver failure it checks pak's public
+repository metadata for hard requirements that contradict a pin, then retries
+the unaffected requests together. If metadata is unavailable or inconclusive,
+it bisects the unresolved package list instead.
 Every batch includes the full locked dependency closure of its requests;
 packages can retry separately even if they share a dependency. Each branch
 can split up to three times (at most eight leaf batches). Remaining packages

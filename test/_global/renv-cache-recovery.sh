@@ -14,6 +14,7 @@ project() {
     cp "$fixture/$1.lock" renv.lock
     printf 'RENV_PATHS_ROOT=%s/state\nRENV_PATHS_LIBRARY=%s/library\nRENV_PATHS_CACHE=%s/cache:/renv/cache\n' \
         "$PWD" "$PWD" "$root" > .Renviron
+    printf 'RENV_PATHS_SANDBOX=%s/sandbox\n' "$PWD" >> .Renviron
     cp renv.lock original.lock
 }
 
