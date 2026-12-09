@@ -1,7 +1,7 @@
 {
     "name": "renv cache",
     "id": "renv-cache",
-    "version": "1.15.7",
+    "version": "1.15.8",
     "description": "Configure R with renv cache",
     "postCreateCommand": "/usr/local/bin/renv-cache-post-create",
     "options": {
@@ -68,6 +68,11 @@
         "usePak": {
             "type": "boolean",
             "description": "Request pak for image-build package installation (native renv remains the default). Falls back to native when unavailable or unsupported. Image-build pak cache reuse has historically failed; build/runtime compatibility remains unverified.",
+            "default": false
+        },
+        "devProvisioningRenv": {
+            "type": "boolean",
+            "description": "Install an experimental, commit-pinned renv in a separate tool library. Used with usePak at build time or explicitly with renv-cache-restore --pak --dev-renv at runtime.",
             "default": false
         },
         "debugRenv": {

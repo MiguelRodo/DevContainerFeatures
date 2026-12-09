@@ -103,6 +103,8 @@ This improves usage of the cache. The original `renv.lock` file is automatically
 Using pak during image builds has historically led to unusable runtime cache
 entries. The four build/runtime combinations and compatibility across renv
 versions remain unverified; selecting pak does not prove it ran on a cache hit.
+Runtime pak installation is covered with a local fixture, but synchronization
+of those packages into the renv cache and later cache reuse are not verified.
 The pak download cache is separate from the renv installed-package cache.
 See #320 for the outstanding matrix and #321/#326 for pinned-version policy.
 

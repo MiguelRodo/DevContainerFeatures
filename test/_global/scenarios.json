@@ -24,6 +24,8 @@
         "features": {
             "renv-cache": {
                 "restore": true,
+                "pkg": "tinytest@1.4.3",
+                "createUnifiedLockfile": "false",
                 "debug": true
             }
         }
@@ -34,6 +36,9 @@
             "renv-cache": {
                 "restore": true,
                 "usePak": true,
+                "devProvisioningRenv": true,
+                "pkg": "tinytest@1.4.3",
+                "createUnifiedLockfile": "false",
                 "debug": true
             }
         }

@@ -38,6 +38,7 @@ OVERRIDE_TOKENS_AT_INSTALL="${OVERRIDETOKENSATINSTALL:-true}"
 RESTORE="${RESTORE:-true}"
 UPDATE="${UPDATE:-false}"
 USE_PAK="${USEPAK:-false}"
+DEV_PROVISIONING_RENV="${DEVPROVISIONINGRENV:-false}"
 LOCKFILE_DIR="${LOCKFILEDIR:-"/usr/local/share/renv-cache/lockfiles"}"
 DEBUG_RENV="${DEBUGRENV:-false}"
 CREATE_UNIFIED_LOCKFILE="${CREATEUNIFIEDLOCKFILE:-auto}"
@@ -74,6 +75,10 @@ if [ ! "$UPDATE" = "true" ] && [ ! "$UPDATE" = "false" ]; then
 fi
 if [ ! "$USE_PAK" = "true" ] && [ ! "$USE_PAK" = "false" ]; then
     echo "[ERROR] Invalid value for usePak: '$USE_PAK'. Must be 'true' or 'false'."
+    exit 1
+fi
+if [ "$DEV_PROVISIONING_RENV" != true ] && [ "$DEV_PROVISIONING_RENV" != false ]; then
+    echo "[ERROR] devProvisioningRenv must be true or false."
     exit 1
 fi
 if [ ! "$SET_R_LIB_PATHS" = "true" ] && [ ! "$SET_R_LIB_PATHS" = "false" ]; then
@@ -157,12 +162,39 @@ fi
 # Automatically injects CRAN mirrors and passes GITHUB_PAT through the su boundary.
 run_rscript() {
     local r_code="$1"
-    local use_pak="${2:-$USE_PAK}"
+    local use_pak="${2:-false}"
     local pak_enabled="FALSE"
+    local startup="" load_dev=""
     if [ "$use_pak" = "true" ]; then
         pak_enabled="TRUE"
+        if [ "$DEV_PROVISIONING_RENV" = "true" ]; then
+            startup="--no-init-file"
+            load_dev="renv_cache_load_dev();"
+        fi
     fi
-    su "${USERNAME}" -c "GITHUB_PAT=\"${GITHUB_PAT}\" Rscript -e \"source('/usr/local/share/renv-cache/pak.R'); renv_cache_select_backend('${pak_enabled}' == 'TRUE'); options(repos = c(CRAN = '${CRAN_MIRROR}')); ${r_code}\""
+    su "${USERNAME}" -c "GITHUB_PAT=\"${GITHUB_PAT}\" Rscript $startup -e \"source('/usr/local/share/renv-cache/pak.R'); $load_dev renv_cache_select_backend('${pak_enabled}' == 'TRUE'); options(repos = c(CRAN = '${CRAN_MIRROR}')); ${r_code}\""
+}
+
+install_dev_provisioning_renv() {
+    local tools_dir=/usr/local/share/renv-cache/provisioning
+    local temp_dir archive
+    temp_dir="$(mktemp -d)"
+    archive="$temp_dir/renv.tar.gz"
+    curl -fsSL https://codeload.github.com/rstudio/renv/tar.gz/f7cc5022e8d17558d9f4fa4840365e8339a11964 -o "$archive" &&
+        printf '%s  %s\n' e38b9f3848b311210163c15a8f6694247eaa7042aabd7f255fc8fa92e1cbd4af "$archive" |
+        sha256sum -c - &&
+        mkdir -p "$tools_dir" &&
+        R CMD INSTALL -l "$tools_dir" "$archive" || {
+            rm -f -- "$archive"
+            rmdir -- "$temp_dir"
+            return 1
+        }
+    rm -f -- "$archive"
+    rmdir -- "$temp_dir"
+    RENV_CACHE_TOOLS="$tools_dir" Rscript --no-init-file -e '
+        url <- sprintf("https://r-lib.github.io/p/pak/stable/%s/%s/%s",
+                       .Platform$pkgType, R.Version()$os, R.Version()$arch)
+        utils::install.packages("pak", lib = Sys.getenv("RENV_CACHE_TOOLS"), repos = url)'
 }
 
 init_bare_renv() {
@@ -194,7 +226,8 @@ install_renvvv_local() {
 }
 
 setup_pak() {
-    if [ "$USE_PAK" = "true" ]; then
+    if [ "$USE_PAK" = "true" ] && [ "$DEV_PROVISIONING_RENV" = "false" ] &&
+        run_rscript "quit(status = if (renv_cache_pak_cache_supported()) 0L else 1L)" false; then
         echo "[INFO] Installing pak package manager..."
         for i in 1 2 3; do
             if run_rscript "
@@ -295,16 +328,16 @@ process_lockfile_dir() {
 
     # Construct the robust renvvv command based on feature options
     if [ "$RESTORE" = "true" ] && [ "$UPDATE" = "true" ]; then
-        R_CMD="renvvv::renvvv_restore_and_update()"
+        R_CMD="renvvv::renvvv_restore_and_update(skip = $PROVISIONING_SKIP)"
     elif [ "$UPDATE" = "true" ]; then
-        R_CMD="renvvv::renvvv_update()"
+        R_CMD="renvvv::renvvv_update(skip = $PROVISIONING_SKIP)"
     elif [ "$RESTORE" = "true" ]; then
-        R_CMD="renvvv::renvvv_restore()"
+        R_CMD="renvvv::renvvv_restore(skip = $PROVISIONING_SKIP)"
     else
         R_CMD="message('Neither restore nor update selected; skipping.')"
     fi
 
-    run_rscript "${R_CMD}"
+    run_rscript "${R_CMD}" "$USE_PAK"
     popd > /dev/null
 }
 
@@ -472,6 +505,13 @@ clean_up() {
 mkdir -p /usr/local/share/renv-cache
 cp scripts/pak.R /usr/local/share/renv-cache/pak.R
 chmod 644 /usr/local/share/renv-cache/pak.R
+PROVISIONING_SKIP="character()"
+if [ "$DEV_PROVISIONING_RENV" = "true" ]; then
+    install_dev_provisioning_renv
+    if [ "$USE_PAK" = "true" ]; then
+        PROVISIONING_SKIP="'renv'"
+    fi
+fi
 install_renvvv_global
 create_path_post_create_command
 set_r_libs
@@ -582,8 +622,9 @@ if [ -n "$PKG" ]; then
 
     run_rscript "
         pkgs <- trimws(unlist(strsplit('${PKG}', ',')))
+        pkgs <- setdiff(pkgs, $PROVISIONING_SKIP)
         try(renvvv::renvvv_install(pkgs))
-    "
+    " "$USE_PAK"
 
     popd > /dev/null
     rm -rf "$TMP_PKG_DIR"
@@ -638,7 +679,7 @@ if [ "$CREATE_UNIFIED_LOCKFILE" = "true" ]; then
                 echo "[INFO] Accumulating dependencies from $lf..."
                 cp "$lf" renv.lock
                 chown "${USERNAME}:${USERNAME}" renv.lock
-                run_rscript "renvvv::renvvv_restore(args_restore = list(clean = FALSE))"
+                run_rscript "renvvv::renvvv_restore(skip = $PROVISIONING_SKIP, args_restore = list(clean = FALSE))" "$USE_PAK"
             fi
         done < /tmp/renv_lockfiles_to_combine.txt
     fi
@@ -648,8 +689,9 @@ if [ "$CREATE_UNIFIED_LOCKFILE" = "true" ]; then
         echo "[INFO] Accumulating explicit packages ($PKG) into unified project..."
         run_rscript "
             pkgs <- trimws(unlist(strsplit('${PKG}', ',')))
+            pkgs <- setdiff(pkgs, $PROVISIONING_SKIP)
             try(renvvv::renvvv_install(pkgs))
-        "
+        " "$USE_PAK"
     fi
 
     # 4d. Take snapshot of unified original restores
@@ -667,7 +709,7 @@ if [ "$CREATE_UNIFIED_LOCKFILE" = "true" ]; then
     # 4e. Apply updates and take updated snapshot
     if [ "$UPDATE" = "true" ]; then
         echo "[INFO] Updating unified project..."
-        run_rscript "renvvv::renvvv_update()"
+        run_rscript "renvvv::renvvv_update(skip = $PROVISIONING_SKIP)" "$USE_PAK"
         
         echo "[INFO] Taking unified UPDATE snapshot..."
         DIR_UNIFIED_LOCKFILE_UPDATE="/usr/local/share/renv-cache/lockfiles/_unified/update"
