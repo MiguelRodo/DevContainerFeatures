@@ -54,6 +54,8 @@ No requested root version was substituted in those rows. In a separate one-recor
 
 With both variants served, a separate exact runtime restore still verified 11/15. For both image and relaxed runtime objectives, disabling only the partition hint (not the version proposals) produced the same final inventory: 10 versus 3 pak install calls on the original repository and 11 versus 8 with both variants.
 
+`--skip-incompatible` changes publication only. From equivalent empty caches it made the same build attempts and left the same cache inventory as permissive relaxed (8 attempts on the original repository, 17 with both variants). With both variants served it linked the 11 compatible records and reported the other 4 as cached candidates skipped, where permissive relaxed linked all 15 (4 dependency-incompatible). On the original repository it linked 11 and skipped 1, versus 12 linked with 1 incompatible.
+
 | Cold arm | Restore / pak calls | Payload acquisitions / successful source builds | Installed cache bytes | Seconds |
 |---|---:|---:|---:|---:|
 | Original: pak image / native image | 8 / 3; 7 / 0 | 19 / 13; 26 / 13 | 153,930; 148,438 | 34.1; 32.9 |
