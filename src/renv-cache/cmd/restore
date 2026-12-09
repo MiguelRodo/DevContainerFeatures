@@ -228,6 +228,8 @@ renv_activate() {
         options(renv.config.pak.enabled = FALSE)
         Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE')
         .libPaths(c(Sys.getenv('RENV_PROJECT_LIBRARY'), .libPaths()))
+        source('/usr/local/share/renv-cache/pak.R')
+        renv_cache_set_profile(getwd())
         renv::activate(project = getwd())
     "
     project_rscript ""
@@ -371,12 +373,14 @@ restore() {
             renv_cache_select_backend('${pak_enabled}' == 'TRUE')
             
             # --- FORCE CACHE LOGIC ---
-            if (Sys.getenv('FORCE_CACHE_VERSION') == 'true' && file.exists('renv.lock')) {
+            lockfile <- renv::paths\$lockfile(project = getwd())
+            if (Sys.getenv('FORCE_CACHE_VERSION') == 'true' && file.exists(lockfile)) {
+                lockfile <- normalizePath(lockfile, mustWork = TRUE)
                 message('[INFO] --force-cache-version enabled. Scanning global cache for available packages...')
                 cache_path <- renv::paths\$cache()
                 if (any(dir.exists(cache_path))) {
                     source('/usr/local/share/renv-cache/lockfile.R')
-                    lf_data <- tryCatch(renv::lockfile_read('renv.lock'), error = function(e) NULL)
+                    lf_data <- tryCatch(renv::lockfile_read(lockfile), error = function(e) NULL)
                     if (!is.null(lf_data) && !is.null(lf_data\$Packages)) {
                         result <- renv_cache_force_cached_versions(lf_data, cache_path)
                         lf_data <- result[['lockfile']]
@@ -384,18 +388,17 @@ restore() {
 
                         if (changed) {
                             message('[INFO] Hot-swapping renv.lock to force cache hits for missing packages...')
-                            lock_path <- file.path(getwd(), 'renv.lock')
-                            backup <- tempfile(pattern = 'renv.lock.forcecache.bak.', tmpdir = getwd())
-                            if (!file.copy(lock_path, backup))
+                            backup <- tempfile(pattern = 'renv.lock.forcecache.bak.', tmpdir = dirname(lockfile))
+                            if (!file.copy(lockfile, backup))
                                 stop('Failed to back up renv.lock before cache override')
                             on.exit({
-                                if (!file.copy(backup, lock_path, overwrite = TRUE))
+                                if (!file.copy(backup, lockfile, overwrite = TRUE))
                                     stop('Failed to restore original renv.lock after cache override')
                                 if (!file.remove(backup))
                                     stop('Failed to remove renv.lock cache-override backup')
                                 message('[INFO] Restored original renv.lock.')
                             }, add = TRUE)
-                            renv::lockfile_write(lf_data, file = lock_path)
+                            renv::lockfile_write(lf_data, file = lockfile)
                         } else {
                             message('[INFO] No cached overrides needed (all requested versions are cached or no alternative cache hits available).')
                         }
@@ -459,6 +462,12 @@ main() {
     trap 'cd "$ORIG_DIR"' EXIT
     cd "$PROJECT_DIR"
 
+    local lockfile
+    lockfile="$(Rscript --no-init-file --no-site-file /usr/local/share/renv-cache/check-paths.R restore)"
+    if [ -z "$lockfile" ]; then
+        echo "[WARN] No effective renv.lock found in $PROJECT_DIR. Skipping."
+        exit 0
+    fi
     if [ "$DEV_RENV" = "true" ]; then
         if [ "$UPDATE" = "true" ] || [ "$FORCE_CACHE_VERSION" = "true" ]; then
             echo "[ERROR] --dev-renv is for exact restores; do not combine with --update or --force-cache-version." >&2
@@ -476,14 +485,12 @@ main() {
             '
         return
     fi
-    if [ ! -f "renv.lock" ]; then
-        echo "[WARN] No renv.lock found in $PROJECT_DIR. Skipping."
-        exit 0
-    fi
     export RENV_RESTORE_PROJECT="$PWD"
-    RENV_TARGET_VERSION=$(extract_renv_version_from_lock renv.lock)
+    RENV_TARGET_VERSION=$(extract_renv_version_from_lock "$lockfile")
     export RENV_TARGET_VERSION
     RENV_PROJECT_LIBRARY=$(Rscript --no-init-file --no-site-file -e '
+        source("/usr/local/share/renv-cache/pak.R")
+        renv_cache_set_profile(getwd())
         target <- Sys.getenv("RENV_TARGET_VERSION")
         if (getRversion() >= "4.4.0" && nzchar(target) &&
             (numeric_version(target) < "1.1.0") != (packageVersion("renv") < "1.1.0") &&

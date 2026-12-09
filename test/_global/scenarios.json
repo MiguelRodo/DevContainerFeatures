@@ -22,10 +22,29 @@
     },
     "renv-cache-restore": {
         "image": "ghcr.io/rocker-org/devcontainer/r-ver:4.4",
+        "updateRemoteUserUID": false,
         "features": {
             "renv-cache": {
                 "restore": true,
                 "debug": true
+            }
+        }
+    },
+    "renv-cache-opt-out": {
+        "build": {
+            "dockerfile": "Dockerfile"
+        },
+        "initializeCommand": [
+            "bash",
+            "-c",
+            "printf '%s\\n' 'FROM ghcr.io/rocker-org/devcontainer/r-ver:4.4' 'USER root' 'COPY renv-cache/scripts/r-lib.sh /tmp/r-lib.sh' 'RUN site=\"$(R RHOME)/etc/Renviron.site\" && printf \"\\n# administrator configuration\\nRENV_PATHS_ROOT=/tmp/admin-renv-state\\n\" >> \"$site\" && cp \"$site\" /tmp/renv-site.before && USERNAME=rstudio bash /tmp/r-lib.sh && cp \"$site\" /tmp/renv-site.once && USERNAME=rstudio bash /tmp/r-lib.sh && cmp \"$site\" /tmp/renv-site.once && test \"$(grep -c \"^RENV_PATHS_ROOT=\" \"$site\")\" = 1' 'USER rstudio' > \"$1/.devcontainer/Dockerfile\"",
+            "--",
+            "${localWorkspaceFolder}"
+        ],
+        "features": {
+            "renv-cache": {
+                "restore": false,
+                "setRLibPaths": false
             }
         }
     },

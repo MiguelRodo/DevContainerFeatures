@@ -3,7 +3,14 @@ set -euo pipefail
 source dev-container-features-test-lib
 
 project="$(mktemp -d /tmp/renv-pak-project.XXXXXX)"
-trap 'cd /; rm -rf -- "$project"' EXIT
+cleanup() {
+    cd /
+    if [[ -d "$project/sandbox" ]]; then
+        find "$project/sandbox" -type d -exec chmod u+w {} +
+    fi
+    rm -rf -- "$project"
+}
+trap cleanup EXIT
 cd "$project"
 
 revision=f7cc5022e8d17558d9f4fa4840365e8339a11964
@@ -12,6 +19,7 @@ check "test runs as a non-root user" test "$(id -u)" -ne 0
 printf 'RENV_PATHS_ROOT=%s/runtime-root\n' "$project" > .Renviron
 printf 'RENV_PATHS_CACHE=%s/runtime-cache:/renv/cache\n' "$project" >> .Renviron
 printf 'RENV_PATHS_LIBRARY=%s/library\n' "$project" >> .Renviron
+printf 'RENV_PATHS_SANDBOX=%s/sandbox\n' "$project" >> .Renviron
 printf 'RENV_PATHS_PREFIX_AUTO=TRUE\n' >> .Renviron
 
 Rscript --no-init-file - <<'EOF'

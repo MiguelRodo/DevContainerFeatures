@@ -160,6 +160,8 @@ fi
 
 # CORE RUNNER: Executes arbitrary R code securely as the target user.
 # Automatically injects CRAN mirrors and passes GITHUB_PAT through the su boundary.
+build_paths=""
+BUILD_STATE=""
 run_rscript() {
     local r_code="$1"
     local use_pak="${2:-false}"
@@ -172,10 +174,16 @@ run_rscript() {
         startup="--no-init-file --no-site-file"
         load_dev="renv_cache_load_dev();"
     fi
+    if [ -n "$BUILD_STATE" ]; then
+        startup="--vanilla"
+        if [ -z "$load_dev" ] && [[ "$PWD" == "$BUILD_STATE/"* ]] && [ -f renv/activate.R ]; then
+            load_dev="source('renv/activate.R');"
+        fi
+    fi
     if [ "$phase" = "provision" ] && [ "$use_pak" = "false" ]; then
         echo "[INFO] Native backend selected for image provisioning."
     fi
-    su "${USERNAME}" -c "GITHUB_PAT=\"${GITHUB_PAT}\" Rscript $startup -e \"source('/usr/local/share/renv-cache/pak.R'); $load_dev renv_cache_select_backend('${pak_enabled}' == 'TRUE'); options(repos = c(CRAN = '${CRAN_MIRROR}')); ${r_code}\""
+    su "${USERNAME}" -c "$build_paths GITHUB_PAT=\"${GITHUB_PAT}\" Rscript $startup -e \"source('/usr/local/share/renv-cache/pak.R'); $load_dev renv_cache_select_backend('${pak_enabled}' == 'TRUE'); options(repos = c(CRAN = '${CRAN_MIRROR}')); ${r_code}\""
 }
 
 install_dev_provisioning_renv() {
@@ -273,6 +281,7 @@ install_renvvv_global() {
 process_lockfile_dir() {
     local TARGET_DIR=$1
     local LOCK_PATH="renv.lock"
+    local project_dir="$TARGET_DIR"
 
     if [ ! -f "$TARGET_DIR/$LOCK_PATH" ]; then
         echo "No lockfile found at $TARGET_DIR/$LOCK_PATH. Skipping."
@@ -280,11 +289,23 @@ process_lockfile_dir() {
     fi
 
     echo "Processing lockfile $LOCK_PATH in $TARGET_DIR..."
-    pushd "$TARGET_DIR" > /dev/null
-    chown -R "${USERNAME}:${USERNAME}" .
+    if [ -n "$BUILD_STATE" ]; then
+        project_dir="$(mktemp -d "$BUILD_STATE/project.XXXXXX")"
+        # Keep relative package sources visible without letting renv reread project startup files.
+        find "$TARGET_DIR" -mindepth 1 -maxdepth 1 \
+            ! -name "$LOCK_PATH" ! -name '.Renviron' ! -name '.Rprofile' ! -name renv \
+            -exec ln -s -t "$project_dir" -- {} +
+        if [ -d "$TARGET_DIR/renv/cellar" ]; then
+            mkdir "$project_dir/renv"
+            ln -s -- "$TARGET_DIR/renv/cellar" "$project_dir/renv/cellar"
+        fi
+        cp -- "$TARGET_DIR/$LOCK_PATH" "$project_dir/$LOCK_PATH"
+    fi
+    pushd "$project_dir" > /dev/null
+    chown -hR "${USERNAME}:${USERNAME}" .
     
     if [ "$CREATE_UNIFIED_LOCKFILE" = "true" ]; then
-        echo "$(pwd)/$LOCK_PATH" >> /tmp/renv_lockfiles_to_combine.txt
+        echo "$TARGET_DIR/$LOCK_PATH" >> /tmp/renv_lockfiles_to_combine.txt
     fi
 
     if [ "${INSTALL_SYSREQS}" = "true" ]; then
@@ -328,6 +349,9 @@ process_lockfile_dir() {
                 }, error = function(e) NULL)
             }
         "
+        if [ "$project_dir" != "$TARGET_DIR" ] && ! cmp -s "$LOCK_PATH" "$TARGET_DIR/$LOCK_PATH"; then
+            cp -- "$LOCK_PATH" "$TARGET_DIR/$LOCK_PATH"
+        fi
     fi
 
     echo "Warming cache from $TARGET_DIR..."
@@ -349,26 +373,9 @@ process_lockfile_dir() {
 
     run_rscript "${R_CMD}" "$USE_PAK" provision
     popd > /dev/null
-}
-
-create_path_post_create_command() {
-    PATH_POST_CREATE_COMMAND=/usr/local/bin/renv-cache-post-create
-    initialize_command_file "$PATH_POST_CREATE_COMMAND"
-}
-
-initialize_command_file() {
-    local file_path="$1"
-    if [ ! -f "$file_path" ]; then
-        printf '#!/usr/bin/env bash\n' > "$file_path"
-    else
-        if ! grep -q '^#!/usr/bin/env bash' "$file_path"; then
-            local tmp_file
-            tmp_file=$(mktemp)
-            { echo '#!/usr/bin/env bash'; cat "$file_path"; } > "$tmp_file"
-            mv "$tmp_file" "$file_path"
-        fi
+    if [ "$project_dir" != "$TARGET_DIR" ]; then
+        rm -rf -- "$project_dir"
     fi
-    chmod 755 "$file_path"
 }
 
 copy_and_set_execute_bit() {
@@ -442,24 +449,6 @@ rm_dirs() {
     done
 }
 
-set_r_libs() {
-    if [ "$SET_R_LIB_PATHS" = "true" ]; then
-        chmod 755 scripts/r-lib.sh
-        if ! bash scripts/r-lib.sh; then
-            echo "Failed to define R library environment variables"
-        fi
-    fi
-}
-
-update_renv_cache() {
-    if [ "$SET_R_LIB_PATHS" = "true" ]; then
-        chmod 755 scripts/r-lib-update.sh
-        if ! bash scripts/r-lib-update.sh; then
-            echo "Failed to update R library environment variables"
-        fi
-    fi
-}
-
 _ORIG_GITHUB_TOKEN=""
 _ORIG_GITHUB_PAT=""
 
@@ -521,8 +510,16 @@ if [ "$DEV_PROVISIONING_RENV" = "true" ]; then
     PROVISIONING_SKIP="'renv'"
 fi
 install_renvvv_global
-create_path_post_create_command
-set_r_libs
+bash scripts/r-lib.sh "$SET_R_LIB_PATHS"
+if [ "$SET_R_LIB_PATHS" = "true" ]; then
+    BUILD_STATE="$(mktemp -d /renv/local/build.XXXXXX)"
+    chown "$USERNAME" "$BUILD_STATE"
+    chown -hR "$USERNAME" /renv/cache
+    build_paths="env -u RENV_PATHS_LIBRARY -u RENV_PATHS_LOCKFILE -u RENV_PATHS_RENV -u RENV_PROJECT -u RENV_PROFILE \
+        R_ENVIRON=/dev/null R_ENVIRON_USER=/dev/null R_PROFILE=/dev/null R_PROFILE_USER=/dev/null \
+        RENV_PATHS_CACHE=/renv/cache RENV_PATHS_ROOT=$BUILD_STATE RENV_PATHS_LIBRARY_ROOT=$BUILD_STATE/library \
+        RENV_PATHS_SANDBOX=$BUILD_STATE/sandbox RENV_CONFIG_USER_ENVIRON=FALSE RENV_CONFIG_USER_PROFILE=FALSE"
+fi
 set_tokens_for_install
 
 copy_and_set_execute_bit copy-lockfile
@@ -531,6 +528,7 @@ copy_and_set_execute_bit init
 mkdir -p /usr/local/share/renv-cache
 cp scripts/lockfile.R /usr/local/share/renv-cache/lockfile.R
 chmod 644 /usr/local/share/renv-cache/lockfile.R
+install -m 0644 scripts/check-paths.R /usr/local/share/renv-cache/check-paths.R
 
 # 1. Fetch Dynamic Repositories (Downloads renv.lock directly via GitHub API)
 if [ -n "$REPOSITORIES" ]; then
@@ -618,7 +616,7 @@ fi
 
 # 3. Process Explicit Packages (No Lockfile)
 if [ -n "$PKG" ]; then
-    TMP_PKG_DIR=$(mktemp -d)
+    TMP_PKG_DIR=$(mktemp -d "${BUILD_STATE:-${TMPDIR:-/tmp}}/project.XXXXXX")
     chown "${USERNAME}:${USERNAME}" "$TMP_PKG_DIR"
     pushd "$TMP_PKG_DIR" > /dev/null
 
@@ -643,6 +641,9 @@ if [ "$CREATE_UNIFIED_LOCKFILE" = "true" ]; then
     echo "=========================================================="
     echo "[INFO] Building unified renv.lock file..."
     UNIFIED_DIR="/usr/local/share/renv-cache/unified_project"
+    if [ -n "$BUILD_STATE" ]; then
+        UNIFIED_DIR="$(mktemp -d "$BUILD_STATE/unified.XXXXXX")"
+    fi
     mkdir -p "$UNIFIED_DIR"
     chown -R "${USERNAME}:${USERNAME}" "$UNIFIED_DIR"
     pushd "$UNIFIED_DIR" > /dev/null
@@ -907,6 +908,26 @@ fi
 
 if [ -f /tmp/renv_lockfiles_to_combine.txt ]; then
     rm -f /tmp/renv_lockfiles_to_combine.txt
+fi
+
+if [ "$SET_R_LIB_PATHS" = "true" ]; then
+    rm -rf -- "$BUILD_STATE"
+    # renv's startup requires these even when no package has been prewarmed.
+    for prefix_auto in TRUE FALSE; do
+        Rscript --vanilla - "$prefix_auto" <<'EOF'
+Sys.unsetenv("RENV_PATHS_PREFIX")
+Sys.setenv(RENV_PATHS_CACHE = "/renv/cache", RENV_PATHS_PREFIX_AUTO = commandArgs(TRUE)[1L])
+for (path in renv::paths$cache()) {
+    if (!dir.exists(path))
+        stopifnot(dir.create(path, recursive = TRUE))
+    ignore <- file.path(path, ".renvignore")
+    if (!file.exists(ignore))
+        writeLines("*", ignore)
+}
+EOF
+    done
+    chown -hR root:root /renv/cache
+    chmod -R go-w /renv/cache
 fi
 
 echo "renv-cache installation complete!"

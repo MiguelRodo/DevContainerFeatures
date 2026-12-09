@@ -1,9 +1,8 @@
 {
     "name": "renv cache",
     "id": "renv-cache",
-    "version": "1.15.9",
+    "version": "1.15.11",
     "description": "Configure R with renv cache",
-    "postCreateCommand": "/usr/local/bin/renv-cache-post-create",
     "options": {
         "repositories": {
             "type": "string",
@@ -52,7 +51,7 @@
         },
         "setRLibPaths": {
             "type": "boolean",
-            "description": "Whether to set default paths for R libraries (including for `renv`) to avoid needing to reinstall upon codespace rebuild.",
+            "description": "Set image-owned renv path defaults without changing R library variables or user/project startup files. False removes any inherited feature-owned defaults.",
             "default": true
         },
         "overrideTokensAtInstall": {

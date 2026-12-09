@@ -1,0 +1,41 @@
+args <- commandArgs(TRUE)
+command <- args[1L]
+versions <- c(renv = "1.0.3", digest = "0.6.37", R.utils = "2.13.0",
+              R.oo = "1.27.1", R.methodsS3 = "1.8.2")
+record <- function(package, version, requires = "R") {
+    list(Package = package, Version = version, Source = "Repository",
+         Repository = "CRAN", Requirements = requires)
+}
+if (command == "create") {
+    packages <- Map(function(pkg, version) {
+        requirements <- switch(pkg, R.utils = c("R.oo", "R.methodsS3"), R.oo = "R.methodsS3", "R")
+        record(pkg, version, requirements)
+    }, names(versions), versions)
+    names(packages) <- names(versions)
+    renv::lockfile_write(list(
+        R = list(Version = as.character(getRversion()), Repositories = c(CRAN = "https://cloud.r-project.org")),
+        Packages = packages
+    ), "renv.lock")
+    renv::activate()
+} else if (command == "add-miss") {
+    lock <- renv::lockfile_read("renv.lock")
+    lock$Packages$assertthat <- record("assertthat", "0.2.1")
+    renv::lockfile_write(lock, "renv.lock")
+} else {
+    stopifnot(as.character(getNamespaceVersion("renv")) == versions[["renv"]],
+              startsWith(.libPaths()[1L], args[2L]),
+              nchar(digest::digest("SIF fixture")) == 32L, "digest" %in% names(getLoadedDLLs()),
+              R.utils::isAbsolutePath("/tmp"))
+    for (pkg in setdiff(names(versions), "renv")) {
+        path <- file.path(.libPaths()[1L], pkg)
+        stopifnot(as.character(packageVersion(pkg)) == versions[[pkg]],
+                  nzchar(Sys.readlink(path)), startsWith(normalizePath(path), "/renv/cache/"))
+    }
+    if (command == "miss") {
+        path <- file.path(.libPaths()[1L], "assertthat")
+        stopifnot(as.character(packageVersion("assertthat")) == "0.2.1",
+                  assertthat::is.string("SIF fixture"),
+                  nzchar(Sys.readlink(path)), startsWith(normalizePath(path), args[3L]))
+    }
+    cat(R.version.string, "- active renv:", as.character(getNamespaceVersion("renv")), "\n")
+}

@@ -99,7 +99,7 @@ check "jsonlite installed after restore" Rscript -e "if (!requireNamespace('json
 
 # Verify that the package exists in the renv cache
 echo "🔍 Checking renv cache contents..."
-CACHE_DIR="/renv/cache"
+CACHE_DIR="/renv/runtime/cache"
 
 # The cache should contain the jsonlite package
 # renv cache structure is typically: /renv/cache/v5/R-4.4/<platform>/jsonlite/1.8.8/<hash>
@@ -120,14 +120,14 @@ if [[ -z "$RENV_LIB_DIR" || ! -d "$RENV_LIB_DIR" ]]; then
 fi
 RENV_LIB_DIR="$(realpath -e -- "$RENV_LIB_DIR")"
 case "$RENV_LIB_DIR" in
-    /workspaces/.local/lib/R/library/*) ;;
+    /renv/runtime/library/*) ;;
     *)
         echo "[ERROR] Refusing to modify unexpected project library: $RENV_LIB_DIR" >&2
         exit 1
         ;;
 esac
-check "project library path is under the configured workspace library root" bash -c \
-    'case "$1" in /workspaces/.local/lib/R/library/*) test -d "$1" ;; *) false ;; esac' _ "$RENV_LIB_DIR"
+check "project library path is under the configured runtime library root" bash -c \
+    'case "$1" in /renv/runtime/library/*) test -d "$1" ;; *) false ;; esac' _ "$RENV_LIB_DIR"
 check "jsonlite is in the project library" test -d "$RENV_LIB_DIR/jsonlite"
 rm -rf -- "$RENV_LIB_DIR/jsonlite"
 check "jsonlite removed from project library" test ! -e "$RENV_LIB_DIR/jsonlite"
@@ -143,7 +143,7 @@ env RENV_CONFIG_REPOS_OVERRIDE="file:///nonexistent-renv-test-repository" \
 # Verify jsonlite is available again (restored from cache)
 check "jsonlite restored from cache" Rscript -e "if (!requireNamespace('jsonlite', quietly = TRUE)) quit(status = 1)"
 check "restored package links to the cache" bash -c \
-    'test -L "$1/jsonlite" && case "$(readlink -f "$1/jsonlite")" in /renv/cache/*/jsonlite) true ;; *) false ;; esac' _ "$RENV_LIB_DIR"
+    'test -L "$1/jsonlite" && case "$(readlink -f "$1/jsonlite")" in /renv/runtime/cache/*/jsonlite) true ;; *) false ;; esac' _ "$RENV_LIB_DIR"
 check "jsonlite was loaded from the project library" env RENV_TEST_LIBRARY="$RENV_LIB_DIR" \
     Rscript --slave -e 'expected <- file.path(Sys.getenv("RENV_TEST_LIBRARY"), "jsonlite"); stopifnot(identical(find.package("jsonlite", quiet = TRUE), expected)); library(jsonlite); stopifnot(is.character(toJSON(list(a = 1))))'
 check "restore did not modify the lockfile" cmp -s renv.lock "$ORIGINAL_LOCKFILE"
@@ -151,11 +151,42 @@ check "restored jsonlite version matches lockfile" Rscript -e \
     "stopifnot(as.character(packageVersion('jsonlite')) == '1.8.8')"
 
 # Verify the cache directory has appropriate permissions
-check "renv cache has correct permissions" bash -c "test -r $CACHE_DIR && test -w $CACHE_DIR && test -x $CACHE_DIR"
+check "runtime cache is writable and the image cache is not" bash -c \
+    'test -r "$1" && test -w "$1" && test -x "$1" && test -r /renv/cache && ! test -w /renv/cache' _ "$CACHE_DIR"
 
 # Test that we can use the installed package
 echo "🧪 Testing installed package functionality..."
 check "jsonlite can be loaded and used" Rscript -e "library(jsonlite); x <- toJSON(list(a=1, b=2)); if(is.null(x)) quit(status=1)"
+
+(
+    mkdir -p profile/renv/profiles/analysis
+    cp "$ORIGINAL_LOCKFILE" profile/renv/profiles/analysis/renv.lock
+    printf 'analysis\n' > profile/renv/profile
+    cd profile
+    if env RENV_PATHS_LIBRARY_ROOT=/proc/renv-test-library renv-cache-restore --restore > preflight.log 2>&1; then
+        echo "[ERROR] Profile restore accepted an unwritable effective library"
+        exit 1
+    fi
+    check "preflight reports the profile-only lockfile" grep -Fq 'renv/profiles/analysis/renv.lock' preflight.log
+    check "preflight reports the resolved profile library" grep -Eq 'Unwritable renv state/library: library=/proc/renv-test-library/.+/analysis/' preflight.log
+    check "preflight didn't activate the project" test ! -e .Rprofile
+
+    profile_library="$(RENV_PROFILE=analysis Rscript --no-init-file -e 'cat(renv::paths$library(project = getwd()))')"
+    mkdir -p "$profile_library"
+    ln -s "$(realpath "$PIN_LIBRARY/renv")" "$profile_library/renv"
+    cp ../.Rprofile .
+    cp ../renv/activate.R renv/
+    check "CLI restores the profile-only lockfile" renv-cache-restore --restore
+    check "profile activation loads its pinned renv and cached package" Rscript -e '
+        stopifnot(Sys.getenv("RENV_PROFILE") == "analysis",
+                  as.character(packageVersion("renv")) == "1.3.1",
+                  as.character(packageVersion("jsonlite")) == "1.8.8",
+                  jsonlite::toJSON(1) == "[1]",
+                  startsWith(normalizePath(file.path(.libPaths()[1L], "jsonlite")), "/renv/runtime/cache/"))
+    '
+    check "profile-only restore preserves the lockfile" cmp -s renv/profiles/analysis/renv.lock "$ORIGINAL_LOCKFILE"
+    check "profile-only restore does not create a root lockfile" test ! -e renv.lock
+)
 
 OLD_PIN_DIR="$TEST_PROJECT_DIR/old-pin"
 mkdir "$OLD_PIN_DIR"
