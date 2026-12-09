@@ -51,7 +51,7 @@ assert_pinned_renv
 Rscript -e 'stopifnot(as.character(packageVersion("jsonlite", lib.loc = renv::paths$library())) == "1.8.8"); library(jsonlite); stopifnot(is.character(toJSON(list(a = 1))))'
 test -n "$(find /renv/cache -type d -path '*/jsonlite/1.8.8/*/jsonlite' -print -quit)"
 cmp -s _dependencies.R original-dependencies.R
-Rscript -e 'renv::remove("jsonlite", prompt = FALSE)'
+Rscript -e 'renv::remove("jsonlite")'
 test ! -e "$lib/jsonlite"
 env RENV_CONFIG_REPOS_OVERRIDE=file:///nonexistent-renv-test-repository \
     http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 \

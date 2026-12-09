@@ -96,9 +96,11 @@ renv-cache-restore -r -c
 renv-cache-restore --restore --force-cache-version
 ```
 
-**How it works:** When this flag is passed, the script temporarily hot-swaps your `renv.lock` file in memory before the restoration begins. It scans the container's global package cache for standard CRAN and Bioconductor packages. If your lockfile specifies a version of a package not available in the cache but the cache contains other version(s) of that package, then it forcibly injects the highest-available version and cache hash into the lockfile.
-
-This improves usage of the cache. The original `renv.lock` file is automatically rolled back to its unmodified state immediately after the restoration process finishes. Run `renv::snapshot()` if you are happy with the updated versions afterwards.
+**How it works:** The CLI checks the global cache for eligible packages whose
+exact version is missing. It backs up `renv.lock` before temporarily substituting
+the highest available cached version and hash. It never substitutes renv itself.
+The original lockfile is restored on normal completion or a catchable R error.
+Run `renv::snapshot()` to record the results deliberately.
 
 *(Note: This forced cache override ignores GitHub, Git, and Local package sources).*
 
