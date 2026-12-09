@@ -13,11 +13,10 @@ renv_cache_pak_reason <- function(config, renv_version, pak_version) {
 renv_cache_select_backend <- function(use_pak) {
     enabled <- FALSE
     if (isTRUE(use_pak)) {
-        renv_version <- tryCatch(as.character(utils::packageVersion("renv")), error = function(e) NA_character_)
-        pak_version <- tryCatch(as.character(utils::packageVersion("pak")), error = function(e) NA_character_)
         config <- tryCatch(renv::config$pak.enabled, error = function(e) NULL)
-        if (!is.na(pak_version) && !requireNamespace("pak", quietly = TRUE))
-            pak_version <- NA_character_
+        renv_version <- tryCatch(as.character(getNamespaceVersion("renv")), error = function(e) NA_character_)
+        pak_version <- if (requireNamespace("pak", quietly = TRUE))
+            as.character(getNamespaceVersion("pak")) else NA_character_
         reason <- renv_cache_pak_reason(config, renv_version, pak_version)
         if (!is.null(reason)) {
             message("[WARN] pak requested, but ", reason, " (renv ", renv_version, "); using native renv.")
