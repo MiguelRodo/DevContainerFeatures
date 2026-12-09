@@ -23,8 +23,11 @@ measure <- function(mode, cache, workers) {
         mode <- "prewarm"
     loadNamespace("renv")
     loadNamespace("pak")
-    if (mode == "renvvv")
+    if (mode == "renvvv") {
+        # Use the provisioner's cli without exposing it to restore as an installed lock record.
+        loadNamespace("cli")
         loadNamespace("renvvv")
+    }
     tools_library <- file.path(getwd(), "tools")
     tools <- c("renv", "pak", if (mode == "renvvv") "renvvv")
     stopifnot(dir.create(tools_library),
@@ -151,6 +154,7 @@ measure <- function(mode, cache, workers) {
         installed <- normalizePath(file.path(library, pkgs), mustWork = TRUE)
         if (mostly) {
             hits <- startsWith(installed, paste0(normalizePath(shared, mustWork = TRUE), "/"))
+            stopifnot(all(hits | startsWith(installed, paste0(normalizePath(cache, mustWork = TRUE), "/"))))
             cat("BENCH baseline links: ", sum(hits), "/", length(pkgs), "; other=",
                 paste(pkgs[!hits], collapse = ","), "\n", sep = "")
         } else {
@@ -342,7 +346,7 @@ if (cache_aware && !staged_only) {
     }
     for (mode in intersect(c("staged", "bisect", "native", "renvvv"), modes)) {
         result <- run("multiple", cases$multiple, mode)
-        stopifnot(grepl("dcGoodBoth=exact", result, fixed = TRUE),
+        stopifnot(lengths(regmatches(result, gregexpr("=exact", result, fixed = TRUE))) == 11L,
                   all(vapply(c("dcLeft", "dcOverlap", "dcOtherBad", "dcBlockedBoth"), function(pkg)
                       !grepl(paste0(pkg, "=exact"), result, fixed = TRUE), FALSE)))
     }

@@ -3,7 +3,12 @@ set -euo pipefail
 source dev-container-features-test-lib
 
 root="$(mktemp -d /tmp/renv-cache-recovery.XXXXXX)"
-trap 'cd /; rm -rf -- "$root"' EXIT
+cleanup() {
+    cd /
+    find -P "$root" -type d ! -perm -u+w -exec chmod u+w -- {} +
+    rm -rf -- "$root"
+}
+trap cleanup EXIT
 fixture=/opt/recovery-fixture
 check "recovery runs as a non-root user" test "$(id -u)" -ne 0
 check "the build repository is unavailable at runtime" test ! -e "$fixture/repo/src/contrib/PACKAGES"
