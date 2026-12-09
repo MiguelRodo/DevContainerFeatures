@@ -69,8 +69,12 @@ version and namespace path. The CLI disables renv's implicit startup
 synchronization so explicit `renvvv` provisioning owns package restoration.
 Restore keeps the lockfile repositories rather than replacing CRAN with
 `renvvv`'s preferred binary mirror, which can miss older source archives.
+This can be slower when packages need to be built from source. The update
+step still uses `renvvv`'s default binary preference.
 `--update` and `--restore --update` retain a lockfile's renv pin by excluding
 renv from updates. Changing that pin requires a deliberate lockfile migration.
+The post-provisioning checks report unexpected pin drift as an error; they
+do not undo changes to installed packages.
 Runtime commands do not snapshot or modify `_dependencies.R`; build-time
 lockfile exports remain available through `renv-cache-copy-lockfile`.
 Forced-cache restores use a unique checked lockfile backup and restore it on R
