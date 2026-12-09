@@ -64,7 +64,9 @@ snapshots into the image's build-time lockfile directory.
 Pin synchronization installs into the intended project library, never replacing
 a shared or system renv installation. Activation errors are fatal; each
 restore/update process checks the loaded renv namespace, active project and
-target library before and after provisioning. `--update` and combined
+target library before and after provisioning. The CLI disables renv's implicit
+startup synchronization so explicit `renvvv` provisioning owns package
+restoration. `--update` and combined
 `--restore --update` retain a lockfile's renv pin by excluding renv from updates.
 Changing that pin requires a deliberate lockfile migration. Runtime commands
 do not snapshot or modify `_dependencies.R`; build-time lockfile exports remain

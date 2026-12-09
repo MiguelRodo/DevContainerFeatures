@@ -481,6 +481,7 @@ main() {
     r_lib_paths
     RENV_PROJECT_LIBRARY=$(Rscript --no-init-file --no-site-file -e 'cat(renv::paths$library(project = getwd()))')
     export RENV_PROJECT_LIBRARY
+    export RENV_CONFIG_SYNCHRONIZED_CHECK=false
     sync_renv_version
     renv_activate
     r_lib_paths
