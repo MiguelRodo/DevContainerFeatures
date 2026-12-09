@@ -19,11 +19,35 @@ set -e
 export R_LIBS_USER=/home/renvtest/R
 cd /workspaces/renv-compat
 system_renv="$(Rscript --no-init-file -e 'cat(as.character(packageVersion("renv")))')"
+system_renv_path="$(Rscript --no-init-file -e 'cat(find.package("renv"))')"
 test "$system_renv" != "1.0.0"
 lib="$(Rscript --slave -e 'cat(renv::paths$library())')"
 case "$lib" in /workspaces/.local/lib/R/library/*) ;; *) echo "Unexpected library: $lib" >&2; exit 1 ;; esac
 test ! -e "$lib/jsonlite"
 test -z "$(find /renv/cache -type d -path '*/jsonlite/1.8.8/*/jsonlite' -print -quit)"
+
+assert_pinned_renv() {
+    Rscript -e 'lib <- renv::paths$library(); stopifnot(as.character(packageVersion("renv", lib.loc = lib)) == "1.0.0", as.character(getNamespaceVersion("renv")) == "1.0.0", normalizePath(getNamespaceInfo(asNamespace("renv"), "path")) == normalizePath(file.path(lib, "renv")))'
+    test "$(Rscript --no-init-file -e 'cat(as.character(packageVersion("renv")))')" = "$system_renv"
+}
+
+matching_global_project=/workspaces/renv-compat/matching-global-pin
+mkdir -p "$matching_global_project"
+printf '{"R":{"Version":"4.0.0"},"Packages":{"renv":{"Package":"renv","Version":"%s","Source":"Repository","Repository":"CRAN"}}}\n' "$system_renv" > "$matching_global_project/renv.lock"
+cp "$matching_global_project/renv.lock" "$matching_global_project/original.lock"
+if env R_DEFAULT_INTERNET_TIMEOUT=5 \
+    http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 \
+    HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 \
+    ALL_PROXY=http://127.0.0.1:9 NO_PROXY= no_proxy= \
+    renv-cache-restore --restore --directory "$matching_global_project" > "$matching_global_project/output" 2>&1; then
+    echo "Restore unexpectedly accepted a matching system renv absent from the project library" >&2
+    exit 1
+fi
+grep -q "Target renv version: $system_renv" "$matching_global_project/output"
+! grep -Eq 'already matches target|Activating project' "$matching_global_project/output"
+cmp -s "$matching_global_project/renv.lock" "$matching_global_project/original.lock"
+test "$(Rscript --no-init-file -e 'cat(as.character(packageVersion("renv")))')" = "$system_renv"
+
 cat > renv.lock <<'LOCK'
 {
   "R": {"Version": "4.0.0", "Repositories": [{"Name": "CRAN", "URL": "https://cloud.r-project.org"}]},
@@ -37,6 +61,7 @@ cp renv.lock original.lock
 printf '# existing workspace file\nlibrary(jsonlite)\n' > _dependencies.R
 cp _dependencies.R original-dependencies.R
 renv-cache-restore --restore
+assert_pinned_renv
 Rscript -e 'stopifnot(as.character(packageVersion("renv")) == "1.0.0", as.character(packageVersion("jsonlite")) == "1.8.8"); library(jsonlite); stopifnot(is.character(toJSON(list(a = 1))))'
 test -L "$lib/jsonlite"
 case "$(readlink -f "$lib/jsonlite")" in /renv/cache/*/jsonlite) ;; *) exit 1 ;; esac
@@ -79,9 +104,40 @@ for mode in restore update combined; do
             test ! -e _dependencies.R
         fi
         cmp -s renv.lock original.lock
-        Rscript -e 'stopifnot(as.character(getNamespaceVersion("renv")) == "1.0.0", normalizePath(renv::project()) == normalizePath(getwd()), normalizePath(.libPaths()[1]) == normalizePath(renv::paths$library())); library(jsonlite); stopifnot(is.character(toJSON(list(a = 1))))'
+        assert_pinned_renv
+        Rscript -e 'stopifnot(normalizePath(renv::project()) == normalizePath(getwd()), normalizePath(.libPaths()[1]) == normalizePath(renv::paths$library())); library(jsonlite); stopifnot(is.character(toJSON(list(a = 1))))'
     done
 done
+
+mkdir -p /tmp/renvvv-failure/R
+cat > /tmp/renvvv-failure/DESCRIPTION <<'DESCRIPTION'
+Package: renvvv
+Version: 0.0.1
+Title: Restore Failure Test Stub
+Description: Deliberately fails restore to exercise lockfile rollback.
+License: GPL-3
+Author: Test Fixture
+Maintainer: Test Fixture <test@example.com>
+DESCRIPTION
+cat > /tmp/renvvv-failure/NAMESPACE <<'NAMESPACE'
+export(renvvv_restore)
+NAMESPACE
+cat > /tmp/renvvv-failure/R/restore.R <<'R'
+renvvv_restore <- function(...) stop("synthetic forced-cache restore failure")
+R
+R CMD INSTALL --no-test-load --library="$lib" /tmp/renvvv-failure
+Rscript -e 'lock <- renv::lockfile_read("renv.lock"); lock$Packages$jsonlite$Version <- "0.0.1"; renv::lockfile_write(lock, "renv.lock")'
+cp renv.lock forced-failure-original.lock
+printf 'pre-existing recovery sentinel\n' > renv.lock.forcecache.bak
+if renv-cache-restore --restore --force-cache-version > forced-failure-output 2>&1; then
+    echo "Restore unexpectedly succeeded with failing renvvv stub" >&2
+    exit 1
+fi
+grep -q 'synthetic forced-cache restore failure' forced-failure-output
+cmp -s renv.lock forced-failure-original.lock
+test "$(cat renv.lock.forcecache.bak)" = "pre-existing recovery sentinel"
+test -z "$(find . -maxdepth 1 -name 'renv.lock.forcecache.bak.*' -print -quit)"
+rm -rf /tmp/renvvv-failure
 
 cp .Rprofile original.Rprofile
 printf '\n.libPaths(.Library)\n' >> .Rprofile
@@ -98,6 +154,9 @@ cp original.Rprofile .Rprofile
 mkdir -p /workspaces/renv-compat/bad/.Rprofile
 cd /workspaces/renv-compat/bad
 printf '{"R":{"Version":"4.0.0"},"Packages":{"renv":{"Package":"renv","Version":"%s","Source":"Repository","Repository":"CRAN"}}}\n' "$system_renv" > renv.lock
+bad_lib="$(Rscript --no-init-file -e 'cat(renv::paths$library(project = getwd()))')"
+mkdir -p "$bad_lib"
+ln -s "$system_renv_path" "$bad_lib/renv"
 cp renv.lock original.lock
 printf 'preserve this file\n' > _dependencies.R
 cp _dependencies.R original-dependencies.R
