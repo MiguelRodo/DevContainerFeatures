@@ -38,6 +38,8 @@ OVERRIDE_TOKENS_AT_INSTALL="${OVERRIDETOKENSATINSTALL:-true}"
 RESTORE="${RESTORE:-true}"
 UPDATE="${UPDATE:-false}"
 USE_PAK="${USEPAK:-false}"
+PAK_RECOVERY="${PAKRECOVERY:-false}"
+PAK_RECOVERY_SPLIT_DEPTH="${PAKRECOVERYSPLITDEPTH-3}"
 DEV_PROVISIONING_RENV="${DEVPROVISIONINGRENV:-false}"
 LOCKFILE_DIR="${LOCKFILEDIR:-"/usr/local/share/renv-cache/lockfiles"}"
 DEBUG_RENV="${DEBUGRENV:-false}"
@@ -108,6 +110,22 @@ PKG_EXCLUDE="${PKGEXCLUDE:-""}"
 INSTALL_SYSREQS="${INSTALLSYSTEMREQUIREMENTS:-"true"}"
 CRAN_MIRROR="${CRANMIRROR:-"https://cloud.r-project.org"}"
 
+if [ "$PAK_RECOVERY" != "true" ] && [ "$PAK_RECOVERY" != "false" ]; then
+    echo "[ERROR] pakRecovery must be true or false."
+    exit 1
+fi
+case "$PAK_RECOVERY_SPLIT_DEPTH" in
+    [0-3]) ;;
+    *) echo "[ERROR] pakRecoverySplitDepth must be an integer from 0 to 3." >&2; exit 1 ;;
+esac
+if [ "$PAK_RECOVERY" = "true" ] &&
+    { [ "$USE_PAK" != "true" ] || [ "$DEV_PROVISIONING_RENV" != "true" ] ||
+      [ "$RESTORE" != "true" ] || [ "$UPDATE" = "true" ] ||
+      [ -n "$PKG_EXCLUDE" ] || [ "$PURGE_POST_UNIFICATION" != "none" ]; }; then
+    echo "[ERROR] pakRecovery requires usePak, devProvisioningRenv and restore, without update, pkgExclude or cache purging."
+    exit 1
+fi
+
 if [ -n "$PKG" ] || [ -n "$REPOSITORIES" ] || { [ -n "$LOCKFILE_DIR" ] && [ -d "$LOCKFILE_DIR" ]; }; then
     if ! command -v Rscript >/dev/null 2>&1; then
         echo "(!) Cannot run Rscript. Please ensure R is installed before running the renv-cache feature."
@@ -172,7 +190,7 @@ run_rscript() {
     fi
     if [ "$DEV_PROVISIONING_RENV" = "true" ] && [ "$phase" = "provision" ]; then
         startup="--no-init-file --no-site-file"
-        load_dev="renv_cache_load_dev();"
+        load_dev="renv_cache_load_dev(use_pak = $pak_enabled);"
     fi
     if [ -n "$BUILD_STATE" ]; then
         startup="--vanilla"
@@ -229,15 +247,7 @@ install_gitcreds() {
 }
 
 install_renvvv_local() {
-    run_rscript "
-        if (!requireNamespace('renvvv', quietly = TRUE)) {
-            message('[INFO] Installing renvvv...')
-            tryCatch(
-                renv::install('renvvv', repos = c(miguelrodo = 'https://miguelrodo.r-universe.dev', CRAN = 'https://cloud.r-project.org')),
-                error = function(e) message('[WARN] Failed to install renvvv: ', e\\\$message)
-            )
-        }
-    " false
+    run_rscript "renv_cache_install_renvvv()" false
 }
 
 setup_pak() {
@@ -361,10 +371,24 @@ process_lockfile_dir() {
     setup_pak
 
     # Construct the robust renvvv command based on feature options
-    if [ "$RESTORE" = "true" ] && [ "$UPDATE" = "true" ]; then
+    if [ "$PAK_RECOVERY" = "true" ]; then
+        R_CMD="$RECOVERY_SETUP renv_cache_prewarm(split_depth = $PAK_RECOVERY_SPLIT_DEPTH)"
+    elif [ "$RESTORE" = "true" ] && [ "$UPDATE" = "true" ]; then
         R_CMD="renvvv::renvvv_restore_and_update(skip = $PROVISIONING_SKIP)"
     elif [ "$UPDATE" = "true" ]; then
         R_CMD="renvvv::renvvv_update(skip = $PROVISIONING_SKIP)"
+    elif [ "$RESTORE" = "true" ] && [ -z "$PKG_EXCLUDE" ] && [ "$PURGE_POST_UNIFICATION" = "none" ]; then
+        R_CMD="
+            source('/usr/local/share/renv-cache/recovery.R')
+            if (renv_cache_repository_lock(renv::lockfile_read('renv.lock')) &&
+                all(c('strict', 'retry') %in% names(formals(renv::restore))) &&
+                renv::config\\\$cache.enabled() && renv::settings\\\$use.cache()) {
+                renv_cache_prewarm('renv.lock', split_depth = $PAK_RECOVERY_SPLIT_DEPTH,
+                                   use_pak = isTRUE(renv::config\\\$pak.enabled()))
+            } else {
+                message('[INFO] Using legacy prewarming for this lockfile, cache setting or renv version; no version substitutions.')
+                renvvv::renvvv_restore(skip = $PROVISIONING_SKIP)
+            }"
     elif [ "$RESTORE" = "true" ]; then
         R_CMD="renvvv::renvvv_restore(skip = $PROVISIONING_SKIP)"
     else
@@ -529,6 +553,11 @@ mkdir -p /usr/local/share/renv-cache
 cp scripts/lockfile.R /usr/local/share/renv-cache/lockfile.R
 chmod 644 /usr/local/share/renv-cache/lockfile.R
 install -m 0644 scripts/check-paths.R /usr/local/share/renv-cache/check-paths.R
+install -m 644 scripts/recovery.R /usr/local/share/renv-cache/recovery.R
+RECOVERY_SETUP="
+    if (!renv::config\\\$pak.enabled()) stop('Pak recovery requires compatible cache-aware renv and pak.')
+    source('/usr/local/share/renv-cache/recovery.R')
+"
 
 # 1. Fetch Dynamic Repositories (Downloads renv.lock directly via GitHub API)
 if [ -n "$REPOSITORIES" ]; then
@@ -629,7 +658,7 @@ if [ -n "$PKG" ]; then
     run_rscript "
         pkgs <- trimws(unlist(strsplit('${PKG}', ',')))
         pkgs <- setdiff(pkgs, $PROVISIONING_SKIP)
-        try(renvvv::renvvv_install(pkgs))
+        try(renvvv::renvvv_install(pkgs, prefer_binaries = FALSE))
     " "$USE_PAK" provision
 
     popd > /dev/null
@@ -688,7 +717,11 @@ if [ "$CREATE_UNIFIED_LOCKFILE" = "true" ]; then
                 echo "[INFO] Accumulating dependencies from $lf..."
                 cp "$lf" renv.lock
                 chown "${USERNAME}:${USERNAME}" renv.lock
-                run_rscript "renvvv::renvvv_restore(skip = $PROVISIONING_SKIP, args_restore = list(clean = FALSE))" "$USE_PAK" provision
+                if [ "$PAK_RECOVERY" = "true" ]; then
+                    run_rscript "$RECOVERY_SETUP renv_cache_recover(split_depth = $PAK_RECOVERY_SPLIT_DEPTH)" "$USE_PAK" provision
+                else
+                    run_rscript "renvvv::renvvv_restore(skip = $PROVISIONING_SKIP, args_restore = list(clean = FALSE))" "$USE_PAK" provision
+                fi
             fi
         done < /tmp/renv_lockfiles_to_combine.txt
     fi
@@ -699,7 +732,7 @@ if [ "$CREATE_UNIFIED_LOCKFILE" = "true" ]; then
         run_rscript "
             pkgs <- trimws(unlist(strsplit('${PKG}', ',')))
             pkgs <- setdiff(pkgs, $PROVISIONING_SKIP)
-            try(renvvv::renvvv_install(pkgs))
+            try(renvvv::renvvv_install(pkgs, prefer_binaries = FALSE))
         " "$USE_PAK" provision
     fi
 

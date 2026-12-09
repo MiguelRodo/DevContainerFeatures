@@ -17,6 +17,15 @@ usage() {
     echo "  -p, --pak                        Request pak for restore/update; fall back to native if unavailable or unsupported."
     echo "      --dev-renv                   Use the separate, commit-pinned provisioning renv for exact restore."
     echo "                                   Requires devProvisioningRenv in the image; does not replace the project pin."
+    echo "      --recover                    Opt in to staged best-effort restore with --restore --pak --dev-renv."
+    echo "                                   Supports repository-only lockfiles; no exclusions, updates or version substitution."
+    echo "      --relaxed                    Best-effort restore with cache, pak and native fallback; implies --pak --dev-renv --recover."
+    echo "                                   Requires an image built with devProvisioningRenv=true and compatible pak."
+    echo "                                   Never replaces existing packages. Status 2 means not an exact usable restore."
+    echo "      --skip-incompatible          With --relaxed, do not link absent cached packages whose hard dependencies"
+    echo "                                   fail in the final library. Builds, cache contents, compatible substitutions"
+    echo "                                   and existing packages are unchanged; skipped candidates are reported."
+    echo "      --recover-split-depth N      With --recover, allow N split rounds per unresolved branch (0-3; default 3)."
     echo "  -c, --force-cache-version        For non-GitHub packages, if the specific version of a required package is not available in the cache, then it preferentially installs the highest available cached version."
     echo "  --debug-renv                     Enable verbose mode for renv."
     echo "  -h, --help                       Display this help message."
@@ -29,6 +38,10 @@ UPDATE=false
 PKG_EXCLUDE="${PKGEXCLUDE:-""}"
 USE_PAK=false
 DEV_RENV=false
+RECOVER=false
+RELAXED=false
+SKIP_INCOMPATIBLE=false
+RECOVER_SPLIT_DEPTH=
 FORCE_CACHE_VERSION=false
 DEBUG_RENV=false
 
@@ -67,6 +80,27 @@ while [ "$#" -gt 0 ]; do
         --dev-renv)
             DEV_RENV=true
             shift
+            ;;
+        --recover)
+            RECOVER=true
+            shift
+            ;;
+        --relaxed)
+            RELAXED=true
+            RECOVER=true
+            USE_PAK=true
+            DEV_RENV=true
+            shift
+            ;;
+        --skip-incompatible)
+            SKIP_INCOMPATIBLE=true
+            shift
+            ;;
+        --recover-split-depth)
+            case "${2:-}" in
+                [0-3]) RECOVER_SPLIT_DEPTH="$2"; shift 2 ;;
+                *) echo "[ERROR] --recover-split-depth must be an integer from 0 to 3." >&2; exit 1 ;;
+            esac
             ;;
         -c|--force-cache-version)
             FORCE_CACHE_VERSION=true
@@ -217,7 +251,7 @@ install_renvvv() {
         options(renv.config.pak.enabled = FALSE)
         Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE')
         source('/usr/local/share/renv-cache/pak.R')
-        renv_cache_install_renvvv()
+        renv_cache_install_renvvv(keep_existing = TRUE)
     "
 }
 
@@ -297,8 +331,15 @@ install_pkg() {
 
 install_pak_bioc() {
     if [ "$USE_PAK" = "true" ]; then
-        echo "[INFO] Installing pak..."
-        install_pak
+        local project_pak=FALSE
+        if [ "$RESTORE" = true ] && [ "$UPDATE" = false ]; then
+            project_pak=$(Rscript -e 'cat(!is.null(renv::lockfile_read(renv::paths$lockfile())$Packages$pak))')
+        fi
+        if [ "$project_pak" = TRUE ]; then
+            echo "[INFO] pak is a locked project package; not bootstrapping it into the project."
+        else
+            install_pak
+        fi
     fi
     install_pkg BiocManager
 }
@@ -342,7 +383,7 @@ install_gitcreds() {
 }
 
 restore() {
-    echo "[INFO] Attempting to restore/update packages using renvvv"
+    echo "[INFO] Starting project package provisioning"
 
     # Export variables for use in R script
     export PKG_EXCLUDE
@@ -362,7 +403,7 @@ restore() {
     fi
 
     if [ "$RESTORE" = "true" ]; then
-        echo "[INFO] Restore requested - using renvvv_restore()"
+        echo "[INFO] Restore requested"
         RENVVV_ACTION="restore" project_rscript "
             options(renv.config.pak.enabled = FALSE)
             Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE')
@@ -370,7 +411,7 @@ restore() {
                 stop('renvvv not found. Please ensure it was installed by the feature.')
             }
             source('/usr/local/share/renv-cache/pak.R')
-            renv_cache_select_backend('${pak_enabled}' == 'TRUE')
+            pak <- renv_cache_select_backend('${pak_enabled}' == 'TRUE')
             
             # --- FORCE CACHE LOGIC ---
             lockfile <- renv::paths\$lockfile(project = getwd())
@@ -413,7 +454,12 @@ restore() {
                 skip_packages <- union(skip_packages, 'renv')
             if (length(skip_packages) > 0) message('Skipping packages: ', paste(skip_packages, collapse = ', '))
             tryCatch({
-                renvvv::renvvv_restore(skip = skip_packages, prefer_binaries = FALSE)
+                if (Sys.getenv('FORCE_CACHE_VERSION') == 'true' || '$UPDATE' == 'true' || nzchar(pkg_exclude_str)) {
+                    renvvv::renvvv_restore(skip = skip_packages, prefer_binaries = FALSE)
+                } else {
+                    source('/usr/local/share/renv-cache/recovery.R')
+                    if (!renv_cache_runtime_restore(skip_packages, pak)) quit(status = 2L)
+                }
             }, error = function(e) {
                 stop('renvvv operation failed: ', conditionMessage(e), call. = FALSE)
             })
@@ -451,6 +497,20 @@ restore() {
 }
 
 main() {
+    if [ "$SKIP_INCOMPATIBLE" = "true" ] && [ "$RELAXED" != "true" ]; then
+        echo "[ERROR] --skip-incompatible requires --restore --relaxed." >&2
+        exit 1
+    fi
+    if [ -n "$RECOVER_SPLIT_DEPTH" ] && [ "$RECOVER" != "true" ]; then
+        echo "[ERROR] --recover-split-depth requires --recover." >&2
+        exit 1
+    fi
+    if [ "$RECOVER" = "true" ] &&
+        { [ "$RESTORE" != "true" ] || [ "$USE_PAK" != "true" ] || [ "$DEV_RENV" != "true" ] ||
+          [ "$UPDATE" = "true" ] || [ "$FORCE_CACHE_VERSION" = "true" ] || [ -n "$PKG_EXCLUDE" ]; }; then
+        echo "[ERROR] --recover requires --restore --pak --dev-renv without --update, --force-cache-version or exclusions." >&2
+        exit 1
+    fi
     if [ "$RESTORE" = "false" ] && [ "$UPDATE" = "false" ]; then
         echo "[INFO] Skipping restore and update as both are disabled."
         exit 0
@@ -473,15 +533,31 @@ main() {
             echo "[ERROR] --dev-renv is for exact restores; do not combine with --update or --force-cache-version." >&2
             exit 1
         fi
-        RENV_CACHE_PAK="$USE_PAK" PKG_EXCLUDE="$PKG_EXCLUDE" \
+        RENV_CACHE_PAK="$USE_PAK" RENV_CACHE_RECOVER="$RECOVER" PKG_EXCLUDE="$PKG_EXCLUDE" \
+            RENV_CACHE_RELAXED="$RELAXED" RENV_CACHE_SKIP_INCOMPATIBLE="$SKIP_INCOMPATIBLE" \
+            RENV_CACHE_RECOVER_SPLIT_DEPTH="${RECOVER_SPLIT_DEPTH:-3}" \
             Rscript --no-init-file --no-site-file -e '
                 source("/usr/local/share/renv-cache/pak.R")
-                renv_cache_load_dev(isolate = TRUE)
+                recover <- Sys.getenv("RENV_CACHE_RECOVER") == "true"
+                renv_cache_load_dev(isolate = TRUE, recover = recover, use_pak = Sys.getenv("RENV_CACHE_PAK") == "true")
                 if (Sys.getenv("RENV_CACHE_PAK") == "false")
                     message("[INFO] Native backend selected.")
-                renv_cache_select_backend(Sys.getenv("RENV_CACHE_PAK") == "true")
+                pak <- renv_cache_select_backend(Sys.getenv("RENV_CACHE_PAK") == "true")
+                if (recover) {
+                    if (!pak) stop("Pak recovery requires compatible cache-aware renv and pak.")
+                    source("/usr/local/share/renv-cache/recovery.R")
+                    result <- renv_cache_recover(split_depth = as.integer(Sys.getenv("RENV_CACHE_RECOVER_SPLIT_DEPTH")),
+                                                 relaxed = Sys.getenv("RENV_CACHE_RELAXED") == "true",
+                                                 skip_incompatible = Sys.getenv("RENV_CACHE_SKIP_INCOMPATIBLE") == "true")
+                    quit(status = if (all(result == "exact")) 0L else 2L)
+                }
                 skip <- unique(c("renv", trimws(strsplit(Sys.getenv("PKG_EXCLUDE"), ",", fixed = TRUE)[[1L]])))
-                renvvv::renvvv_restore(skip = skip)
+                if (nzchar(Sys.getenv("PKG_EXCLUDE"))) {
+                    renvvv::renvvv_restore(skip = skip)
+                    quit(status = 0L)
+                }
+                source("/usr/local/share/renv-cache/recovery.R")
+                if (!renv_cache_runtime_restore(skip, pak)) quit(status = 2L)
             '
         return
     fi

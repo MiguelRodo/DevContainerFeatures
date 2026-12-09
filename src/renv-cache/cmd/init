@@ -138,11 +138,11 @@ else
         if (!requireNamespace('renvvv', quietly = TRUE)) {
             message('Installing renvvv from GitHub...')
             tryCatch(
-                renv::install('MiguelRodo/renvvv@*release', prompt = FALSE),
+                renv::install('MiguelRodo/renvvv@v0.7.0', prompt = FALSE),
                 error = function(e) {
                     message('[WARN] Could not install renvvv via renv. Falling back to remotes...')
                     if (!requireNamespace('remotes', quietly = TRUE)) install.packages('remotes', repos = 'https://cloud.r-project.org')
-                    remotes::install_github('MiguelRodo/renvvv@*release', upgrade = 'never')
+                    remotes::install_github('MiguelRodo/renvvv@v0.7.0', upgrade = 'never')
                 }
             )
         }
