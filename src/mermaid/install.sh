@@ -272,8 +272,17 @@ setup_mermaid() {
 
     # Install Chrome for Puppeteer where no system browser is configured.
     if [ "$OS_ID" != "alpine" ] && [ "$OS_ID" != "fedora" ]; then
+        local puppeteer_cli
+        # Use the Puppeteer that mmdc resolves, not the latest one from npx.
+        puppeteer_cli="$(node -p '
+            const { dirname, resolve } = require("node:path");
+            const manifest = require("node:module").createRequire(process.argv[1]).resolve("puppeteer/package.json");
+            const { bin } = require(manifest);
+            resolve(dirname(manifest), typeof bin === "string" ? bin : bin.puppeteer);
+        ' "$(readlink -f "$(command -v mmdc)")")"
         echo "[INFO] Installing Chrome Headless Shell for $USERNAME..."
-        su -s /bin/bash - "$USERNAME" -c "npx -y puppeteer browsers install chrome-headless-shell"
+        su -s /bin/bash - "$USERNAME" -c 'exec "$1" "$2" browsers install chrome-headless-shell' \
+            -- "$(command -v node)" "$puppeteer_cli"
     fi
 }
 

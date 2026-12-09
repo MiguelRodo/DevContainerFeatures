@@ -23,10 +23,12 @@ check "mmdc version command works" mmdc --version
 MERMAID_TEST_DIR=/tmp/mermaid-render-test
 rm -rf "$MERMAID_TEST_DIR"
 mkdir -p "$MERMAID_TEST_DIR"
-printf 'flowchart TD\n    A --> B\n' > "$MERMAID_TEST_DIR/input.mmd"
+printf 'flowchart TD\n    A[Render start] --> B[Render finish]\n' > "$MERMAID_TEST_DIR/input.mmd"
 check "mermaid-mmdc renders SVG" mermaid-mmdc -- -i "$MERMAID_TEST_DIR/input.mmd" -o "$MERMAID_TEST_DIR/output.svg"
 check "rendered SVG is non-empty" test -s "$MERMAID_TEST_DIR/output.svg"
 check "rendered output contains an SVG element" grep -q '<svg' "$MERMAID_TEST_DIR/output.svg"
+check "rendered SVG contains the first diagram label" grep -Fq 'Render start' "$MERMAID_TEST_DIR/output.svg"
+check "rendered SVG contains the second diagram label" grep -Fq 'Render finish' "$MERMAID_TEST_DIR/output.svg"
 
 # Report result
 reportResults
