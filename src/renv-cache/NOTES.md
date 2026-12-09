@@ -258,6 +258,49 @@ To minimize the size of your final Docker image, you can enable post-unification
 
 
 
+## Provisioning audit
+
+The following describes the current implementation, not a guarantee of an
+exact or complete restore. Individual package failures may be recoverable;
+configuration and bootstrap errors should not be treated as package failures.
+
+| Path | Backend and error policy |
+| --- | --- |
+| Build bootstrap | `remotes::install_github` installs the latest renvvv release globally; project-local bootstrap uses R-universe and currently only warns on failure. These sources can resolve different versions. |
+| Build, per lockfile | `renvvv_restore`, `renvvv_update`, or `renvvv_restore_and_update`; an uncaught R error stops the build. Exclusions are recursively removed from the copied lockfile first. |
+| Build, explicit `pkg` | `renvvv_install`; the surrounding `try()` currently also suppresses unexpected errors. Explicit packages are not filtered by the lockfile exclusion step. |
+| Build, unified project | Each lockfile uses `renvvv_restore(clean = FALSE)`, explicit packages use `renvvv_install`, optional update uses `renvvv_update`, and `renv::snapshot` writes the unified snapshots. Explicit-install errors are currently wrapped in `try()`. |
+| Post-create/start | The feature registers a generated post-create command, but currently does not add package provisioning to it; no start hook is registered. |
+| `renv-cache-restore` | Uses renvvv restore/update with the exclusion list. Bootstrap/activation precede provisioning; uncaught renvvv errors stop the command, although some bootstrap and activation errors are currently warnings. Runtime snapshots and backend selection are being addressed in #325 and #326. |
+| `renv-cache-init` | Uses `renv::init`, `renv::dependencies`, cache-version scanning, `renvvv_install`, then `renv::snapshot`. Unexpected discovery or provisioning errors stop the command; individual package failures are handled by renvvv. A snapshot of a partial environment is not proof of reproducibility. |
+| `renv-cache-copy-lockfile` | Copies a selected build snapshot; it does not provision packages. |
+
+`renvvv` 0.5.1 returns success after completing best-effort work even when
+packages failed. Inspect its warnings and the actual project library rather
+than treating its return value or an init snapshot as proof of completeness.
+For exact restoration, use the project's pinned renv and `renv::restore()`
+with the unchanged lockfile, then verify the installed versions and status.
+The feature's CPU and binary preferences are not explicitly forwarded to
+renvvv; pak behavior and older-R compatibility are tracked in #325 and #326.
+
+On the tested R 4.4.3 image, root and `rstudio` both saw global renv 1.3.1
+and renvvv 0.5.1. After a fresh non-root project activation, renv 1.3.1 was
+loaded from the project library and global renvvv was not visible. This does
+not establish visibility or compatibility on older R, other images, or
+retained project libraries.
+
+The feature duplicates cache selection in `renv-cache-init` and
+`--force-cache-version`. The latter keeps an exact cached version when found,
+otherwise selects the newest cached version for repository packages only; it
+does not override GitHub, Git, or local sources. It temporarily rewrites the
+workspace lockfile and therefore is not safe to treat as an exact restore or
+interruption-safe. Cache misses use the usual installation path. Migration to
+an upstream cache-preference API is deferred until
+[renvvv#62](https://github.com/MiguelRodo/renvvv/pull/62) is merged and
+released; its proposed source and version semantics differ. See also
+[renvvv#53](https://github.com/MiguelRodo/renvvv/issues/53) and
+[DevContainerFeatures#62](https://github.com/MiguelRodo/DevContainerFeatures/issues/62).
+
 ## GitHub Token Management
 
 ### Build-Time Token Override (`overrideTokensAtInstall`)
