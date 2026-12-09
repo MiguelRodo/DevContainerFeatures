@@ -15,8 +15,8 @@ make_fixture_repo() {
 }
 
 test_versions() {
-    test "$(repos --version)" = "repos version 2.7.1"
-    test "$(setupmjr --version)" = "setupmjr version 0.7.5"
+    test "$(repos --version)" = "repos version 2.8.0"
+    test "$(setupmjr --version)" = "setupmjr version 0.10.0"
 }
 
 test_repos_clone() (
