@@ -21,8 +21,6 @@ check "R is installed" bash -c "command -v R"
 check "Rscript is available" bash -c "command -v Rscript"
 
 # Check that renv-cache scripts are installed
-check "renv-cache-post-create exists" bash -c "test -f /usr/local/bin/renv-cache-post-create"
-check "renv-cache-post-create is executable" bash -c "test -x /usr/local/bin/renv-cache-post-create"
 check "renv-cache-restore exists" bash -c "test -f /usr/local/bin/renv-cache-restore"
 check "renv-cache-restore is executable" bash -c "test -x /usr/local/bin/renv-cache-restore"
 check "renv-cache lockfile helper exists" bash -c "test -f /usr/local/share/renv-cache/lockfile.R"
@@ -40,6 +38,53 @@ check "remotes is installed" Rscript -e "if (!requireNamespace('remotes', quietl
 
 # Check that renv is installed
 check "renv is installed" Rscript -e "if (!requireNamespace('renv', quietly = TRUE)) quit(status = 1)"
+
+(
+    fixture="$(mktemp -d /tmp/renv-startup.XXXXXX)"
+    trap 'cd /; rm -rf -- "$fixture"' EXIT
+    export HOME="$fixture/home" R_LIBS="$fixture/ordinary-r-library"
+    mkdir -p "$HOME" "$R_LIBS" "$fixture/project"
+    cd "$fixture/project"
+    site="$(Rscript --vanilla -e 'cat(file.path(R.home(), "etc", "Renviron.site"))')"
+    cp "$site" "$fixture/site.before"
+
+    defaults='
+        cache <- renv::paths$cache()
+        stopifnot(length(cache) == 2L,
+                  startsWith(cache[1L], "/renv/runtime/cache/"),
+                  startsWith(cache[2L], "/renv/cache/"),
+                  file.exists(file.path(cache[2L], ".renvignore")),
+                  startsWith(renv::paths$library(project = getwd()), "/renv/runtime/library/"),
+                  identical(renv::paths$root(), "/renv/runtime/state"),
+                  Sys.getenv("R_LIBS") %in% .libPaths())
+    '
+    check "plain Rscript uses image defaults without a home startup file" Rscript -e "$defaults"
+    printf 'RENV_TEST_HOME=home\n' > "$HOME/.Renviron"
+    cp "$HOME/.Renviron" "$fixture/home.before"
+    check "ordinary R uses the same defaults and loads the unrelated home file" R --slave -e \
+        "$defaults stopifnot(Sys.getenv('RENV_TEST_HOME') == 'home')"
+    printf 'RENV_TEST_PROJECT=project\n' > .Renviron
+    check "an unrelated project file masks home without changing renv defaults" Rscript -e \
+        "$defaults stopifnot(Sys.getenv('RENV_TEST_PROJECT') == 'project', !nzchar(Sys.getenv('RENV_TEST_HOME')))"
+
+    export RENV_PATHS_CACHE="$fixture/exported/cache:/renv/cache"
+    check "a launch export survives an unrelated project file" Rscript -e \
+        'stopifnot(grepl("/exported/cache/", renv::paths$cache()[1L], fixed = TRUE))'
+    printf 'RENV_PATHS_CACHE=%s/project-cache:/renv/cache\n' "$fixture" >> .Renviron
+    cp .Renviron "$fixture/project.before"
+    check "an intentional project setting can override a launch export" Rscript -e \
+        'stopifnot(grepl("/project-cache/", renv::paths$cache()[1L], fixed = TRUE))'
+    check "an explicit user environment file is selected instead of the project file" \
+        env R_ENVIRON_USER="$HOME/.Renviron" Rscript -e \
+        'stopifnot(Sys.getenv("RENV_TEST_HOME") == "home",
+                   grepl("/exported/cache/", renv::paths$cache()[1L], fixed = TRUE))'
+    check "vanilla startup skips the site and user defaults" \
+        env -u RENV_PATHS_CACHE Rscript --vanilla -e \
+        'stopifnot(!nzchar(Sys.getenv("RENV_PATHS_ROOT")), !nzchar(Sys.getenv("RENV_TEST_PROJECT")))'
+    check "home startup file is unchanged" cmp -s "$HOME/.Renviron" "$fixture/home.before"
+    check "project startup file is unchanged" cmp -s .Renviron "$fixture/project.before"
+    check "site defaults are unchanged" cmp -s "$site" "$fixture/site.before"
+)
 
 check "pak selection reports unsupported and unavailable backends" Rscript -e '
   source("/usr/local/share/renv-cache/pak.R")

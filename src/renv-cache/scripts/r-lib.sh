@@ -1,44 +1,48 @@
 #!/usr/bin/env bash
 
-# Exit immediately if an error occurs
-set -e
+set -euo pipefail
 
-# Determine the path to the system-wide Renviron.site using R itself
-if command -v Rscript >/dev/null 2>&1; then
-    RENVSITE=$(Rscript -e "cat(file.path(R.home(), 'etc', 'Renviron.site'))")
-else
-    echo "R is not installed or not found in PATH"
-    exit 1
+if [ "${1:-true}" = "false" ] && ! command -v Rscript >/dev/null 2>&1; then
+    exit 0
 fi
 
-# Create the Renviron.site file if it doesn't exist
-if [ ! -f "$RENVSITE" ]; then
-    echo "Creating system-wide Renviron.site file at $RENVSITE"
-    mkdir -p "$(dirname "$RENVSITE")"
-    touch "$RENVSITE"
+site="$(Rscript --vanilla -e 'cat(file.path(R.home(), "etc", "Renviron.site"))')"
+site="$(readlink -f -- "$site")"
+begin='# BEGIN devcontainer feature renv-cache'
+end='# END devcontainer feature renv-cache'
+
+if [ -f "$site" ] && grep -Fxq -e "$begin" -e "$end" "$site"; then
+    if ! awk -v begin="$begin" -v end="$end" '
+        $0 == begin { if (open) exit 1; open = 1 }
+        $0 == end { if (!open) exit 1; open = 0 }
+        END { if (open) exit 1 }
+    ' "$site"; then
+        echo "[ERROR] Malformed renv-cache block in $site." >&2
+        exit 1
+    fi
+    sed -i "/^$begin\$/,/^$end\$/d" "$site"
 fi
 
-# Define the workspace directory
-workspace_dir="/workspaces"
+if [ "${1:-true}" = "false" ]; then
+    exit 0
+fi
 
-# Update Renviron.site idempotently
-sed -i '/^# Set R library paths and renv variables$/d; /^RENV_PATHS_ROOT=/d; /^RENV_PATHS_LIBRARY_ROOT=/d; /^RENV_PATHS_CACHE=/d; /^R_LIBS=/d' "$RENVSITE"
-cat << EOF | tee -a "$RENVSITE"
-# Set R library paths and renv variables
-RENV_PATHS_ROOT=/renv/local
-RENV_PATHS_LIBRARY_ROOT=${workspace_dir}/.local/lib/R/library
-RENV_PATHS_CACHE=/renv/cache
-R_LIBS=${workspace_dir}/.local/lib/R
+if [ -s "$site" ] && [ "$(tail -c 1 "$site" | wc -l)" -eq 0 ]; then
+    printf '\n' >> "$site"
+fi
+printf '%s\n' "$begin" >> "$site"
+while IFS='=' read -r name value; do
+    if ! grep -Eq "^[[:space:]]*${name}[[:space:]]*=" "$site"; then
+        printf '%s=${%s-%s}\n' "$name" "$name" "$value" >> "$site"
+    fi
+done <<'EOF'
+RENV_PATHS_CACHE=/renv/runtime/cache:/renv/cache
+RENV_PATHS_ROOT=/renv/runtime/state
+RENV_PATHS_LIBRARY_ROOT=/renv/runtime/library
+RENV_PATHS_SANDBOX=/renv/runtime/sandbox
 EOF
+printf '%s\n' "$end" >> "$site"
 
-# Create the necessary directories
-mkdir -p "/renv/local"
-mkdir -p "/renv/cache"
-mkdir -p "${workspace_dir}/.cache/R/pkgcache/pkg" # pak cache directory
-mkdir -p "${workspace_dir}/.local/lib/R/library"
-
-# Note: Set permissive permissions to allow access regardless of UID changes
-# The updateUID step may change the remote user's UID after this script runs
-chmod -R a+rwX "/renv/local" "/renv/cache" "${workspace_dir}/.cache" "${workspace_dir}/.local"
-
-echo "[OK] R library paths and renv variables have been set in $RENVSITE"
+install -d -m 0755 -o "$USERNAME" /renv/cache /renv/local /renv/local/library
+install -d -m 0700 -o "$USERNAME" /renv/runtime
+echo "[OK] Configured build-owned defaults in $site"

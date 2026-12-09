@@ -21,11 +21,14 @@ cat > /tmp/renv-r40-test.sh <<'EOF'
 set -e
 export R_LIBS_USER=/home/renvtest/R
 export RENV_CONFIG_EXTERNAL_LIBRARIES=/tmp/renv-test-tools
+storage=/home/renvtest/renv-runtime
+export RENV_PATHS_ROOT="$storage/state" RENV_PATHS_LIBRARY_ROOT="$storage/library"
+export RENV_PATHS_SANDBOX="$storage/sandbox" RENV_PATHS_CACHE="$storage/cache:/renv/cache"
 cd /workspaces/renv-compat
 system_renv="$(Rscript --no-init-file -e 'cat(as.character(packageVersion("renv")))')"
 test "$system_renv" != "1.0.0"
 lib="$(Rscript --slave -e 'cat(renv::paths$library())')"
-case "$lib" in /workspaces/.local/lib/R/library/*) ;; *) echo "Unexpected library: $lib" >&2; exit 1 ;; esac
+case "$lib" in "$storage"/library/*) ;; *) echo "Unexpected library: $lib" >&2; exit 1 ;; esac
 test ! -e "$lib/jsonlite"
 test -z "$(find /renv/cache -type d -path '*/jsonlite/1.8.8/*/jsonlite' -print -quit)"
 
@@ -49,7 +52,8 @@ cp _dependencies.R original-dependencies.R
 renv-cache-restore --restore
 assert_pinned_renv
 Rscript -e 'stopifnot(as.character(packageVersion("jsonlite", lib.loc = renv::paths$library())) == "1.8.8"); library(jsonlite); stopifnot(is.character(toJSON(list(a = 1))))'
-test -n "$(find /renv/cache -type d -path '*/jsonlite/1.8.8/*/jsonlite' -print -quit)"
+test -n "$(find "$storage/cache" -type d -path '*/jsonlite/1.8.8/*/jsonlite' -print -quit)"
+test -z "$(find /renv/cache -type d -path '*/jsonlite/1.8.8/*/jsonlite' -print -quit)"
 cmp -s _dependencies.R original-dependencies.R
 Rscript -e 'renv::remove("jsonlite")'
 test ! -e "$lib/jsonlite"
@@ -59,7 +63,7 @@ env RENV_CONFIG_REPOS_OVERRIDE=file:///nonexistent-renv-test-repository \
     ALL_PROXY=http://127.0.0.1:9 NO_PROXY= no_proxy= \
     Rscript -e 'renv::restore(prompt = FALSE); stopifnot(as.character(packageVersion("jsonlite")) == "1.8.8"); library(jsonlite)'
 test -L "$lib/jsonlite"
-case "$(readlink -f "$lib/jsonlite")" in /renv/cache/*/jsonlite) ;; *) exit 1 ;; esac
+case "$(readlink -f "$lib/jsonlite")" in "$storage"/cache/*/jsonlite) ;; *) exit 1 ;; esac
 cmp -s renv.lock original.lock
 
 Rscript -e 'lock <- renv::lockfile_read("renv.lock"); lock$Packages$jsonlite$Version <- "0.0.1"; renv::lockfile_write(lock, "renv.lock")'

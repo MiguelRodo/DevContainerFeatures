@@ -30,6 +30,20 @@ renv_cache_pak_cache_supported <- function() {
                logical(1), envir = ns, mode = "function", inherits = FALSE))
 }
 
+renv_cache_set_profile <- function(project) {
+    profile <- Sys.getenv("RENV_PROFILE")
+    if (!nzchar(profile)) {
+        path <- file.path(dirname(renv::paths$settings(project = project)), "profile")
+        if (file.exists(path)) {
+            value <- readLines(path, n = 1L, warn = FALSE)
+            if (length(value))
+                profile <- value
+        }
+    }
+    if (!profile %in% c("", "default"))
+        Sys.setenv(RENV_PROFILE = profile)
+}
+
 renv_cache_load_dev <- function(isolate = FALSE) {
     tools_library <- "/usr/local/share/renv-cache/provisioning"
     revision <- "f7cc5022e8d17558d9f4fa4840365e8339a11964"
@@ -46,14 +60,7 @@ renv_cache_load_dev <- function(isolate = FALSE) {
     options(renv.config.user.profile = FALSE)
     if (isolate) {
         project <- getwd()
-        if (!nzchar(Sys.getenv("RENV_PROFILE"))) {
-            profile_path <- file.path(dirname(renv::paths$settings(project = project)), "profile")
-            if (file.exists(profile_path)) {
-                profile <- readLines(profile_path, n = 1L)
-                if (length(profile))
-                    Sys.setenv(RENV_PROFILE = profile)
-            }
-        }
+        renv_cache_set_profile(project)
         if (!grepl("^[A-Za-z0-9_-]*$", Sys.getenv("RENV_PROFILE")))
             stop("Unsupported renv profile name for isolated provisioning.")
         lock <- renv::lockfile_read(renv::paths$lockfile(project = project))
@@ -101,6 +108,8 @@ renv_cache_select_backend <- function(use_pak) {
             message("[WARN] pak requested, but ", reason, " (renv ", renv_version, "); using native renv.")
         } else {
             enabled <- TRUE
+            if (is.na(Sys.getenv("PKG_CACHE_DIR", unset = NA)) && nzchar(Sys.getenv("RENV_PATHS_ROOT")))
+                Sys.setenv(PKG_CACHE_DIR = renv::paths$root("pak"))
             message("[INFO] pak requested with renv ", renv_version, " and pak ", pak_version, "; actual invocation depends on the operation and cache hits.")
         }
     }

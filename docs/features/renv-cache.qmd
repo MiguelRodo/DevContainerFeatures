@@ -47,7 +47,7 @@ With a custom renv directory and selective package exclusion:
 | update | Whether to run package update using renvvv::renvvv_update(). If both restore and update are true, renvvv::renvvv_restore_and_update() is used. Default is false. | boolean | false |
 | createUnifiedLockfile | Whether to create a single unified `renv.lock` file combining dependencies. 'auto' creates it only if multiple lockfiles or explicit packages are provided. 'true' always creates it. 'false' skips creation. | string | auto |
 | purgePostUnification | Determines which package versions to keep when purging the global cache to save disk space (if a unified lockfile is created). 'none' disables purging. 'keep-one' retains the update-based lockfile packages if `update` is true and the restore-based lockfile otherwise. 'keep-both' retains both. If no unified lockfile is create, this option is ignored. | string | none |
-| setRLibPaths | Whether to set default paths for R libraries (including for `renv`) to avoid needing to reinstall upon codespace rebuild. | boolean | true |
+| setRLibPaths | Set image-owned renv path defaults without changing R library environment variables or user/project startup files. | boolean | true |
 | overrideTokensAtInstall | If true, temporarily override GITHUB_TOKEN and set GITHUB_PAT from the best available token (priority: GITHUB_PAT > GH_TOKEN > GITHUB_TOKEN) during the renv package install phase. Tokens are reset to their original values after install completes. Disable if you want to manage tokens manually. | boolean | true |
 | lockfileDir | Path to the directory containing subdirectories with `renv.lock` files. Defaults to `/usr/local/share/renv-cache/lockfiles`. | string | /usr/local/share/renv-cache/lockfiles |
 | usePak | Request `pak` for image provisioning. Falls back to native renv if the selected renv lacks pak cache support or no compatible pak is available. | boolean | false |
@@ -58,60 +58,24 @@ With a custom renv directory and selective package exclusion:
 
 ## How It Works
 
-### 1. R Configuration Files Modified
+The build prewarms `/renv/cache` from selected lockfiles or packages; non-root users can read this cache at runtime. Build provisioning uses state under `/renv/local`. The image's `Renviron.site` sets these **runtime defaults** only when a variable is unset:
 
-The feature modifies the site-wide `Renviron.site` file during the build process.
-This file is located at `$R_HOME/lib/R/etc/Renviron.site` (typically `/usr/local/lib/R/etc/Renviron.site` or similar depending on R installation).
+| Variable | Default |
+| --- | --- |
+| `RENV_PATHS_CACHE` | `/renv/runtime/cache:/renv/cache` |
+| `RENV_PATHS_ROOT` | `/renv/runtime/state` |
+| `RENV_PATHS_LIBRARY_ROOT` | `/renv/runtime/library` |
+| `RENV_PATHS_SANDBOX` | `/renv/runtime/sandbox` |
 
-Two different configurations are applied at different stages:
+Ordinary `R` and `Rscript` honor site settings and launch exports, then read one user environment file: `R_ENVIRON_USER` if configured, otherwise the current directory's `.Renviron` before `~/.Renviron`. That file may intentionally override cache settings. No home file is required, and the feature does not edit home or project startup files or set `R_LIBS*`. `--vanilla` skips startup files; `setRLibPaths=false` skips the feature's site defaults and storage setup.
 
-**During Image Build** (`scripts/r-lib.sh`):
+For persistence across container rebuilds, a different runtime UID, or a read-only image, mount user-writable storage at `/renv/runtime` (not `/renv/cache`). Alternatively, set the four variables once in the devcontainer or launch environment using visible absolute paths and keep `:/renv/cache` as the cache fallback. The default Docker runtime storage is private to the image's development user. To reuse an older project library, explicitly keep its old library root and preserve its cache link targets; otherwise restore from the same lockfile into a fresh library. No old libraries are moved or deleted.
 
-```bash
-RENV_PATHS_ROOT=/renv/local
-RENV_PATHS_LIBRARY_ROOT=/workspaces/.local/lib/R/library
-RENV_PATHS_CACHE=/renv/cache
-R_LIBS=/workspaces/.local/lib/R
-```
+### Apptainer
 
-**After Container Creation** (`scripts/r-lib-update.sh`):
-```bash
-RENV_PATHS_ROOT=/workspaces/.local/renv
-RENV_PATHS_LIBRARY_ROOT=/workspaces/.local/lib/R/library
-RENV_PATHS_CACHE=/workspaces/.cache/renv:/renv/cache
-R_LIBS=/workspaces/.local/lib/R
-```
+Run the converted SIF as a regular user without a writable overlay. Configure either visible scratch paths through the variables above or a private writable bind at `/renv/runtime` in the launch profile for this image. With `--cleanenv`, use `APPTAINERENV_*`, `--env` or `--env-file` for explicit path values. Keep `/renv/cache` visible from the image; no home or project startup file is needed. See the [Apptainer examples and non-root integration lane](https://github.com/MiguelRodo/DevContainerFeatures/blob/main/src/renv-cache/NOTES.md#immutable-apptainer-images).
 
-### 2. Image Build Phase
-
-When the container image is built:
-
-1. `Renviron.site` is configured with initial paths by `scripts/r-lib.sh`.
-2. Directories are created for the renv project root during build (`/renv/local`), the global package cache (`/renv/cache`), the library root (`/workspaces/.local/lib/R/library`), and the pak cache directory (`/workspaces/.cache/R/pkgcache/pkg`).
-3. Packages are installed from multiple potential sources.
-   These sources include `renv.lock` files located in subdirectories of the `lockfileDir` (default: `/usr/local/share/renv-cache/lockfiles`), remote GitHub repositories specified via the `repositories` option, and explicit package strings specified via the `pkg` option.
-   For each source, packages are restored using `renvvv::renvvv_restore()` (or `renvvv_update()` / `renvvv_restore_and_update()` based on options).
-   Installed packages are automatically cached in `/renv/cache` due to the `RENV_PATHS_CACHE` setting.
-4. A Unified Lockfile is Generated (Optional/Auto).
-    By default (when `createUnifiedLockfile` is set to `auto`), if you provided multiple lockfiles or specified explicit packages, the feature aggregates all unique package dependencies and performs a combined `renv::restore(clean = FALSE)` followed by a `renv::snapshot()`.
-    This creates a single, master `renv.lock` containing the union of all dependencies.
-    Both this combined lockfile and the individual project lockfiles are saved to an internal container cache (`/usr/local/share/renv-cache/lockfiles`).
-5. Unused Package Versions are Purged (Optional).
-    If `purgePostUnification` is set to `"keep-one"` or `"keep-both"` (and `createUnifiedLockfile` evaluates to `true`), the feature scans the global package cache and deletes all package versions except the exact ones tracked by the final unified environment to minimize image size.
-6. Cache permissions are set via environment variables to ensure proper access for the runtime user.
-   
-### 3. Container Runtime Phase
-
-When the container starts:
-
-1. `Renviron.site` is updated by `scripts/r-lib-update.sh` (called during post-create).
-   `RENV_PATHS_CACHE` is updated to `/workspaces/.cache/renv:/renv/cache`.
-   This creates a two-level cache: workspace-specific cache first, then the built-in cache as fallback.
-   `RENV_PATHS_ROOT` points to `/workspaces/.local/renv` for workspace-specific project data.
-2. Packages from the build cache are automatically available.
-  When renv needs a package, it first checks `/workspaces/.cache/renv`.
-  If not found, it checks `/renv/cache` (populated during build).
-  If found in either cache, renv links the package instead of reinstalling.
+For a fresh project, bootstrap its exact renv pin while online or make that version available offline before activation. Reusing installed analysis packages from the baked cache does not guarantee that renv itself can bootstrap without a download.
 
 ## The `renv-cache-restore` CLI
 

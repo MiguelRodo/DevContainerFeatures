@@ -3,55 +3,52 @@
 This feature configures the container to use renv's global package cache, which allows packages to be installed once during the image build and reused when the container runs.
 This significantly speeds up container rebuilds by avoiding repeated package downloads and installations.
 
-### How It Works
+### Configuration and storage
 
-#### 1. R Configuration Files Modified
+At build time, the feature adds a marked block to `file.path(R.home(), "etc", "Renviron.site")`. It preserves the base file and uses these defaults only if each variable is unset after the preceding site settings:
 
-The feature modifies the site-wide `Renviron.site` file during the build process.
-This file is located at `$R_HOME/lib/R/etc/Renviron.site` (typically `/usr/local/lib/R/etc/Renviron.site` or similar depending on R installation).
+| Variable | Default |
+| --- | --- |
+| `RENV_PATHS_CACHE` | `/renv/runtime/cache:/renv/cache` |
+| `RENV_PATHS_ROOT` | `/renv/runtime/state` |
+| `RENV_PATHS_LIBRARY_ROOT` | `/renv/runtime/library` |
+| `RENV_PATHS_SANDBOX` | `/renv/runtime/sandbox` |
 
-The installed feature currently applies the build configuration:
+Build provisioning uses `/renv/cache` and temporary state under `/renv/local`, independently of R startup files. It works with a staging copy of each input lockfile, not the input project's startup files. It installs the provisioner and CLI in the image and copies or generates cached lockfiles there. It does not prewarm project directories on the host. After provisioning, the baked cache is readable but not writable by non-root users.
 
-**During Image Build** (`scripts/r-lib.sh`):
+At normal R startup, `R` and `Rscript` read the site file and then **one** user environment file: `R_ENVIRON_USER` if set, otherwise the current directory's `.Renviron` before the home `.Renviron`. The selected file can override site or launch settings; an unrelated project file does not hide settings exported by the launcher. renv activation can additionally reread environment files, including the home file unless `RENV_CONFIG_USER_ENVIRON=FALSE`. `--vanilla` bypasses R's startup files. The feature does not set `R_LIBS*` or rewrite startup files at runtime. `setRLibPaths=false` removes any inherited feature-owned site block and skips feature-owned cache and state configuration; it does not delete inherited data or administrator settings.
+
+Docker's default runtime directory belongs to the image's configured development user and lasts for the life of that container. To persist it across rebuilds, change the runtime UID, or use a read-only image, mount storage writable by the actual user at `/renv/runtime`. Do not mount over `/renv/cache`. Alternatively, configure the four `RENV_PATHS_*` values above with absolute paths to visible storage, retaining `:/renv/cache` in the cache list to use the build cache. Configure this once in devcontainer settings or the launcher's environment; no home or project file is required. A direct `RENV_PATHS_LIBRARY` overrides the library root.
+
+Explicit provisioning writes package entries and locks to the cache, downloads/bootstrap state under the root, the sandbox, project libraries and staging, and tempfiles under R's temporary directory. When the CLI selects pak and no `PKG_CACHE_DIR` is set, its download cache lives under the configured renv state. An explicit `renv-cache-init` may create or update project activation files and snapshot the lockfile; that is separate from startup configuration. For restore/init, preflight reports renv's resolved paths (including the selected profile's lockfile and library), errors on inaccessible required state or library locations, and warns if the first installed-package cache is not writable.
+
+Older workspaces are not migrated or deleted. To continue using an existing project library, keep its old `RENV_PATHS_LIBRARY_ROOT` and make its existing cache targets visible at the same paths. For ordinary R packages, retain the old library via `R_LIBS` or `R_LIBS_USER` if needed. Otherwise restore from the unchanged lockfile into a fresh library before retiring the old one. Use separate writable directories for incompatible images; keep mount paths stable across executions so package symlinks still resolve. If a custom renv cache layout is not present in the image, omit `/renv/cache` from that project's cache list.
+
+### Immutable Apptainer images
+
+Convert the feature-built OCI image without changing its contents: `apptainer build r.sif docker-daemon:local/renv-r:latest`. Run it as the regular user, without `--writable` or a writable overlay. Keep `/renv/cache` from the image. Provide writable storage for project libraries, downloads and the sandbox using either approach:
+
+- **Visible scratch:** In a job or launch profile, create a private directory such as `runtime="$SCRATCH/renv-r"` and export `RENV_PATHS_CACHE="$runtime/cache:/renv/cache"`, `RENV_PATHS_ROOT="$runtime/state"`, `RENV_PATHS_LIBRARY_ROOT="$runtime/library"` and `RENV_PATHS_SANDBOX="$runtime/sandbox"`. This needs no feature-specific bind if the site already exposes that path. For `--cleanenv`, pass the values with `--env`/`--env-file` or export the corresponding `APPTAINERENV_RENV_PATHS_*` variables.
+- **Stable bind:** In the launch profile for this image, set `APPTAINER_BINDPATH="$runtime:/renv/runtime"` for `apptainer exec --cleanenv r.sif ...`. No path environment overrides are needed. Use a different private backing directory for incompatible images and keep the container destination stable.
+
+Neither approach requires a project or home `.Renviron`. If a user-authored file is read, its assignments still take precedence. Without writable storage, plain R can start; restore/init report unavailable state or libraries. With writable state and libraries but a read-only cache list, already-prewarmed packages can still be reused, but new installed entries will not persist in the image. Use an executable writable temporary directory for source compilation. The image and writable cache are distinct; use renv's normal cache handling rather than copying or modifying entries by hand.
+
+**Fresh-project offline bootstrap:** A cache hit for analysis packages does not guarantee that an untouched project can activate offline. If the exact renv pin is missing from the project library and bootstrap storage, renv may try to download it before restoration starts. Bootstrap that pin while online or supply the exact version from a source available offline. Independent provisioning with `--dev-renv` does not install or replace the project's renv pin.
+
+#### Manual or self-hosted integration lane
+
+Run from the repository root on Linux as a non-root Docker user with Apptainer, FUSE and unprivileged user/mount/network namespaces. Use Dev Container CLI **0.89.0**, as in CI:
 
 ```bash
-RENV_PATHS_ROOT=/renv/local
-RENV_PATHS_LIBRARY_ROOT=/workspaces/.local/lib/R/library
-RENV_PATHS_CACHE=/renv/cache
-R_LIBS=/workspaces/.local/lib/R
+fixture=$(mktemp -d)
+mkdir -p "$fixture/.devcontainer"
+cp test/renv-cache-sif/{devcontainer.json,Dockerfile,renv.lock} "$fixture/.devcontainer/"
+cp -R src/renv-cache "$fixture/.devcontainer/"
+devcontainer build --workspace-folder "$fixture" --image-name local/renv-sif-test:latest
+bash test/renv-cache-sif/test.sh local/renv-sif-test:latest
 ```
 
-The repository also contains `scripts/r-lib-update.sh`, but the installed
-post-create command does not currently invoke it. Do not assume the
-workspace-first cache configuration in that script is active.
-
-#### 2. Image Build Phase
-
-When the container image is built:
-
-1. `Renviron.site` is configured with initial paths by `scripts/r-lib.sh`.
-2. Directories are created for the renv project root during build (`/renv/local`), the global package cache (`/renv/cache`), the library root (`/workspaces/.local/lib/R/library`), and the pak cache directory (`/workspaces/.cache/R/pkgcache/pkg`).
-3. Packages are installed from multiple potential sources.
-   These sources include `renv.lock` files located in subdirectories of the `lockfileDir` (default: `/usr/local/share/renv-cache/lockfiles`), remote GitHub repositories specified via the `repositories` option, and explicit package strings specified via the `pkg` option.
-   For each source, packages are restored using `renvvv::renvvv_restore()` (or `renvvv_update()` / `renvvv_restore_and_update()` based on options).
-   Installed packages are automatically cached in `/renv/cache` due to the `RENV_PATHS_CACHE` setting.
-4. A Unified Lockfile is Generated (Optional/Auto).
-    By default (when `createUnifiedLockfile` is set to `auto`), if you provided multiple lockfiles or specified explicit packages, the feature aggregates all unique package dependencies and performs a combined `renv::restore(clean = FALSE)` followed by a `renv::snapshot()`.
-    This creates a single, master `renv.lock` containing the union of all dependencies.
-    Both this combined lockfile and the individual project lockfiles are saved to an internal container cache (`/usr/local/share/renv-cache/lockfiles`).
-5. Unused Package Versions are Purged (Optional).
-    If `purgePostUnification` is set to `"keep-one"` or `"keep-both"` (and `createUnifiedLockfile` evaluates to `true`), the feature scans the global package cache and deletes all package versions except the exact ones tracked by the final unified environment to minimize image size.
-6. Cache permissions are set via environment variables to ensure proper access for the runtime user.
-   
-#### 3. Container Runtime Phase
-
-When the container starts:
-
-The installed configuration continues to use `/renv/local` and `/renv/cache`.
-Project libraries are under `/workspaces/.local/lib/R/library`; their contents
-can persist if that location is mounted persistently. `/renv/cache` belongs to
-the image/container unless separately mounted. Do not assume the two-level
-workspace cache is active or that a container rebuild preserves `/renv/cache`.
+The runner converts that exact Docker image. It verifies that build prewarming ignores conflicting startup files, then tests both storage patterns outside `/workspaces`: a contained home with native provisioning, and a bound home with actual cache-aware pak provisioning. Offline executions use their own network namespace. The checks load compiled `digest` and the `R.utils` dependency chain from the image, then install `assertthat` and restore it offline from persistent storage in a fresh library with only the project's renv pin seeded. The runner checks cache links, the project pin and file hashes, and the SIF checksum. This is separate from the standard hosted Docker scenarios; a passing Docker lane does not establish SIF support.
 
 ### The `renv-cache-restore` CLI
 
@@ -326,7 +323,7 @@ configuration and bootstrap errors should not be treated as package failures.
 | Build, per lockfile | `renvvv_restore`, `renvvv_update`, or `renvvv_restore_and_update`; an uncaught R error stops the build. Exclusions are recursively removed from the copied lockfile first. |
 | Build, explicit `pkg` | `renvvv_install`; the surrounding `try()` currently also suppresses unexpected errors. Explicit packages are not filtered by the lockfile exclusion step. |
 | Build, unified project | Each lockfile uses `renvvv_restore(clean = FALSE)`, explicit packages use `renvvv_install`, optional update uses `renvvv_update`, and `renv::snapshot` writes the unified snapshots. Explicit-install errors are currently wrapped in `try()`. |
-| Post-create/start | The feature registers a generated post-create command, but currently does not add package provisioning to it; no start hook is registered. |
+| Post-create/start | No lifecycle hook writes R configuration or provisions packages. |
 | `renv-cache-restore` | The ordinary path verifies activation and the project renv pin before and after provisioning, and installs the same published archive if renvvv is missing. The opt-in `--dev-renv` path uses the separate provisioning renv and a scratch lockfile. Activation and uncaught provisioning errors are fatal; auxiliary package installation can still warn. No runtime snapshots are written. |
 | `renv-cache-init` | Uses `renv::init`, fatal `renv::dependencies(progress = FALSE, errors = "fatal")`, cache-version scanning, `renvvv_install`, then `renv::snapshot`. Dependency-discovery and provisioning errors stop the command; individual package failures are handled by renvvv. A snapshot of a partial environment is not proof of reproducibility. |
 | `renv-cache-copy-lockfile` | Copies a selected build snapshot; it does not provision packages. |

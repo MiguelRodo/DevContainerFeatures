@@ -50,10 +50,7 @@ trap 'rm -f -- "$TARGETS_FILE"; cd "$ORIG_DIR"' EXIT
 cd "$PROJECT_DIR"
 export RENV_INIT_TARGETS="$TARGETS_FILE"
 
-# Ensure the project uses the proper lib paths before starting
-if [ -f "/usr/local/bin/renv-cache-post-create" ]; then
-    bash /usr/local/bin/renv-cache-post-create >/dev/null 2>&1 || true
-fi
+Rscript --no-init-file --no-site-file /usr/local/share/renv-cache/check-paths.R
 
 # ==========================================
 # PHASE 1: Scaffolding
@@ -64,7 +61,9 @@ Rscript -e "
         message('[INFO] Installing renv package...')
         install.packages('renv', repos = 'https://cloud.r-project.org')
     }
-    if (!file.exists('renv.lock')) {
+    source('/usr/local/share/renv-cache/pak.R')
+    renv_cache_set_profile(getwd())
+    if (!file.exists(renv::paths\$lockfile(project = getwd()))) {
         renv::init(bare = TRUE, restart = FALSE)
     } else {
         message('[INFO] renv.lock already exists. Proceeding with existing environment.')

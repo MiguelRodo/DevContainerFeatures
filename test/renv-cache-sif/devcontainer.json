@@ -1,0 +1,12 @@
+{
+    "build": {
+        "dockerfile": "Dockerfile"
+    },
+    "features": {
+        "./renv-cache": {
+            "devProvisioningRenv": true,
+            "pkg": "R.utils@2.13.0,R.oo@1.27.1,R.methodsS3@1.8.2",
+            "createUnifiedLockfile": "false"
+        }
+    }
+}
