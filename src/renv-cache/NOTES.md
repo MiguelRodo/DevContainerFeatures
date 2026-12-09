@@ -80,6 +80,13 @@ lockfile exports remain available through `renv-cache-copy-lockfile`.
 Forced-cache restores use a unique checked lockfile backup and restore it on R
 errors; abrupt process or container termination cannot guarantee cleanup.
 
+On R 4.4 or later, if the bootstrap and pinned renv versions are on opposite
+sides of renv 1.1.0, ordinary restore requires an explicit `RENV_PATHS_PREFIX`
+or `RENV_PATHS_PREFIX_AUTO` (for example, in the project's `.Renviron`). Set
+it to match the existing library layout; use `RENV_PATHS_PREFIX_AUTO=FALSE`
+for the old default without an OS prefix. Without an explicit setting, the
+CLI stops before attempting pin installation or activation.
+
 **Basic usage:**
 
 ```bash

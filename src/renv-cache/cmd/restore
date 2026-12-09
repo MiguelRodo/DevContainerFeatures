@@ -142,16 +142,8 @@ print(v)
 }
 
 sync_renv_version() {
-    local lock_file="renv.lock"
-    local target_version=""
-
-    if [ -f "$lock_file" ]; then
-        target_version=$(extract_renv_version_from_lock "$lock_file")
-    fi
-    export RENV_TARGET_VERSION="$target_version"
-
-    if [ -n "$target_version" ]; then
-        echo "[INFO] renv.lock requires renv version: $target_version"
+    if [ -n "$RENV_TARGET_VERSION" ]; then
+        echo "[INFO] renv.lock requires renv version: $RENV_TARGET_VERSION"
         Rscript --no-init-file --no-site-file -e "
             options(renv.config.pak.enabled = FALSE)
             Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE')
@@ -488,11 +480,21 @@ main() {
         echo "[WARN] No renv.lock found in $PROJECT_DIR. Skipping."
         exit 0
     fi
-    r_lib_paths
     export RENV_RESTORE_PROJECT="$PWD"
-    RENV_PROJECT_LIBRARY=$(Rscript --no-init-file --no-site-file -e 'cat(renv::paths$library(project = getwd()))')
+    RENV_TARGET_VERSION=$(extract_renv_version_from_lock renv.lock)
+    export RENV_TARGET_VERSION
+    RENV_PROJECT_LIBRARY=$(Rscript --no-init-file --no-site-file -e '
+        target <- Sys.getenv("RENV_TARGET_VERSION")
+        if (getRversion() >= "4.4.0" && nzchar(target) &&
+            (numeric_version(target) < "1.1.0") != (packageVersion("renv") < "1.1.0") &&
+            all(is.na(Sys.getenv(c("RENV_PATHS_PREFIX", "RENV_PATHS_PREFIX_AUTO"), unset = NA)))) {
+            stop("Set RENV_PATHS_PREFIX or RENV_PATHS_PREFIX_AUTO to match the project library layout before restoring renv ", target, ".")
+        }
+        cat(renv::paths$library(project = getwd()))
+    ')
     export RENV_PROJECT_LIBRARY
     export RENV_CONFIG_SYNCHRONIZED_CHECK=false
+    r_lib_paths
     sync_renv_version
     renv_activate
     r_lib_paths
