@@ -145,71 +145,108 @@ check "jsonlite can be loaded and used" Rscript -e "library(jsonlite); x <- toJS
 
 echo "🧪 Checking init error handling..."
 DISCOVERY_DIR=$(mktemp -d /tmp/renv-cache-init-discovery.XXXXXX)
+DISCOVERY_TMPDIR=$(mktemp -d /tmp/renv-cache-init-discovery-tmp.XXXXXX)
 cp "$ORIGINAL_LOCKFILE" "$DISCOVERY_DIR/renv.lock"
-printf 'if (TRUE {\n' > "$DISCOVERY_DIR/malformed.R"
 cp "$DISCOVERY_DIR/renv.lock" "$DISCOVERY_DIR/renv.lock.before"
-if renv-cache-init --directory "$DISCOVERY_DIR" > "$DISCOVERY_DIR/init-output" 2>&1; then
+printf 'if (TRUE {\n' > "$DISCOVERY_DIR/malformed.R"
+printf 'preserve this sentinel\n' > "$DISCOVERY_DIR/.renv_init_targets"
+cp "$DISCOVERY_DIR/.renv_init_targets" "$DISCOVERY_DIR/.renv_init_targets.before"
+trap 'cd /; rm -rf -- "$TEST_PROJECT_DIR" "$DISCOVERY_DIR" "$DISCOVERY_TMPDIR" "$EMPTY_DIR" "$EMPTY_TMPDIR" "$INSTALL_DIR" "$INSTALL_TMPDIR" "$BOOTSTRAP_DIR" "$BOOTSTRAP_TMPDIR"' EXIT
+if env TMPDIR="$DISCOVERY_TMPDIR" \
+    renv-cache-init --directory "$DISCOVERY_DIR" > "$DISCOVERY_DIR/init-output" 2>&1; then
     echo "[ERROR] init unexpectedly succeeded with malformed R"
     cat "$DISCOVERY_DIR/init-output"
     exit 1
 fi
-check "malformed R discovery fails init" grep -q "unexpected|unexpectedly|parse|fatal|error" "$DISCOVERY_DIR/init-output"
-check "discovery failure occurs before snapshot" bash -c \
-    '! grep -q "Phase 5: Snapshotting" "$1"' _ "$DISCOVERY_DIR/init-output"
-check "discovery failure preserves lockfile" cmp -s "$DISCOVERY_DIR/renv.lock" "$DISCOVERY_DIR/renv.lock.before"
-check "discovery failure leaves no targets artifact" bash -c \
-    '! find "$1" -name ".renv_init_targets" -print -quit | grep -q .' _ "$DISCOVERY_DIR"
+check "malformed R discovery reports parse diagnostic" grep -Eiq "parse|unexpected|fatal|error" "$DISCOVERY_DIR/init-output"
+check "malformed R reaches discovery phase" grep -Fq "Phase 2: Scanning dependencies" "$DISCOVERY_DIR/init-output"
+check "malformed R stops before provisioning" bash -c \
+    '! grep -Eq "Phase (3|4|5):" "$1"' _ "$DISCOVERY_DIR/init-output"
+check "malformed R preserves existing lockfile" cmp -s "$DISCOVERY_DIR/renv.lock" "$DISCOVERY_DIR/renv.lock.before"
+check "malformed R leaves no private target state" bash -c \
+    '! find "$1" -name "renv-cache-init-targets.*" -print -quit | grep -q .' _ "$DISCOVERY_TMPDIR"
+check "malformed R preserves old sentinel" cmp -s "$DISCOVERY_DIR/.renv_init_targets" "$DISCOVERY_DIR/.renv_init_targets.before"
 
 EMPTY_DIR=$(mktemp -d /tmp/renv-cache-init-empty.XXXXXX)
+EMPTY_TMPDIR=$(mktemp -d /tmp/renv-cache-init-empty-tmp.XXXXXX)
+cp "$ORIGINAL_LOCKFILE" "$EMPTY_DIR/renv.lock"
+cp "$EMPTY_DIR/renv.lock" "$EMPTY_DIR/renv.lock.before"
 printf 'answer <- 1 + 1\n' > "$EMPTY_DIR/empty.R"
-check "valid no-dependency project initializes" renv-cache-init --directory "$EMPTY_DIR" > "$EMPTY_DIR/init-output" 2>&1
+check "valid no-dependency project initializes" env TMPDIR="$EMPTY_TMPDIR" \
+    renv-cache-init --directory "$EMPTY_DIR" > "$EMPTY_DIR/init-output" 2>&1
 check "no-dependency project creates lockfile" test -f "$EMPTY_DIR/renv.lock"
+check "no-dependency project leaves no private target state" bash -c \
+    '! find "$1" -name "renv-cache-init-targets.*" -print -quit | grep -q .' _ "$EMPTY_TMPDIR"
+check "no-dependency project lockfile remains valid JSON" Rscript -e \
+    "jsonlite::fromJSON('$EMPTY_DIR/renv.lock')"
 
 INSTALL_DIR=$(mktemp -d /tmp/renv-cache-init-install.XXXXXX)
+INSTALL_TMPDIR=$(mktemp -d /tmp/renv-cache-init-install-tmp.XXXXXX)
+cp "$ORIGINAL_LOCKFILE" "$INSTALL_DIR/renv.lock"
+cp "$INSTALL_DIR/renv.lock" "$INSTALL_DIR/renv.lock.before"
 printf 'library(jsonlite)\n' > "$INSTALL_DIR/fixture.R"
+printf 'preserve this sentinel\n' > "$INSTALL_DIR/.renv_init_targets"
+cp "$INSTALL_DIR/.renv_init_targets" "$INSTALL_DIR/.renv_init_targets.before"
 mkdir -p "$INSTALL_DIR/renv"
 cat > "$INSTALL_DIR/renv/activate.R" <<'EOF'
 if (requireNamespace("renvvv", quietly = TRUE)) {
   trace("renvvv_install", where = asNamespace("renvvv"),
         tracer = quote(stop("injected provisioning failure")), print = FALSE)
+} else {
+  stop("test setup: renvvv is not visible")
 }
 EOF
-if renv-cache-init --directory "$INSTALL_DIR" > "$INSTALL_DIR/init-output" 2>&1; then
+check "provisioning fixture has renvvv available" Rscript -e \
+    "if (!requireNamespace('renvvv', quietly = TRUE)) quit(status=1)"
+if env TMPDIR="$INSTALL_TMPDIR" \
+    renv-cache-init --directory "$INSTALL_DIR" > "$INSTALL_DIR/init-output" 2>&1; then
     echo "[ERROR] init unexpectedly succeeded after provisioning failure"
     cat "$INSTALL_DIR/init-output"
     exit 1
 fi
-check "provisioning failure reports intended phase" grep -q "injected provisioning failure" "$INSTALL_DIR/init-output"
-check "provisioning failure occurs before snapshot" bash -c \
+check "provisioning fixture activation reaches renvvv" grep -Fq "renvvv" "$INSTALL_DIR/init-output"
+check "provisioning failure reports intended phase" grep -Fq "injected provisioning failure" "$INSTALL_DIR/init-output"
+check "provisioning failure stops before snapshot" bash -c \
     '! grep -q "Phase 5: Snapshotting" "$1"' _ "$INSTALL_DIR/init-output"
-check "provisioning failure leaves no targets artifact" bash -c \
-    '! find "$1" -name ".renv_init_targets" -print -quit | grep -q .' _ "$INSTALL_DIR"
+check "provisioning failure leaves no private target state" bash -c \
+    '! find "$1" -name "renv-cache-init-targets.*" -print -quit | grep -q .' _ "$INSTALL_TMPDIR"
+check "provisioning failure preserves existing lockfile" cmp -s "$INSTALL_DIR/renv.lock" "$INSTALL_DIR/renv.lock.before"
+check "provisioning fixture preserves old sentinel" bash -c \
+    'cmp -s "$1/.renv_init_targets" "$1/.renv_init_targets.before"' _ "$INSTALL_DIR"
 
 BOOTSTRAP_DIR=$(mktemp -d /tmp/renv-cache-init-bootstrap.XXXXXX)
+BOOTSTRAP_TMPDIR=$(mktemp -d /tmp/renv-cache-init-bootstrap-tmp.XXXXXX)
+cp "$ORIGINAL_LOCKFILE" "$BOOTSTRAP_DIR/renv.lock"
+cp "$BOOTSTRAP_DIR/renv.lock" "$BOOTSTRAP_DIR/renv.lock.before"
 printf 'library(jsonlite)\n' > "$BOOTSTRAP_DIR/fixture.R"
 mkdir -p "$BOOTSTRAP_DIR/renv"
 cat > "$BOOTSTRAP_DIR/renv/activate.R" <<'EOF'
-original_require_namespace <- base::requireNamespace
 requireNamespace <- function(package, ..., quietly = FALSE) {
-  if (identical(package, "renvvv")) {
-    FALSE
-  } else {
-    original_require_namespace(package, quietly = quietly, ...)
-  }
+  if (identical(package, "renvvv")) FALSE else base::requireNamespace(package, quietly = quietly)
 }
 trace("install", where = asNamespace("renv"),
-      tracer = quote(stop("injected bootstrap failure")), print = FALSE)
+      tracer = quote(stop("injected renv bootstrap failure")), print = FALSE)
+if (requireNamespace("remotes", quietly = TRUE)) {
+  trace("install_github", where = asNamespace("remotes"),
+        tracer = quote(stop("injected remotes bootstrap failure")), print = FALSE)
+}
+install.packages <- function(...) stop("injected package download failure")
 EOF
-if renv-cache-init --directory "$BOOTSTRAP_DIR" > "$BOOTSTRAP_DIR/init-output" 2>&1; then
+if env TMPDIR="$BOOTSTRAP_TMPDIR" \
+    renv-cache-init --directory "$BOOTSTRAP_DIR" > "$BOOTSTRAP_DIR/init-output" 2>&1; then
     echo "[ERROR] init unexpectedly succeeded after bootstrap failure"
     cat "$BOOTSTRAP_DIR/init-output"
     exit 1
 fi
-check "bootstrap failure reports intended phase" grep -q "injected bootstrap failure" "$BOOTSTRAP_DIR/init-output"
-check "bootstrap failure occurs before snapshot" bash -c \
-    '! grep -q "Phase 5: Snapshotting" "$1"' _ "$BOOTSTRAP_DIR/init-output"
+check "bootstrap fixture reports intended failure" grep -Eiq "injected (renv bootstrap|remotes bootstrap|package download) failure" "$BOOTSTRAP_DIR/init-output"
+check "bootstrap failure stops before provisioning" bash -c \
+    '! grep -Eq "Phase (4|5):" "$1"' _ "$BOOTSTRAP_DIR/init-output"
+check "bootstrap failure leaves no private target state" bash -c \
+    '! find "$1" -name "renv-cache-init-targets.*" -print -quit | grep -q .' _ "$BOOTSTRAP_TMPDIR"
+check "bootstrap failure preserves existing lockfile" cmp -s "$BOOTSTRAP_DIR/renv.lock" "$BOOTSTRAP_DIR/renv.lock.before"
 
-rm -rf -- "$DISCOVERY_DIR" "$EMPTY_DIR" "$INSTALL_DIR" "$BOOTSTRAP_DIR"
+rm -rf -- "$DISCOVERY_DIR" "$DISCOVERY_TMPDIR" "$EMPTY_DIR" "$EMPTY_TMPDIR" \
+    "$INSTALL_DIR" "$INSTALL_TMPDIR" "$BOOTSTRAP_DIR" "$BOOTSTRAP_TMPDIR"
 
 # Clean up
 cd /
