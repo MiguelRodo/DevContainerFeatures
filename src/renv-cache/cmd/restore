@@ -11,10 +11,11 @@ usage() {
     echo "  This script restores and/or updates R packages using renvvv functions."
     echo "Options:"
     echo "  -d, --directory DIRECTORY        Project directory containing 'renv.lock' file. Default is current directory."
-    echo "  -r, --restore                    Run restoration. Default is true."
+    echo "  -r, --restore                    Run restoration. Default is false."
     echo "  -u, --update                     Run update. Default is false."
     echo "  -e, --exclude PKG1,PKG2          Comma-separated list of packages to exclude from restore/update."
-    echo "  -p, --pak                        Use pak for restore/update. Default is native renv, regardless of inherited settings."
+    echo "  -p, --pak                        Request pak for restore/update; fall back to native if unavailable or unsupported."
+    echo "                                   Image-build cache compatibility remains unverified."
     echo "  -c, --force-cache-version        For non-GitHub packages, if the specific version of a required package is not available in the cache, then it preferentially installs the highest available cached version."
     echo "  --debug-renv                     Enable verbose mode for renv."
     echo "  -h, --help                       Display this help message."
@@ -145,6 +146,7 @@ sync_renv_version() {
     if [ -n "$target_version" ]; then
         echo "[INFO] renv.lock requires renv version: $target_version"
         RENV_TARGET_VERSION="$target_version" Rscript -e "
+            options(renv.config.pak.enabled = FALSE)
             Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE')
             target <- Sys.getenv('RENV_TARGET_VERSION')
             current <- tryCatch(
@@ -170,11 +172,8 @@ sync_renv_version() {
                 FALSE
             })
             if (!installed) {
-                message('[INFO] Falling back to latest renv version...')
-                tryCatch(
-                    install.packages('renv', repos = 'https://cloud.r-project.org'),
-                    error = function(e) message('[WARN] Failed to install latest renv: ', e)
-                )
+                message('[ERROR] Could not install the pinned renv version; refusing to substitute another version.')
+                quit(status = 1)
             }
             if (!requireNamespace('renv', quietly = TRUE)) {
                 message('[ERROR] renv is not installed after all attempts.')
@@ -183,7 +182,7 @@ sync_renv_version() {
         "
     else
         echo "[INFO] No renv version found in renv.lock. Ensuring renv is installed."
-        Rscript -e "Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE'); if (!requireNamespace('renv', quietly = TRUE)) install.packages('renv', repos = c(CRAN = 'https://cloud.r-project.org'))"
+        Rscript -e "options(renv.config.pak.enabled = FALSE); Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE'); if (!requireNamespace('renv', quietly = TRUE)) install.packages('renv', repos = c(CRAN = 'https://cloud.r-project.org'))"
     fi
 }
 
@@ -191,6 +190,7 @@ sync_renv_version() {
 install_renvvv() {
     echo "[INFO] Checking renvvv..."
     Rscript -e "
+        options(renv.config.pak.enabled = FALSE)
         Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE')
         if (requireNamespace('renvvv', quietly = TRUE)) {
             message('[OK] renvvv is already installed.')
@@ -207,6 +207,7 @@ install_renvvv() {
 renv_activate() {
     echo "[INFO] Activating project"
     Rscript -e "
+        options(renv.config.pak.enabled = FALSE)
         Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE')
         tryCatch(
             renv::activate(),
@@ -250,11 +251,14 @@ install_pkg() {
 
     echo "[INFO] Installing $pkg_name"
     PKG_TO_INSTALL="$pkg_name" Rscript -e "
+    options(renv.config.pak.enabled = FALSE)
     Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE')
     tryCatch(
         {
             pkg <- Sys.getenv('PKG_TO_INSTALL')
-            if (isFALSE(requireNamespace(pkg, quietly = TRUE))) {
+            available <- requireNamespace(pkg, quietly = TRUE)
+            outdated <- available && identical(pkg, 'pak') && packageVersion(pkg) < numeric_version('0.9.0')
+            if (!available || outdated) {
                 message(pkg, ' not found. Installing ', pkg, '...')
                 utils::install.packages(pkg, repos = ${repos_expr})
             } else {
@@ -264,8 +268,12 @@ install_pkg() {
         error = function(e) {
             message('[WARN] Installation failed: ', e)
         }
-    )"
-    echo "[OK] Installation process attempted"
+    )
+    if (requireNamespace(Sys.getenv('PKG_TO_INSTALL'), quietly = TRUE)) {
+        message('[OK] ', Sys.getenv('PKG_TO_INSTALL'), ' is available (', as.character(packageVersion(Sys.getenv('PKG_TO_INSTALL'))), ').')
+    } else {
+        message('[WARN] ', Sys.getenv('PKG_TO_INSTALL'), ' is unavailable after installation.')
+    }"
     echo "---------------------------------------------"
 }
 
@@ -292,6 +300,7 @@ install_gitcreds() {
     
     # Install gitcreds - don't fail if this doesn't work
     Rscript -e "
+    options(renv.config.pak.enabled = FALSE)
     Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE')
     tryCatch(
         {
@@ -324,7 +333,7 @@ restore() {
     local pak_enabled="FALSE"
     if [ "$USE_PAK" = "true" ]; then
         pak_enabled="TRUE"
-        echo "[INFO] Enabling pak backend for renv restore."
+        echo "[INFO] Requesting pak backend for renv restore."
     else
         echo "[INFO] Disabling pak backend for renv restore."
     fi
@@ -334,12 +343,10 @@ restore() {
         return 0
     fi
 
-    local project_name=$(basename "$(pwd)")
-    local internal_cache_dir="/usr/local/share/renv-cache/lockfiles"
-
     if [ "$RESTORE" = "true" ]; then
         echo "[INFO] Restore requested - using renvvv_restore()"
         RENVVV_ACTION="restore" Rscript -e "
+            options(renv.config.pak.enabled = FALSE)
             Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE')
             if (!requireNamespace('renvvv', quietly = TRUE)) {
                 stop('renvvv not found. Please ensure it was installed by the feature.')
@@ -347,8 +354,8 @@ restore() {
             if (file.exists('renv/activate.R')) {
                 source('renv/activate.R')
             }
-            Sys.setenv(RENV_CONFIG_PAK_ENABLED = '${pak_enabled}')
-            message('[INFO] Restore pak backend: ', Sys.getenv('RENV_CONFIG_PAK_ENABLED'))
+            source('/usr/local/share/renv-cache/pak.R')
+            renv_cache_select_backend('${pak_enabled}' == 'TRUE')
             
             # --- FORCE CACHE LOGIC ---
             if (Sys.getenv('FORCE_CACHE_VERSION') == 'true' && file.exists('renv.lock')) {
@@ -394,30 +401,12 @@ restore() {
             })
         "
 
-        if [ -f "renv.lock" ]; then
-            echo "[INFO] Taking Build-Time Snapshot for RESTORE state"
-            # Pre-Snapshot Workaround
-            if command -v jq >/dev/null 2>&1; then
-                jq -r '.Packages | keys[]' renv.lock | while read -r pkg; do
-                    echo "library($pkg)" >> _dependencies.R
-                done
-            fi
-
-            local restore_snap_dir="${internal_cache_dir}/${project_name}/restore"
-            if mkdir -p "$restore_snap_dir"; then
-                Rscript -e "
-                    if (file.exists('renv/activate.R')) source('renv/activate.R')
-                    renv::snapshot(lockfile = '${restore_snap_dir}/renv.lock', prompt = FALSE)
-                "
-            else
-                echo "[WARN] Cannot write build-time restore snapshot to $restore_snap_dir; skipping."
-            fi
-        fi
     fi
 
     if [ "$UPDATE" = "true" ]; then
         echo "[INFO] Update requested - using renvvv_update()"
         RENVVV_ACTION="update" Rscript -e "
+            options(renv.config.pak.enabled = FALSE)
             Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE')
             if (!requireNamespace('renvvv', quietly = TRUE)) {
                 stop('renvvv not found. Please ensure it was installed by the feature.')
@@ -425,8 +414,8 @@ restore() {
             if (file.exists('renv/activate.R')) {
                 source('renv/activate.R')
             }
-            Sys.setenv(RENV_CONFIG_PAK_ENABLED = '${pak_enabled}')
-            message('[INFO] Update pak backend: ', Sys.getenv('RENV_CONFIG_PAK_ENABLED'))
+            source('/usr/local/share/renv-cache/pak.R')
+            renv_cache_select_backend('${pak_enabled}' == 'TRUE')
             pkg_exclude_str <- Sys.getenv('PKG_EXCLUDE', '')
             skip_packages <- if (nzchar(pkg_exclude_str)) trimws(unlist(strsplit(pkg_exclude_str, ','))) else character(0)
             if (length(skip_packages) > 0) message('Skipping packages: ', paste(skip_packages, collapse = ', '))
@@ -438,29 +427,8 @@ restore() {
             })
         "
 
-        if [ -f "renv.lock" ]; then
-            echo "[INFO] Taking Build-Time Snapshot for UPDATE state"
-            # Pre-Snapshot Workaround
-            if command -v jq >/dev/null 2>&1; then
-                > _dependencies.R # Clear it first
-                jq -r '.Packages | keys[]' renv.lock | while read -r pkg; do
-                    echo "library($pkg)" >> _dependencies.R
-                done
-            fi
-
-            local update_snap_dir="${internal_cache_dir}/${project_name}/update"
-            if mkdir -p "$update_snap_dir"; then
-                Rscript -e "
-                    if (file.exists('renv/activate.R')) source('renv/activate.R')
-                    renv::snapshot(lockfile = '${update_snap_dir}/renv.lock', prompt = FALSE)
-                "
-            else
-                echo "[WARN] Cannot write build-time update snapshot to $update_snap_dir; skipping."
-            fi
-        fi
     fi
 
-    rm -f _dependencies.R
     echo "[OK] Restore/update process attempted"
     echo "---------------------------------------------"
 
@@ -506,6 +474,16 @@ main() {
     r_lib_paths
     sync_renv_version
     renv_activate
+    local pinned_renv
+    pinned_renv="$(extract_renv_version_from_lock renv.lock)"
+    if [ -n "$pinned_renv" ]; then
+        RENV_TARGET_VERSION="$pinned_renv" Rscript -e "
+            actual <- as.character(packageVersion('renv'))
+            expected <- Sys.getenv('RENV_TARGET_VERSION')
+            message('[INFO] Activated renv version: ', actual)
+            if (!identical(actual, expected)) stop('Activated renv does not match the lockfile pin.')
+        "
+    fi
     r_lib_paths
     install_gitcreds
     install_pak_bioc

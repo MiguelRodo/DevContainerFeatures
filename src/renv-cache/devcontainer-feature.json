@@ -67,7 +67,7 @@
         },
         "usePak": {
             "type": "boolean",
-            "description": "Whether to use `pak` for package installation during image build. Runtime restores use native renv unless `renv-cache-restore --pak` is specified; compatibility depends on the renv version.",
+            "description": "Request pak for image-build package installation (native renv remains the default). Falls back to native when unavailable or unsupported. Image-build pak cache reuse has historically failed; build/runtime compatibility remains unverified.",
             "default": false
         },
         "debugRenv": {

@@ -162,7 +162,7 @@ run_rscript() {
     if [ "$use_pak" = "true" ]; then
         pak_enabled="TRUE"
     fi
-    su "${USERNAME}" -c "GITHUB_PAT=\"${GITHUB_PAT}\" Rscript -e \"Sys.setenv(RENV_CONFIG_PAK_ENABLED = '${pak_enabled}'); options(repos = c(CRAN = '${CRAN_MIRROR}')); ${r_code}\""
+    su "${USERNAME}" -c "GITHUB_PAT=\"${GITHUB_PAT}\" Rscript -e \"source('/usr/local/share/renv-cache/pak.R'); renv_cache_select_backend('${pak_enabled}' == 'TRUE'); options(repos = c(CRAN = '${CRAN_MIRROR}')); ${r_code}\""
 }
 
 init_bare_renv() {
@@ -198,10 +198,10 @@ setup_pak() {
         echo "[INFO] Installing pak package manager..."
         for i in 1 2 3; do
             if run_rscript "
-                if (requireNamespace('pak', quietly = TRUE)) quit(status = 0)
+                if (requireNamespace('pak', quietly = TRUE) && packageVersion('pak') >= numeric_version('0.9.0')) quit(status = 0)
                 message('[INFO] Attempt $i to install pak...')
                 tryCatch(
-                    { renvvv::renvvv_install('pak'); quit(status = if (requireNamespace('pak', quietly = TRUE)) 0L else 1L) },
+                    { renvvv::renvvv_install('pak'); quit(status = if (requireNamespace('pak', quietly = TRUE) && packageVersion('pak') >= numeric_version('0.9.0')) 0L else 1L) },
                     error = function(e) { message('[WARN] Failed to install pak: ', e\\\$message); quit(status = 1L) }
                 )
             " false; then
@@ -209,6 +209,9 @@ setup_pak() {
             fi
             sleep 1
         done
+        if [ "$i" = 3 ] && ! run_rscript "quit(status = if (requireNamespace('pak', quietly = TRUE) && packageVersion('pak') >= numeric_version('0.9.0')) 0L else 1L)" false; then
+            echo "[WARN] pak installation failed after three attempts; provisioning will use native renv."
+        fi
     fi
 }
 
@@ -466,6 +469,9 @@ clean_up() {
 # EXECUTION WORKFLOW
 # ==============================================================================
 
+mkdir -p /usr/local/share/renv-cache
+cp scripts/pak.R /usr/local/share/renv-cache/pak.R
+chmod 644 /usr/local/share/renv-cache/pak.R
 install_renvvv_global
 create_path_post_create_command
 set_r_libs

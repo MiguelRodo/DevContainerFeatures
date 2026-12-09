@@ -68,10 +68,10 @@ This feature also installs a built-in CLI tool, `renv-cache-restore`, which serv
 
 ```bash
 # Restore the project in the current directory
-renv-cache-restore
+renv-cache-restore --restore
 
 # Restore a project in a specific directory
-renv-cache-restore -d ./my-project
+renv-cache-restore --restore -d ./my-project
 ```
 
 #### Forced Cache Usage
@@ -79,9 +79,9 @@ renv-cache-restore -d ./my-project
 If you want to ensure the fastest possible initialization times without hitting external networks (like CRAN or Bioconductor), you can use the `--force-cache-version` flag.
 
 ```bash
-renv-cache-restore -c
+renv-cache-restore -r -c
 # or
-renv-cache-restore --force-cache-version
+renv-cache-restore --restore --force-cache-version
 ```
 
 **How it works:** When this flag is passed, the script temporarily hot-swaps your `renv.lock` file in memory before the restoration begins. It scans the container's global package cache for standard CRAN and Bioconductor packages. If your lockfile specifies a version of a package not available in the cache but the cache contains other version(s) of that package, then it forcibly injects the highest-available version and cache hash into the lockfile.
@@ -93,7 +93,18 @@ This improves usage of the cache. The original `renv.lock` file is automatically
 **Other useful options:**
 * `-u, --update`: Run `renvvv_update()` alongside or instead of a standard restore.
 * `-e, --exclude <pkg1,pkg2>`: Temporarily skip specific packages during the restoration process.
-* `-p, --pak`: Enable the `pak` backend for this specific restore.`
+* `-p, --pak`: Request the `pak` backend for this restore/update. The command
+  reports a fallback to native renv when the active renv lacks the pak
+  configuration API, renv is older than 1.0.3, or pak is unavailable or older
+  than 0.9.0. These conservative minimums are not measured compatibility
+  guarantees.
+
+`usePak` controls image-build provisioning independently; it defaults to false.
+Using pak during image builds has historically led to unusable runtime cache
+entries. The four build/runtime combinations and compatibility across renv
+versions remain unverified; selecting pak does not prove it ran on a cache hit.
+The pak download cache is separate from the renv installed-package cache.
+See #320 for the outstanding matrix and #321/#326 for pinned-version policy.
 
 ### The `renv-cache-init` CLI
 

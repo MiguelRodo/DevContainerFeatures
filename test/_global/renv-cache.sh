@@ -41,6 +41,22 @@ check "remotes is installed" Rscript -e "if (!requireNamespace('remotes', quietl
 # Check that renv is installed
 check "renv is installed" Rscript -e "if (!requireNamespace('renv', quietly = TRUE)) quit(status = 1)"
 
+check "pak selection reports unsupported and unavailable backends" Rscript -e '
+  source("/usr/local/share/renv-cache/pak.R")
+  stopifnot(
+    grepl("configuration API", renv_cache_pak_reason(NULL, "0.16.0", "1.0.0")),
+    grepl("renv is older", renv_cache_pak_reason(function() TRUE, "1.0.0", "1.0.0")),
+    grepl("unavailable", renv_cache_pak_reason(function() TRUE, "1.0.3", NA_character_)),
+    grepl("pak 0.8.0", renv_cache_pak_reason(function() TRUE, "1.0.3", "0.8.0")),
+    is.null(renv_cache_pak_reason(function() TRUE, "1.0.3", "0.9.0"))
+  )
+  options(renv.config.pak.enabled = TRUE)
+  Sys.setenv(RENV_CONFIG_PAK_ENABLED = "TRUE")
+  renv_cache_select_backend(FALSE)
+  stopifnot(identical(getOption("renv.config.pak.enabled"), FALSE),
+            identical(Sys.getenv("RENV_CONFIG_PAK_ENABLED"), "FALSE"))
+'
+
 cat > /tmp/renv-cache-lockfile-test.R <<'EOF'
 source("/usr/local/share/renv-cache/lockfile.R")
 

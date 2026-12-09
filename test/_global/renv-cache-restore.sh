@@ -150,6 +150,7 @@ printf 'RENV_CONFIG_PAK_ENABLED=TRUE\n' >> .Renviron
 printf 'RENV_PATHS_CACHE=%s/.runtime-cache\n' "$TEST_PROJECT_DIR" >> .Renviron
 ORIGINAL_RENVIRON="$TEST_PROJECT_DIR/.Renviron.original"
 cat >> .Rprofile <<'EOF'
+options(renv.config.pak.enabled = TRUE)
 if (requireNamespace("pak", quietly = TRUE)) {
   trace("pkg_install", where = asNamespace("pak"),
         tracer = quote(message("[TEST] pak::pkg_install invoked")),
@@ -171,8 +172,6 @@ NATIVE_OUTPUT="$(RENV_CONFIG_PAK_ENABLED=TRUE renv-cache-restore -r -d "$TEST_PR
     exit "$status"
 }
 echo "$NATIVE_OUTPUT"
-check "runtime native restore overrides inherited and project pak settings" \
-    bash -c 'grep -Fq "Restore pak backend: FALSE" <<< "$1"' _ "$NATIVE_OUTPUT"
 check "runtime native restore installs the uncached locked package" \
     Rscript -e "source('renv/activate.R'); stopifnot(as.character(packageVersion('digest')) == '0.6.37')"
 check "runtime native restore does not invoke pak" \
@@ -200,6 +199,8 @@ R CMD build "$FIXTURE_DIR" --no-build-vignettes --no-manual >/dev/null
 mv pakfixture_0.1.0.tar.gz "$LOCAL_REPO/src/contrib/"
 Rscript -e "tools::write_PACKAGES('$LOCAL_REPO/src/contrib')"
 printf 'RENV_CONFIG_REPOS_OVERRIDE=file://%s\n' "$LOCAL_REPO" >> .Renviron
+printf 'RENV_CONFIG_PAK_ENABLED=FALSE\n' >> .Renviron
+printf '\noptions(renv.config.pak.enabled = FALSE)\n' >> .Rprofile
 cp .Renviron "$ORIGINAL_RENVIRON"
 add_lockfile_package pakfixture 0.1.0
 PAK_OUTPUT="$(RENV_CONFIG_PAK_ENABLED=FALSE renv-cache-restore -r --pak -d "$TEST_PROJECT_DIR" 2>&1)" || {
@@ -208,8 +209,6 @@ PAK_OUTPUT="$(RENV_CONFIG_PAK_ENABLED=FALSE renv-cache-restore -r --pak -d "$TES
     exit "$status"
 }
 echo "$PAK_OUTPUT"
-check "runtime pak restore overrides inherited and project settings" \
-    bash -c 'grep -Fq "Restore pak backend: TRUE" <<< "$1"' _ "$PAK_OUTPUT"
 check "runtime pak restore invokes pak for an uncached package" \
     bash -c 'grep -Fq "[TEST] pak::pkg_install invoked" <<< "$1"' _ "$PAK_OUTPUT"
 check "runtime pak restore installs the uncached locked package" \

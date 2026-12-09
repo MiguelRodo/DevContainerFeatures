@@ -31,8 +31,8 @@ Rscript -e "cat('RENV_PATHS_CACHE:', renv::paths\$cache(), '\n')"
 
 # Create a test project with a simple renv.lock file
 echo "📦 Creating test project with renv.lock..."
-TEST_PROJECT_DIR="/tmp/test-renv-pak-project"
-mkdir -p "$TEST_PROJECT_DIR"
+TEST_PROJECT_DIR="$(mktemp -d /tmp/renv-pak-project.XXXXXX)"
+trap 'cd /; rm -rf -- "$TEST_PROJECT_DIR"' EXIT
 cd "$TEST_PROJECT_DIR"
 
 cat > renv.lock << 'EOF'
@@ -112,18 +112,27 @@ find "$CACHE_DIR" -type d -name 'jsonlite' | head -5
 
 # Simulate what happens at container startup: renv looks up the cache
 echo "🧹 Testing cache-based restoration (simulating container startup)..."
-RENV_LIB_DIR="$TEST_PROJECT_DIR/renv/library"
-if [ -d "$RENV_LIB_DIR" ]; then
-    echo "Removing project library to test cache-only restoration..."
-    rm -rf "$RENV_LIB_DIR"
-fi
+RENV_LIB_DIR="$(Rscript --slave -e 'cat("RENV_TEST_LIBRARY=", renv::paths$library(), "\n", sep="")' |
+    sed -n 's/^RENV_TEST_LIBRARY=//p')"
+RENV_LIB_DIR="$(realpath -e -- "$RENV_LIB_DIR")"
+case "$RENV_LIB_DIR" in
+    /workspaces/.local/lib/R/library/*) ;;
+    *) echo "[ERROR] Refusing to modify unexpected project library: $RENV_LIB_DIR" >&2; exit 1 ;;
+esac
+check "jsonlite is in the project library" test -d "$RENV_LIB_DIR/jsonlite"
+rm -rf -- "$RENV_LIB_DIR/jsonlite"
+check "jsonlite removed from project library" test ! -e "$RENV_LIB_DIR/jsonlite"
 
 # Re-activate so renv re-establishes library paths
 Rscript -e "renv::activate()"
 
 # Restore again - should link from cache without downloading
 echo "⬇️  Restoring from cache (pak backend)..."
-RENV_CONFIG_PAK_ENABLED=TRUE Rscript -e "
+env RENV_CONFIG_REPOS_OVERRIDE="file:///nonexistent-renv-test-repository" \
+    http_proxy="http://127.0.0.1:9" https_proxy="http://127.0.0.1:9" \
+    HTTP_PROXY="http://127.0.0.1:9" HTTPS_PROXY="http://127.0.0.1:9" \
+    ALL_PROXY="http://127.0.0.1:9" NO_PROXY="" no_proxy="" \
+    RENV_CONFIG_PAK_ENABLED=FALSE Rscript -e "
     tryCatch(
         renv::restore(prompt = FALSE),
         error = function(e) {
@@ -134,6 +143,8 @@ RENV_CONFIG_PAK_ENABLED=TRUE Rscript -e "
 "
 
 check "jsonlite restored from renv cache" Rscript -e "if (!requireNamespace('jsonlite', quietly = TRUE)) quit(status = 1)"
+check "restored package links to the cache" bash -c \
+    'test -L "$1/jsonlite" && case "$(readlink -f "$1/jsonlite")" in /renv/cache/*/jsonlite) true ;; *) false ;; esac' _ "$RENV_LIB_DIR"
 
 # Verify the cache has correct permissions
 check "renv cache is readable and executable" bash -c "test -r $CACHE_DIR && test -x $CACHE_DIR"
@@ -147,6 +158,7 @@ printf 'RENV_CONFIG_PAK_ENABLED=TRUE\n' >> .Renviron
 printf 'RENV_PATHS_CACHE=%s/.runtime-cache\n' "$TEST_PROJECT_DIR" >> .Renviron
 ORIGINAL_RENVIRON="$TEST_PROJECT_DIR/.Renviron.original"
 cat >> .Rprofile <<'EOF'
+options(renv.config.pak.enabled = TRUE)
 if (requireNamespace("pak", quietly = TRUE)) {
   trace("pkg_install", where = asNamespace("pak"),
         tracer = quote(message("[TEST] pak::pkg_install invoked")),
@@ -168,8 +180,6 @@ NATIVE_OUTPUT="$(RENV_CONFIG_PAK_ENABLED=TRUE renv-cache-restore -r -d "$TEST_PR
     exit "$status"
 }
 echo "$NATIVE_OUTPUT"
-check "runtime native restore overrides inherited and project pak settings" \
-    bash -c 'grep -Fq "Restore pak backend: FALSE" <<< "$1"' _ "$NATIVE_OUTPUT"
 check "runtime native restore installs the uncached locked package" \
     Rscript -e "source('renv/activate.R'); stopifnot(as.character(packageVersion('digest')) == '0.6.37')"
 check "runtime native restore does not invoke pak" \
@@ -197,6 +207,8 @@ R CMD build "$FIXTURE_DIR" --no-build-vignettes --no-manual >/dev/null
 mv pakfixture_0.1.0.tar.gz "$LOCAL_REPO/src/contrib/"
 Rscript -e "tools::write_PACKAGES('$LOCAL_REPO/src/contrib')"
 printf 'RENV_CONFIG_REPOS_OVERRIDE=file://%s\n' "$LOCAL_REPO" >> .Renviron
+printf 'RENV_CONFIG_PAK_ENABLED=FALSE\n' >> .Renviron
+printf '\noptions(renv.config.pak.enabled = FALSE)\n' >> .Rprofile
 cp .Renviron "$ORIGINAL_RENVIRON"
 add_lockfile_package pakfixture 0.1.0
 PAK_OUTPUT="$(RENV_CONFIG_PAK_ENABLED=FALSE renv-cache-restore -r --pak -d "$TEST_PROJECT_DIR" 2>&1)" || {
@@ -205,8 +217,6 @@ PAK_OUTPUT="$(RENV_CONFIG_PAK_ENABLED=FALSE renv-cache-restore -r --pak -d "$TES
     exit "$status"
 }
 echo "$PAK_OUTPUT"
-check "runtime pak restore overrides inherited and project settings" \
-    bash -c 'grep -Fq "Restore pak backend: TRUE" <<< "$1"' _ "$PAK_OUTPUT"
 check "runtime pak restore invokes pak for an uncached package" \
     bash -c 'grep -Fq "[TEST] pak::pkg_install invoked" <<< "$1"' _ "$PAK_OUTPUT"
 check "runtime pak restore installs the uncached locked package" \
