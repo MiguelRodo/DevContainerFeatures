@@ -71,7 +71,7 @@
         },
         "pakRecovery": {
             "type": "boolean",
-            "description": "Opt in to staged pak/native recovery when prewarming repository-only lockfiles. Requires usePak and devProvisioningRenv; not compatible with updates, exclusions or cache purging.",
+            "description": "Require the isolated cache-aware pak prewarmer. Eligible single-repository locks otherwise prewarm best-effort with the selected build backend. Requires usePak and devProvisioningRenv; incompatible with updates, exclusions or cache purging.",
             "default": false
         },
         "pakRecoverySplitDepth": {

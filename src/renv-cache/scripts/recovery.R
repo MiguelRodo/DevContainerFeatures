@@ -8,6 +8,9 @@ renv_cache_pak_solver_report <- function(error) {
 }
 
 renv_cache_package_error <- function(error, pak, packages) {
+    if (grepl("HTTP (401|403|407|5[0-9]{2})|certificate verification|checksum mismatch|permission denied|no space left",
+              conditionMessage(error), ignore.case = TRUE))
+        return(FALSE)
     if (pak) {
         # pak 0.9+ has typed build failures, but still wraps solver diagnostics as plain conditions.
         return(inherits(error, "callr_status_error") &&
@@ -19,7 +22,7 @@ renv_cache_package_error <- function(error, pak, packages) {
         return(FALSE)
     failed <- strsplit(sub('^failed to install "', "", sub('"$', "", message)), '", "', fixed = TRUE)[[1L]]
     length(failed) > 0L && all(failed %in% packages) &&
-        identical(message, paste0("failed to install ", paste(dQuote(failed), collapse = ", ")))
+        identical(message, paste0("failed to install ", paste(dQuote(failed, q = FALSE), collapse = ", ")))
 }
 
 renv_cache_version_matches <- function(actual, operator, required) {
@@ -28,11 +31,130 @@ renv_cache_version_matches <- function(actual, operator, required) {
            "!=" = diff != 0L, ">" = diff > 0L, "<" = diff < 0L)
 }
 
-renv_cache_pak_conflicts <- function(records, requirements, repository) {
-    metadata <- tryCatch(pak::meta_list(names(records)), error = function(e) {
-        message("[INFO] No pak metadata hint available; using bounded bisection.")
-        NULL
-    })
+renv_cache_hard_deps <- function(fields) {
+    entries <- trimws(unlist(strsplit(as.character(fields[!is.na(fields)]), ",", fixed = TRUE)))
+    strcapture("^([[:alnum:].]+)([[:space:]]*\\((>=|<=|==|!=|>|<)[[:space:]]*([0-9.\\-]+)\\))?$",
+               entries, list(package = "", condition = "", operator = "", version = ""))
+}
+
+renv_cache_dependencies_ok <- function(pkg, lib, allowed, base_packages, seen = new.env(parent = emptyenv())) {
+    if (exists(pkg, seen, inherits = FALSE))
+        return(TRUE)
+    seen[[pkg]] <- TRUE
+    description <- file.path(lib, pkg, "DESCRIPTION")
+    if (!file.exists(description)) return(FALSE)
+    fields <- read.dcf(description, fields = c("Depends", "Imports", "LinkingTo"))
+    deps <- renv_cache_hard_deps(fields)
+    if (anyNA(deps$package) || any(!deps$package %in% c(allowed, base_packages, "R")))
+        return(NA)
+    all(vapply(seq_len(nrow(deps)), function(i) {
+        dep <- deps$package[i]
+        actual <- if (dep == "R") as.character(getRversion()) else
+            tryCatch(as.character(utils::packageVersion(dep, lib.loc = c(lib, .Library))),
+                     error = function(e) NA_character_)
+        if (is.na(actual) || (nzchar(deps$operator[i]) &&
+            !renv_cache_version_matches(actual, deps$operator[i], deps$version[i]))) return(FALSE)
+        dep %in% c(base_packages, "R") || renv_cache_dependencies_ok(dep, lib, allowed, base_packages, seen)
+    }, FALSE))
+}
+
+renv_cache_repository_lock <- function(lock) {
+    repos <- unlist(lock$R$Repositories)
+    length(repos) == 1L && !is.null(names(repos)) && nzchar(names(repos)) &&
+        is.null(lock$Bioconductor) && is.null(lock$Python) &&
+        all(vapply(lock$Packages, function(x) identical(x$Source, "Repository") &&
+                   isTRUE(x$Repository %in% c(names(repos), repos)), FALSE))
+}
+
+renv_cache_loadable <- function(pkg, lib) {
+    code <- 'a <- commandArgs(TRUE); .libPaths(a[1]); tryCatch(loadNamespace(a[2], lib.loc = a[1]), error = function(e) quit(status = 2L))'
+    status <- system2(file.path(R.home("bin"), "Rscript"), c("--vanilla", "-e", shQuote(code), shQuote(lib), shQuote(pkg)),
+                      env = c("R_LIBS=/dev/null", "R_LIBS_SITE=/dev/null", "R_LIBS_USER=/dev/null"), stdout = FALSE, stderr = FALSE)
+    if (!status %in% c(0L, 2L))
+        stop("Cannot verify ", pkg, ": Rscript exited ", status, call. = FALSE)
+    status == 0L
+}
+
+# Ordinary restores never request another version. Older renvvv returns TRUE
+# even for missing packages, so use native renv rather than that success signal.
+renv_cache_runtime_restore <- function(skip, pak) {
+    lock <- renv::lockfile_read(renv::paths$lockfile())
+    pkgs <- setdiff(names(lock$Packages), skip)
+    if (!length(pkgs)) return(TRUE)
+    if (any(!grepl("^[A-Za-z][A-Za-z0-9.]*$", pkgs)) ||
+        !all(vapply(pkgs, function(p) identical(p, lock$Packages[[p]]$Package), FALSE)))
+        stop("Invalid package identity in lockfile.", call. = FALSE)
+    if (pak && !length(setdiff(skip, c("", "renv"))) && renv_cache_repository_lock(lock))
+        return(all(renv_cache_recover() == "exact"))
+    settings <- list()
+    if ("strict" %in% names(formals(renv::restore))) settings$strict <- TRUE
+    if ("retry" %in% names(formals(renv::restore))) settings$retry <- FALSE
+    report <- NULL
+    if ("details" %in% names(formals(renvvv::renvvv_restore))) {
+        report <- renvvv::renvvv_restore(skip = skip, use_pak = pak, prefer_binaries = FALSE,
+                                          args_restore = settings, details = TRUE)
+        message("[INFO] renvvv: ", report$status, "; backend attempts: ", length(report$attempt_log))
+    } else {
+        tryCatch(do.call(renv::restore, c(list(packages = pkgs, transactional = FALSE, prompt = FALSE), settings)),
+                 error = function(e) {
+                     if (!renv_cache_package_error(e, pak, pkgs)) stop(e)
+                     message("[WARN] ", conditionMessage(e))
+                 })
+    }
+    lib <- .libPaths()[1L]
+    base <- rownames(utils::installed.packages(lib.loc = .Library, priority = c("base", "recommended")))
+    rows <- if (!is.null(report)) setNames(report$packages, vapply(report$packages, `[[`, "", "package"))
+    failures <- Filter(function(pkg) {
+        record <- lock$Packages[[pkg]]
+        path <- file.path(lib, pkg, "DESCRIPTION")
+        if (!file.exists(path)) return(TRUE)
+        description <- read.dcf(path)[1L, ]
+        same_source <- TRUE
+        if (identical(record$Source, "Repository")) {
+            repos <- unlist(lock$R$Repositories)
+            wanted <- if (isTRUE(record$Repository %in% names(repos))) unname(repos[record$Repository]) else record$Repository
+            origin <- unname(description["RemoteRepos"])
+            label <- unname(description["Repository"])
+            same_source <- if (!is.na(origin)) identical(sub("/+$", "", origin), sub("/+$", "", wanted)) else
+                !is.na(label) && label %in% c(record$Repository, wanted)
+        }
+        !same_source || !identical(unname(description["Package"]), pkg) ||
+            !identical(unname(description["Version"]), record$Version) ||
+            (!is.null(record$RemoteSha) && !identical(unname(description["RemoteSha"]), record$RemoteSha)) ||
+            (!is.null(report) && !identical(rows[[pkg]]$lockfile_match, "match") &&
+             !(identical(rows[[pkg]]$lockfile_match, "unverified") && identical(record$Source, "Repository") &&
+               !is.na(unname(description["RemoteRepos"])) && same_source)) ||
+            !isTRUE(renv_cache_dependencies_ok(pkg, lib, names(lock$Packages), base)) || !renv_cache_loadable(pkg, lib)
+    }, pkgs)
+    if (length(failures))
+        message("[WARN] Not verified at the locked records: ", paste(failures, collapse = ", "),
+                ". For best-effort single-repository restoration, use renv-cache-restore --restore --relaxed.")
+    !length(failures)
+}
+
+# With no pak solver, try one same-repository candidate set per root. Native
+# renv does the install; do not search combinations or admit new dependencies.
+renv_cache_native_plan <- function(pkg, roots, lock, index, base_packages, substitute_root) {
+    if (!all(roots %in% rownames(index))) return(NULL)
+    rows <- index[roots, , drop = FALSE]
+    if (any(!is.na(rows[, c("Remotes", "Additional_repositories")]))) return(NULL)
+    versions <- setNames(rows[, "Version"], roots)
+    if (!substitute_root) versions[pkg] <- lock$Packages[[pkg]]$Version
+    required <- lapply(roots, function(p) renv_cache_hard_deps(rows[p, c("Depends", "Imports", "LinkingTo")]))
+    edges <- do.call(rbind, required)
+    if (anyNA(edges$package) || any(!edges$package %in% c(roots, base_packages, "R"))) return(NULL)
+    eq <- unique(edges[edges$operator %in% "==" & edges$package %in% roots, c("package", "version")])
+    if (anyDuplicated(eq$package)) return(NULL)
+    versions[eq$package] <- eq$version
+    lock$Packages <- lock$Packages[roots]
+    for (p in roots) if (versions[p] != lock$Packages[[p]]$Version) {
+        lock$Packages[[p]]$Version <- unname(versions[p])
+        lock$Packages[[p]]$Hash <- NULL
+    }
+    lock
+}
+
+renv_cache_pak_conflicts <- function(records, requirements, repository, metadata) {
     if (!all(c("package", "version", "mirror", "status", "deps") %in% names(metadata)))
         return(character())
     Filter(function(pkg) {
@@ -52,6 +174,70 @@ renv_cache_pak_conflicts <- function(records, requirements, repository) {
     }, names(records))
 }
 
+# Ask pak for one root's hard dependencies, not a solution for the entire lock.
+# pak does not enumerate historical versions on ordinary file/CRAN mirrors. An
+# explicit equality in same-origin metadata can nominate that repository's archive.
+renv_cache_relaxed_plan <- function(pkg, roots, lock, metadata, repository, base_packages, substitute_root) {
+    if (!all(c("package", "version", "mirror", "status", "deps") %in% names(metadata)))
+        return(NULL)
+    rows <- metadata[which(metadata$package %in% roots & metadata$status == "OK" &
+                           sub("/+$", "", metadata$mirror) == repository), , drop = FALSE]
+    if (!pkg %in% rows$package || anyDuplicated(rows$package))
+        return(NULL)
+    archive <- character()
+    archive_url <- function(p, v) sprintf("%s/src/contrib/Archive/%s/%s_%s.tar.gz", repository, p, p, v)
+    if (!substitute_root && rows$version[rows$package == pkg] != lock$Packages[[pkg]]$Version)
+        archive[pkg] <- archive_url(pkg, lock$Packages[[pkg]]$Version)
+    for (i in seq_len(nrow(rows))) {
+        edges <- rows$deps[[i]]
+        edges <- edges[tolower(edges$type) %in% c("imports", "depends", "linkingto"), , drop = FALSE]
+        if (any(!edges$package %in% c(roots, base_packages, "R")) || any(edges$ref != edges$package))
+            return(NULL)
+        for (j in which(edges$op %in% "==" & edges$package %in% rows$package)) {
+            dep <- edges$package[j]
+            version <- edges$version[j]
+            if (!grepl("^[0-9]+([.-][0-9]+)+$", version) || rows$version[rows$package == dep] == version)
+                next
+            url <- archive_url(dep, version)
+            if (dep %in% names(archive) && archive[[dep]] != url)
+                return(NULL)
+            archive[dep] <- url
+        }
+    }
+    refs <- c(paste0(pkg, "@", lock$Packages[[pkg]]$Version),
+              if (length(archive)) paste0(names(archive), "=url::", archive))
+    if (pkg %in% names(archive))
+        refs <- refs[-1L]
+    plan <- tryCatch(pak::pkg_deps(refs, dependencies = NA), error = function(e) {
+        if (!renv_cache_package_error(e, TRUE, roots) || is.null(renv_cache_pak_solver_report(e))) stop(e)
+        message("[WARN] No relaxed pak solution for ", pkg, ": ", conditionMessage(e))
+        NULL
+    })
+    if (is.null(plan))
+        return(NULL)
+    arch <- plan$type == "url" & plan$package %in% names(archive)
+    standard <- plan$type == "standard" & !is.na(plan$mirror) & sub("/+$", "", plan$mirror) == repository
+    if (!pkg %in% plan$package || anyDuplicated(plan$package) || any(!plan$package %in% roots) ||
+        !all(plan$status == "OK" & (standard | arch)) ||
+        !all(grepl("^[0-9]+([.-][0-9]+)+$", plan$version)) ||
+        (any(arch) && !all(plan$ref[arch] == paste0(plan$package[arch], "=url::", archive[plan$package[arch]]))))
+        return(NULL)
+    lock$Packages <- lock$Packages[plan$package]
+    for (i in seq_len(nrow(plan))) {
+        p <- plan$package[i]
+        deps <- plan$deps[[i]]
+        hard <- tolower(deps$type) %in% c("imports", "depends", "linkingto")
+        if (any(!deps$package[hard] %in% c(plan$package, base_packages, "R")))
+            return(NULL)
+        if (lock$Packages[[p]]$Version != plan$version[i]) {
+            lock$Packages[[p]]$Version <- plan$version[i]
+            lock$Packages[[p]]$Hash <- NULL
+        }
+        lock$Packages[[p]]$Requirements <- deps$package[hard]
+    }
+    lock
+}
+
 renv_cache_publish <- function(source, destination, move) {
     added <- character()
     committed <- FALSE
@@ -68,11 +254,12 @@ renv_cache_publish <- function(source, destination, move) {
     committed <- TRUE
 }
 
-renv_cache_prewarm <- function(lockfile = renv::paths$lockfile(), split_depth = 3L) {
-    renv_cache_recover(lockfile, prewarm = TRUE, split_depth = split_depth)
+renv_cache_prewarm <- function(lockfile = renv::paths$lockfile(), split_depth = 3L, use_pak = TRUE) {
+    renv_cache_recover(lockfile, prewarm = TRUE, split_depth = split_depth, use_pak = use_pak)
 }
 
-renv_cache_recover <- function(lockfile = renv::paths$lockfile(), prewarm = FALSE, split_depth = 3L) {
+renv_cache_recover <- function(lockfile = renv::paths$lockfile(), prewarm = FALSE, split_depth = 3L,
+                               relaxed = FALSE, use_pak = TRUE) {
     if (length(split_depth) != 1L || !is.numeric(split_depth) || !split_depth %in% 0:3)
         stop("The pak recovery split depth must be an integer from 0 to 3.", call. = FALSE)
     lock <- renv::lockfile_read(lockfile)
@@ -85,8 +272,8 @@ renv_cache_recover <- function(lockfile = renv::paths$lockfile(), prewarm = FALS
     normalize_repo <- function(url) sub("/+$", "", url)
     repository <- normalize_repo(unname(repositories))
 
-    tools <- c("renv", "pak")
-    records <- lock$Packages[setdiff(names(lock$Packages), tools)]
+    tools <- c("renv", if (use_pak) "pak")
+    records <- lock$Packages[setdiff(names(lock$Packages), c("renv", "pak"))]
     packages <- names(records)
     requirements <- lapply(records, function(record) as.character(unlist(record$Requirements)))
     base_packages <- rownames(utils::installed.packages(lib.loc = .Library, priority = c("base", "recommended")))
@@ -132,7 +319,8 @@ renv_cache_recover <- function(lockfile = renv::paths$lockfile(), prewarm = FALS
     if (!dir.create(bootstrap) || !all(file.symlink(find.package(tools), file.path(bootstrap, tools))))
         stop("Cannot isolate the pak recovery tools.", call. = FALSE)
 
-    options_old <- options(repos = repositories, renv.config.pak.enabled = TRUE, renv.config.ppm.enabled = FALSE,
+    options_old <- options(repos = repositories, renv.config.repos.override = repositories, renv.config.crandb.enabled = FALSE,
+                           renv.config.pak.enabled = TRUE, renv.config.ppm.enabled = FALSE,
                            useFancyQuotes = FALSE, renv.cache.linkable = TRUE)
     variables <- c("RENV_CONFIG_PAK_ENABLED", "RENV_CONFIG_PPM_ENABLED",
                    "PKG_USE_BIOCONDUCTOR", "PKG_CRAN_MIRROR")
@@ -146,21 +334,26 @@ renv_cache_recover <- function(lockfile = renv::paths$lockfile(), prewarm = FALS
                PKG_CRAN_MIRROR = unname(repositories))
 
     observed <- setNames(rep("missing", length(packages)), packages)
+    variants <- character()
     attempted <- list()
+    metadata <- function() {
+        value <- tryCatch(pak::meta_list(packages), error = function(e) {
+            message("[INFO] No pak metadata hint available; using bounded bisection.")
+            NULL
+        })
+        metadata <<- function() value
+        value
+    }
     incompatible <- NULL
-    closure <- function(roots) {
+    closure <- function(roots, edges = requirements) {
         repeat {
-            deps <- intersect(unique(unlist(requirements[roots])), packages)
+            deps <- intersect(unique(unlist(edges[roots])), names(edges))
             next_roots <- union(roots, deps)
             if (identical(next_roots, roots))
                 return(roots)
             roots <- next_roots
         }
     }
-    rscript <- file.path(R.home("bin"), "Rscript")
-    checker <- file.path(guard, "check.R")
-    writeLines(c("args <- commandArgs(TRUE)", ".libPaths(args[[1L]], include.site = FALSE)",
-                 "loadNamespace(args[[2L]], lib.loc = args[[1L]])"), checker)
     absent <- function(path) {
         link <- Sys.readlink(path)
         !file.exists(path) & (is.na(link) | link == "")
@@ -177,29 +370,15 @@ renv_cache_recover <- function(lockfile = renv::paths$lockfile(), prewarm = FALS
         else
             NULL
     }
-    dependency_status <- function(fields, lib, allowed) {
-        entries <- trimws(unlist(strsplit(na.omit(fields), ",", fixed = TRUE)))
-        if (!length(entries))
-            return(TRUE)
-        deps <- strcapture(
-            "^([[:alnum:].]+)([[:space:]]*\\((>=|<=|==|!=|>|<)[[:space:]]*([0-9.\\-]+)\\))?$",
-            entries, list(package = "", condition = "", operator = "", version = ""))
-        if (anyNA(deps$package) || any(!deps$package %in% allowed))
-            return(FALSE)
-        all(vapply(seq_len(nrow(deps)), function(i) {
-            pkg <- deps$package[[i]]
-            actual <- if (pkg == "R") as.character(getRversion()) else
-                tryCatch(as.character(utils::packageVersion(pkg, lib.loc = c(lib, .Library))),
-                         error = function(e) NA_character_)
-            if (is.na(actual))
-                return(FALSE)
-            op <- deps$operator[[i]]
-            if (!nzchar(op))
-                return(TRUE)
-            renv_cache_version_matches(actual, op, deps$version[[i]])
-        }, FALSE))
+    same_origin <- function(description, pkg) {
+        field <- function(key) unname(description[key])
+        source <- field("RemoteRepos")
+        if (is.na(source)) source <- field("Repository")
+        identical(field("Package"), pkg) && identical(normalize_repo(source), repository) &&
+            (is.na(field("RemoteType")) || field("RemoteType") %in% c("standard", "cran")) &&
+            (is.na(field("RemoteSha")) || identical(field("RemoteSha"), field("Version")))
     }
-    state <- function(roots, lib = library) {
+    state <- function(roots, lib = library, expected = records) {
         vapply(roots, function(pkg) {
             path <- file.path(lib, pkg, "DESCRIPTION")
             if (!file.exists(path))
@@ -208,37 +387,36 @@ renv_cache_recover <- function(lockfile = renv::paths$lockfile(), prewarm = FALS
             if (is.null(record))
                 return("unusable")
             field <- function(key) unname(record[key])
-            if (!identical(field("Package"), pkg))
+            if (!same_origin(record, pkg))
                 return("unverified")
-            if (!identical(field("Version"), records[[pkg]]$Version))
-                return(paste0("different@", field("Version")))
-            source <- field("RemoteRepos")
-            if (is.na(source))
-                source <- field("Repository")
-            if (!identical(normalize_repo(source), repository) ||
-                (!is.na(field("RemoteType")) && !field("RemoteType") %in% c("standard", "cran")) ||
-                (!is.na(field("RemoteSha")) && !identical(field("RemoteSha"), records[[pkg]]$Version))) {
-                return("unverified")
-            }
-            if (!dependency_status(unname(record[c("Depends", "Imports", "LinkingTo")]), lib,
-                                   c(closure(pkg), base_packages, "R")))
+            compatible <- renv_cache_dependencies_ok(pkg, lib, closure(pkg), base_packages)
+            if (is.na(compatible)) return("unverified")
+            if (!compatible)
                 return("dependency-mismatch")
-            result <- suppressWarnings(system2(rscript, c("--vanilla", shQuote(checker),
-                                                           shQuote(lib), shQuote(pkg)),
-                                               stdout = TRUE, stderr = TRUE))
-            if (is.null(attr(result, "status"))) "exact" else "unusable"
+            if (!renv_cache_loadable(pkg, lib)) return("unusable")
+            if (identical(field("Version"), expected[[pkg]]$Version)) "exact" else paste0("different@", field("Version"))
         }, "", USE.NAMES = TRUE)
     }
-    attempt <- function(roots, pak) {
-        roots <- closure(roots)
-        key <- paste(pak, paste(sort(roots), collapse = ","))
+    attempt <- function(roots, pak, plan = NULL) {
+        alternative <- !is.null(plan)
+        warming <- prewarm || alternative
+        if (is.null(plan)) {
+            roots <- closure(roots)
+            plan <- lock
+        } else {
+            roots <- names(plan$Packages)
+        }
+        versions <- vapply(plan$Packages[roots], `[[`, "", "Version")
+        pins <- sort(paste(roots, versions, sep = "@"))
+        cached_pins <- if (alternative) intersect(pins, variants)
+        key <- paste(pak, paste(pins, collapse = ","), paste(cached_pins, collapse = ","))
         if (key %in% names(attempted))
             return(attempted[[key]])
         stage <- tempfile("library-", tmpdir = guard)
         if (!dir.create(stage, mode = "0700"))
             stop("Cannot create a staging library for pak recovery.", call. = FALSE)
         on.exit(unlink(stage, recursive = TRUE), add = TRUE)
-        if (!prewarm) {
+        if (!warming) {
             existing <- file.path(library, roots)
             existing <- existing[file.exists(file.path(existing, "DESCRIPTION"))]
             existing <- Filter(function(path) is.null(cache_target(path)), existing)
@@ -252,9 +430,13 @@ renv_cache_recover <- function(lockfile = renv::paths$lockfile(), prewarm = FALS
         options(renv.config.pak.enabled = pak)
         Sys.setenv(RENV_CONFIG_PAK_ENABLED = if (pak) "TRUE" else "FALSE")
         backend <- if (pak) "pak" else "native renv"
-        message("[INFO] Recovery ", backend, ": ", paste(roots, collapse = ", "))
+        if (alternative)
+            message("[INFO] Relaxed ", backend, ": ", paste(pins, collapse = ", "), "; verified cache: ",
+                    paste(cached_pins, collapse = ", "))
+        else
+            message("[INFO] Recovery ", backend, ": ", paste(roots, collapse = ", "))
         conflicts <- tryCatch({
-            renv::restore(lockfile = lock, repos = repositories, library = c(stage, bootstrap),
+            renv::restore(lockfile = plan, repos = repositories, library = c(stage, bootstrap),
                           packages = roots, strict = TRUE, retry = FALSE, transactional = FALSE, prompt = FALSE)
             character()
         }, error = function(e) {
@@ -264,22 +446,32 @@ renv_cache_recover <- function(lockfile = renv::paths$lockfile(), prewarm = FALS
             if (!pak || !split_depth || is.null(renv_cache_pak_solver_report(e)))
                 return(character())
             if (is.null(incompatible))
-                incompatible <<- renv_cache_pak_conflicts(records, requirements, repository)
+                incompatible <<- renv_cache_pak_conflicts(records, requirements, repository, metadata())
             intersect(roots, incompatible)
         })
         attempted[[key]] <<- conflicts
-        staged <- state(roots, stage)
-        if (prewarm) {
+        staged <- state(roots, stage, plan$Packages)
+        if (warming) {
             exact <- names(staged)[staged == "exact"]
             cached <- Filter(function(pkg) !is.null(cache_target(file.path(stage, pkg))), exact)
             if (length(setdiff(exact, cached)))
                 stop("Prewarming did not link verified packages to the configured cache: ",
                      paste(setdiff(exact, cached), collapse = ", "), call. = FALSE)
-            verified <- Filter(function(pkg) all(closure(pkg) %in% cached), cached)
+            edges <- lapply(plan$Packages, `[[`, "Requirements")
+            verified <- Filter(function(pkg) all(closure(pkg, edges) %in% cached), cached)
             new <- verified[observed[verified] != "exact"]
             if (length(new))
                 message("[INFO] Verified in cache after ", backend, ": ", paste(new, collapse = ", "))
-            observed[verified] <<- "exact"
+            for (pkg in verified) {
+                variants <<- union(variants, paste0(pkg, "@", versions[[pkg]]))
+                if (versions[[pkg]] == records[[pkg]]$Version)
+                    observed[[pkg]] <<- "exact"
+                else {
+                    message("[INFO] Cached alternative ", pkg, "@", versions[[pkg]], " (locked ", records[[pkg]]$Version, ").")
+                    if (observed[[pkg]] != "exact")
+                        observed[[pkg]] <<- paste0("substituted@", versions[[pkg]])
+                }
+            }
             return(conflicts)
         }
         live <- state(roots)
@@ -341,15 +533,117 @@ renv_cache_recover <- function(lockfile = renv::paths$lockfile(), prewarm = FALS
             }
         }
     }
+    publish_cached <- function(include_incompatible) {
+        pending <- missing(packages)
+        if (!length(pending)) return()
+        preview <- tempfile("preview-", tmpdir = guard)
+        stopifnot(dir.create(preview))
+        on.exit(unlink(preview, recursive = TRUE))
+        present <- setdiff(packages, pending)
+        if (length(present))
+            stopifnot(all(file.symlink(file.path(library, present), file.path(preview, present))))
+        caches <- renv::paths$cache()
+        caches <- normalizePath(caches[dir.exists(caches)], mustWork = TRUE)
+        candidates <- lapply(setNames(pending, pending), function(pkg) {
+            paths <- unlist(lapply(caches, function(cache) {
+                paths <- Sys.glob(file.path(cache, pkg, "*", "*", pkg))
+                paths[normalizePath(paths, mustWork = TRUE) == paths &
+                      grepl("^[0-9a-f]{32}$", basename(dirname(paths)))]
+            }), use.names = FALSE)
+            versions <- vapply(paths, function(path) {
+                desc <- read.dcf(file.path(path, "DESCRIPTION"))[1L, ]
+                v <- unname(desc["Version"])
+                if (!same_origin(desc, pkg) || !grepl("^[0-9]+([.-][0-9]+)+$", v) ||
+                    basename(dirname(dirname(path))) != v ||
+                    (v == records[[pkg]]$Version && !is.null(records[[pkg]]$Hash) &&
+                     basename(dirname(path)) != records[[pkg]]$Hash)) return(NA_character_)
+                v
+            }, "")
+            valid <- !is.na(versions)
+            paths <- paths[valid]
+            versions <- versions[valid]
+            if (length(paths)) paths[order(versions == records[[pkg]]$Version, numeric_version(versions),
+                                           decreasing = TRUE)]
+        })
+        chosen <- character()
+        for (pass in c("exact", "usable", if (include_incompatible) "incompatible")) repeat {
+            count <- length(chosen)
+            for (pkg in setdiff(pending, names(chosen))) for (path in candidates[[pkg]]) {
+                dest <- file.path(preview, pkg)
+                stopifnot(file.symlink(path, dest))
+                outcome <- state(pkg, preview)[[1L]]
+                if (outcome == "exact" || (pass != "exact" && startsWith(outcome, "different@")) ||
+                    (pass == "incompatible" && outcome == "dependency-mismatch")) {
+                    chosen[pkg] <- path
+                    break
+                }
+                stopifnot(file.remove(dest))
+            }
+            if (length(chosen) == count) break
+        }
+        if (length(chosen)) {
+            renv_cache_publish(unname(chosen), file.path(library, names(chosen)), file.symlink)
+            message("[INFO] Published from verified repository cache entries: ", paste(names(chosen), collapse = ", "))
+        }
+    }
+    if (relaxed) publish_cached(FALSE)
     pending <- missing(packages)
     if (length(pending)) {
-        conflicts <- attempt(pending, TRUE)
-        split_pak(pending, split_depth, conflicts)
+        conflicts <- attempt(pending, use_pak)
+        if (use_pak) split_pak(pending, split_depth, conflicts)
     }
     for (pkg in missing(packages))
         if (length(missing(pkg)))
             attempt(pkg, FALSE)
+    if (prewarm || relaxed) {
+        index <- NULL
+        if (!use_pak && length(missing(packages)))
+            index <- utils::available.packages(repos = repositories, type = "source",
+                                               fields = c("Remotes", "Additional_repositories"))
+        for (pkg in missing(packages)) {
+            if (observed[[pkg]] == "exact") next
+            indexed <- if (use_pak) metadata() else index
+            current <- if (use_pak) unique(indexed$version[indexed$package == pkg]) else indexed[rownames(indexed) %in% pkg, "Version"]
+            for (substitute in c(FALSE, if (length(current) == 1L && current != records[[pkg]]$Version) TRUE)) {
+                plan <- if (use_pak) renv_cache_relaxed_plan(pkg, closure(pkg), lock, indexed, repository, base_packages, substitute) else
+                    renv_cache_native_plan(pkg, closure(pkg), lock, index, base_packages, substitute)
+                if (is.null(plan)) next
+                changed <- Filter(function(p) plan$Packages[[p]]$Version != records[[p]]$Version, names(plan$Packages))
+                if (!length(changed)) next
+                message("[INFO] Relaxing for ", pkg, " in a disposable library: ",
+                        paste(vapply(changed, function(p) paste0(p, "@", records[[p]]$Version, " -> ",
+                                                                 plan$Packages[[p]]$Version), ""), collapse = ", "))
+                attempt(pkg, use_pak, plan)
+                if (use_pak && observed[[pkg]] == "missing") {
+                    before <- variants
+                    attempt(pkg, FALSE, plan)
+                    pins <- paste(names(plan$Packages), vapply(plan$Packages, `[[`, "", "Version"), sep = "@")
+                    if (observed[[pkg]] == "missing" && length(intersect(pins, setdiff(variants, before))))
+                        attempt(pkg, TRUE, plan)
+                }
+                if (observed[[pkg]] != "missing") break
+            }
+        }
+    }
+    if (relaxed) publish_cached(TRUE)
     result <- if (prewarm) observed else state(packages)
+    if (prewarm) {
+        locked <- paste(packages, vapply(records, `[[`, "", "Version"), sep = "@")
+        message("[INFO] Cache coverage: ", sum(result != "missing"), "/", length(result),
+                " identities; ", sum(result == "exact"), " at locked versions. Additional records: ",
+                paste(setdiff(variants, locked), collapse = ", "))
+    } else if (relaxed) {
+        present <- packages[file.exists(file.path(library, packages, "DESCRIPTION"))]
+        versions <- vapply(present, function(p) read.dcf(file.path(library, p, "DESCRIPTION"), "Version")[1L, 1L], "")
+        matches <- versions == vapply(records[present], `[[`, "", "Version")
+        mismatched <- names(result)[result == "dependency-mismatch"]
+        loadable <- sum(result == "exact" | startsWith(result, "different@")) +
+            sum(vapply(mismatched, renv_cache_loadable, FALSE, lib = library))
+        message("[INFO] Project coverage: ", length(present), "/", length(packages), " installed; ",
+                sum(matches), " at locked versions; ", loadable, " verified loadable; ",
+                length(mismatched), " dependency-incompatible; ", sum(!matches), " different versions; ",
+                length(setdiff(packages, present)), " missing.")
+    }
     unresolved <- result[result != "exact"]
     if (length(unresolved)) {
         detail <- vapply(names(unresolved), function(pkg) {
@@ -357,7 +651,10 @@ renv_cache_recover <- function(lockfile = renv::paths$lockfile(), prewarm = FALS
             paste0(pkg, "=", result[[pkg]], if (length(blockers))
                 paste0(" (blocked by ", paste(blockers, collapse = ", "), ")"))
         }, "")
-        message("[WARN] Partial restore; unresolved: ", paste(detail, collapse = "; "))
+        message("[WARN] ", if (prewarm) "Cache deviations: " else "Partial restore; unresolved: ",
+                paste(detail, collapse = "; "))
+        if (!prewarm && !relaxed)
+            message("[INFO] For best-effort installation without changing the lockfile, run renv-cache-restore --restore --relaxed.")
     } else {
         message("[INFO] All recovery requests are ", if (prewarm) "cached and loadable." else "installed and loadable.")
     }

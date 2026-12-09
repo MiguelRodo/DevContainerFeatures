@@ -52,7 +52,13 @@ The runner converts that exact Docker image. It verifies that build prewarming i
 
 ### The `renv-cache-restore` CLI
 
-### Opt-in pak conflict recovery
+### Cache coverage, exact restore and relaxed restore
+
+| Operation | What counts as success |
+| --- | --- |
+| Image prewarming | A requested identity is built, loaded in a disposable library, and linked to the global cache. Different libraries can verify opposing dependency versions. Substitutes are reported separately. |
+| `renv-cache-restore --restore` | Restore the locked records using the selected backend (native by default). A missing pin or an incompatible project is not a successful exact restore. |
+| `renv-cache-restore --restore --relaxed` | Prefer usable same-repository cache entries, exact first. Keep existing installations; try changed dependency versions in isolation, then publish only absent packages. Installed but incompatible packages are reported, not counted as usable. Requires an image with `devProvisioningRenv` and compatible pak. |
 
 `renv-cache-restore --restore --pak --dev-renv --recover` tries a full
 cache-aware pak restore. After a solver failure it checks pak's public
@@ -73,20 +79,32 @@ attempt if a move or link fails. It does not change the original lockfile
 or analysis project's renv pin. Status 2 means the project is partial;
 unexpected provisioning errors fail rather than trigger more retries.
 
-Set `pakRecovery: true` with `usePak: true` and `devProvisioningRenv: true`
-to warm each lockfile in disposable libraries without publishing to the
-project. Separate lockfiles can warm competing dependency versions in one
-shared cache. A lockfile with only package failures does not prevent warming
-the others. A unified lockfile, if requested, is built separately and
-describes only the packages that fit its library, not the full cache.
-Use separate lockfiles for competing pins; recovery does not relax a lockfile
-to invent another dependency variant.
-Explicit `pkg` requests still use the existing installer. Recovery supports
-one named repository and repository records, not remote refs,
-`pkgExclude`/`--exclude`, updates, `--force-cache-version`, or image cache purging.
-Packages without verifiable repository metadata are not accepted as exact.
-Rejected staging attempts can still populate a cache entry. Native renv remains
-the default, and exact/reproducible restore is a separate operation.
+For cache-enabled, single-repository lockfiles with compatible renv, image
+prewarming uses the selected backend automatically. One inconsistent lock can
+warm both sides. After exact attempts, pak can propose a different closure for
+an unresolved root. An equality constraint can name an archive in the **same**
+repository. Native-only builds try a bounded candidate from that repository's
+index, not a second solver. The requested root version is preferred; a substitute
+gets its own real cache identity, never the original hash. The unified snapshot
+describes one library, not the cache inventory. `pakRecovery: true` **requires**
+the cache-aware pak path instead of allowing legacy provisioning.
+
+Relaxed runtime restore uses the same disposable attempts, with native fallback.
+A failed pak request can retry after native warms a previously missing planned
+variant. Verified cache entries are linked without replacing working packages.
+Exit 0 still means exact and usable; exit 2 includes substitutions, incompatible
+installs, and missing identities. A lock may therefore reach 100% installed and
+still exit 2. Neither mode rewrites the workspace lockfile or migrates its renv.
+
+Relaxation is restricted to repository records from one named origin and their
+locked package identities. It does not opt remote sources, exclusions, cache
+purging or updates into a new policy. Legacy complex-source builds, explicit
+`pkg` installs and older renv without the required public APIs retain their
+previous installer. Update/restore-and-update are a separate phase with
+[MiguelRodo/renvvv#65](https://github.com/MiguelRodo/renvvv/issues/65) and
+[MiguelRodo/renvvv#66](https://github.com/MiguelRodo/renvvv/issues/66);
+`--relaxed --update` is rejected. See the [comparison](../../test/renv-cache/README.md)
+for the upstream reporting and isolated-launcher boundary.
 
 This feature also installs a built-in CLI tool, `renv-cache-restore`, which serves as a robust wrapper around `renvvv::renvvv_restore()`. It handles environment activation, ensures the correct version of `renv` is synced, and provides advanced cache-targeting capabilities.
 

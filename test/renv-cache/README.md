@@ -4,6 +4,7 @@ Run on Linux with R, a C compiler and the feature's provisioning packages:
 
 ```sh
 R_LIBS=/path/to/provisioning Rscript --vanilla test/renv-cache/conflict-benchmark.R
+R_LIBS=/path/to/provisioning Rscript --vanilla test/renv-cache/conflict-benchmark.R --objectives
 R_LIBS=/path/to/provisioning Rscript --vanilla test/renv-cache/conflict-benchmark.R --cran-warm
 devcontainer features test --global-scenarios-only . --filter renv-cache-recovery
 ```
@@ -22,20 +23,61 @@ The feature neither calls private solver APIs nor solves again for diagnostics. 
 
 ## Controlled comparison
 
-Historical control (before switching from text hints to public metadata): non-root Ubuntu x86_64, R 4.6.2, provisioning renv 1.3.1.9000 (`f7cc5022e8d17558d9f4fa4840365e8339a11964`), pak 0.11.2 and released renvvv 0.5.1. Each arm started with a cold installed-package cache. Pak was limited to one worker; native renv's separate worker limit was not matched. These are single observations, **not a parallel-speed comparison**.
+Non-root Ubuntu x86_64, R 4.6.2, provisioning renv 1.3.1.9000 (`f7cc5022e8d17558d9f4fa4840365e8339a11964`), pak 0.11.2 and released renvvv 0.6.0. Each synthetic arm started with an empty target library and installed-package cache; both worker limits were one. The renvvv control preloads its own `cli` namespace without adding the host library to the restore search path. Counts below are calls to the public restore/install functions, not internal solver iterations. Timings are single observations on a shared host, **not a parallel-speed comparison**.
 
-Eight otherwise independent packages share `dcDep >= 2.0.0`; a ninth (`dcLeft`) requires `dcDep == 1.0.0`. The lock pins `dcDep` at `2.0.0`. The bisection control uses the *same* recovery helper, staging, depth bound, exactness checks and fallback, with solver hints disabled.
+On the 10-record shared-dependency case, eight consumers accept the pinned `dcDep` 2.0.0 but `dcLeft` requires 1.0.0. Hinted recovery and bisection both delivered the same nine loadable records, using **two versus six pak calls**. Bisection uses the same recovery helper, staging, depth bound and fallback, with metadata lookup made unavailable.
+
+The 15-record case adds a second conflicting dependency, a root violating both pins, and a downstream consumer of the blocked roots:
 
 | Runtime strategy | At locked version and usable | Restore calls / actual pak calls | Installed cache bytes | Seconds |
 |---|---:|---:|---:|---:|
-| Conflict-informed | 9/10 | 3 / 2 | 99,732 | 28.6 |
-| Recursive bisection | 9/10 | 7 / 6 | 99,720 | 34.1 |
-| Native renv | 9/10 | 1 / 0 | 95,771 | 9.6 |
+| Public metadata hint | 11/15 | 6 / 2 | 119,512 | 35.8 |
+| Recursive bisection | 11/15 | 13 / 9 | 119,528 | 43.0 |
+| Native renv | 11/15 | 1 / 0 | 116,069 | 19.7 |
+| Released renvvv | 11/15 | 4 / 0 | 116,082 | 35.0 |
 
-Pak's first batch failed. One conflict-informed retry installed all eight unaffected packages and the pinned dependency; only `dcLeft` and its required closure went to native fallback. The hint avoided four pak calls relative to bisection, **not** four extra installations or a better final package count.
+Pak's first batch failed. Public metadata identified `dcLeft`, `dcOtherBad` and `dcOverlap`; `dcBlockedBoth` depends on the first two. One pak retry published both pinned dependencies, `dcGoodBoth` and eight shared-dependency consumers. Native fallback added none of the four blocked packages. The lockfile bytes stayed unchanged. The hint avoided seven pak calls relative to bisection, not seven installations or a better final package count.
 
-With public metadata and **two independent bad requirements**, a third package violating both and a fourth depending on blocked packages, the initial 15-record pak solve failed. The verified edges named `dcLeft`, `dcOtherBad` and `dcOverlap`; `dcBlockedBoth` depends on the first two. A single pak retry with the other 11 records installed both pinned dependencies, `dcGoodBoth` and eight shared-dependency consumers. Native fallback added none of the four incompatible packages. The lock remained unchanged. This workload demonstrates the intended recovery, not that every solver failure can be attributed.
+## What relaxation buys
 
-[MiguelRodo/renvvv#69](https://github.com/MiguelRodo/renvvv/pull/69) adds `details=TRUE`: per-package metadata and dependency matching plus ordered backend attempts can represent these retries. It does not expose pak solver rows or prove namespace loadability. The benchmark control uses released renvvv 0.6.0; the feature does not rely on the newer contract. Generic retry/reporting belongs upstream once demonstrated; disposable image libraries and safe publication are feature concerns.
+The original repository serves `dcDep` 1.0.0 in its archive, but **does not serve any `dcOther >= 2.0.0`**. No same-source installer can build the three roots that require that version directly or transitively. The second fixture keeps the same 15 locked records and hard constraints but serves both `dcOther` versions. Counts below are observed on cold, private caches, not predictions from metadata.
 
-Image prewarming and runtime publication are separate: cache-only attempts never publish a project library. The conflicting build inputs each include both roots but pin different dependency versions; neither pin is relaxed. A single inconsistent lockfile is **not** authority to invent an alternate version. At runtime, an existing opposite pin is retained and a partial restore is reported rather than silently switching versions. The feature scenario mounts over the source repository and disables container networking before exercising the installed CLI.
+| Repository / objective | Cache identities / locked versions | Additional dependency records | Project installed / at locked version / loadable | Dependency-incompatible / missing from project |
+|---|---:|---|---:|---:|
+| Original, exact runtime (four controls above) | 11 / 11 | none | 11 / 11 / 11 | 0 / 4 |
+| Original, image (pak-first or native) | 12 / 12 | `dcDep@1.0.0` | no project publication | — |
+| Original, relaxed runtime | 12 / 12 | `dcDep@1.0.0` | 12 / 12 / 11 | 1 / 3 |
+| Both variants served, image (pak-first or native) | **15 / 15** | `dcDep@1.0.0`, `dcOther@2.0.0` | no project publication | — |
+| Both variants served, relaxed runtime | **15 / 15** | same two | **15 / 15 / 11** | **4 / 0** |
+
+No requested root version was substituted in those rows. In a separate one-record lock for unavailable `dcABefore@9.0.0`, both prewarmers cached the same-source `1.0.0` instead (one identity, zero exact). Relaxed runtime installed and executed `1.0.0`, explicitly a substitution rather than an exact restore.
+
+| Cold arm | Restore / pak calls | Payload acquisitions / successful source builds | Installed cache bytes | Seconds |
+|---|---:|---:|---:|---:|
+| Original: pak image / native image | 8 / 3; 7 / 0 | 19 / 13; 26 / 13 | 153,930; 148,438 | 34.1; 32.9 |
+| Original: relaxed runtime | 8 / 3 | 19 / 13 | 154,442 | 34.2 |
+| Both variants: pak image / native image | 17 / 8; 8 / 0 | 21 / 17; 24 / 17 | 187,722; 184,255 | 40.7; 37.1 |
+| Both variants: relaxed runtime | 17 / 8 | 21 / 17 | 190,206 | 50.2 |
+
+Acquisitions are package payloads reported by pak (`Got`) or renv (`Successfully downloaded`), including local repository file transfers. Builds are **completed** source builds, not failed compiler attempts. These are not HTTP request counts, metadata traffic, or cache links. The original exact controls reported acquisitions/builds of 17/11 (hints and bisection), 15/11 (native) and 31/11 (renvvv). The benchmark prints the per-arm inventory, counts, bytes and elapsed times.
+
+## Mostly-warm comparison
+
+A dated 53-record lock omits `R.utils` and `testthat` from a shared 51-record baseline. The warmed subset restored offline with zero pak install calls, payload downloads or builds. Four fresh writable caches and project libraries over the same baseline all delivered **53 installed, 53 at locked versions and 53 independently loadable**. All four had **51 actual baseline links**, with exactly those two leaves elsewhere. The baseline contents stayed byte-for-byte unchanged.
+
+| Runtime strategy | Restore / pak calls | Payload acquisitions / completed builds | Shared + private cache bytes | Seconds |
+|---|---:|---:|---:|---:|
+| Metadata-informed | 1 / 1 | 12 / 12 | 72,590,401 | 155.7 |
+| Bisection control | 1 / 1 | 12 / 12 | 72,590,312 | 152.5 |
+| Native renv | 1 / 0 | 2 / 2 | 73,660,325 | 58.0 |
+| Released renvvv | 1 / 0 | 2 / 2 | 73,658,499 | 61.1 |
+
+There was no solver conflict here. Two final misses **did not mean two downloads or builds** for pak. These are single-host measurements, not a general speed comparison.
+
+## Upstream boundary and limitations
+
+[MiguelRodo/renvvv#69](https://github.com/MiguelRodo/renvvv/pull/69) supplies per-package matches and ordered attempts, not verified namespace loadability. The released 0.6.0 control predates that API. A separate experiment used merged upstream `fe207f94` (including [MiguelRodo/renvvv#70](https://github.com/MiguelRodo/renvvv/pull/70) and [MiguelRodo/renvvv#71](https://github.com/MiguelRodo/renvvv/pull/71)): `renvvv_provisioner()` selected and reused the pinned renv offline; `renvvv_provision(..., details=TRUE)` ran in a separate worker without changing the lock. On the local-repository fixture the structured result said **failed**, with 10 attempts, 11 unverified lockfile matches, four missing, and an extra row without a lock record. The independent target-library check found 11 usable packages. Neither version numbers nor a top-level result are substitutes for the other evidence. The benchmark saves the raw structured result when available; shipping images do not install unreleased renvvv.
+
+The ordinary runtime policy does not request relaxed versions. The explicit relaxed policy never overwrites existing package entries, even when replacing one could improve total coverage. It makes a bounded same-repository attempt, not a search for the globally optimal library. Fatal configuration, integrity and storage errors are not successes. Updates are a separate phase with [MiguelRodo/renvvv#65](https://github.com/MiguelRodo/renvvv/issues/65) and [MiguelRodo/renvvv#66](https://github.com/MiguelRodo/renvvv/issues/66); this PR does not introduce another update engine.
+
+The pinned devcontainer CLI 0.89.0 exited successfully on R 4.4 as `rstudio` with container networking disabled and the build repository masked. The single-conflicting-lock rerun exercised both compiled pins, retained a working opposing pin, rejected the wrong origin even in relaxed mode, and loaded a reported cache substitute without changing the lock. Local builds used HTTPS for the Ubuntu mirror after HTTP returned a hash mismatch; signature and checksum verification remained enabled. This is not evidence for relaxed restoration on every R version, OS or Apptainer.

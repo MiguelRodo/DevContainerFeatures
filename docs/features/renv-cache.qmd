@@ -51,7 +51,7 @@ With a custom renv directory and selective package exclusion:
 | overrideTokensAtInstall | If true, temporarily override GITHUB_TOKEN and set GITHUB_PAT from the best available token (priority: GITHUB_PAT > GH_TOKEN > GITHUB_TOKEN) during the renv package install phase. Tokens are reset to their original values after install completes. Disable if you want to manage tokens manually. | boolean | true |
 | lockfileDir | Path to the directory containing subdirectories with `renv.lock` files. Defaults to `/usr/local/share/renv-cache/lockfiles`. | string | /usr/local/share/renv-cache/lockfiles |
 | usePak | Request `pak` for image provisioning. Falls back to native renv if the selected renv lacks pak cache support or no compatible pak is available. | boolean | false |
-| pakRecovery | Opt in to staged pak/native recovery for repository-only lockfiles. Requires `usePak` and `devProvisioningRenv`; incompatible with updates, exclusions and cache purging. | boolean | false |
+| pakRecovery | Require cache-aware pak when prewarming. Eligible single-repository lockfiles otherwise warm best-effort with the selected backend. Requires `usePak` and `devProvisioningRenv`. | boolean | false |
 | pakRecoverySplitDepth | Maximum pak split rounds per unresolved branch during image prewarming (`0`–`3`). | string | `3` |
 | devProvisioningRenv | Install an experimental, commit-pinned renv in a separate tool library. Opt in at runtime with `--dev-renv`. | boolean | false |
 | debugRenv | Whether to use verbose renv output. Sets `RENV_CONFIG_INSTALL_VERBOSE` and `RENV_VERBOSE` to true when enabled. | boolean | false |
@@ -114,23 +114,28 @@ This improves usage of the cache. The original `renv.lock` file is automatically
 * `-e, --exclude <pkg1,pkg2>`: Temporarily skip specific packages during the restoration process.
 * `-p, --pak`: Request pak independently of the image-build backend. Native renv is the default.
 * `--dev-renv`: Use the separate provisioning renv for exact R package restores without replacing the project pin or lockfile. Requires `devProvisioningRenv`; does not combine with `--update` or `--force-cache-version`.
+* `--relaxed`: With `--restore`, prefer exact cache entries, then allow same-repository version substitutions. Uses the isolated cache-aware provisioner automatically; does not overwrite existing packages.
 
 On R 4.4 and later, projects pinned to renv before 1.1.0 must explicitly set `RENV_PATHS_PREFIX` or `RENV_PATHS_PREFIX_AUTO` to match their current library layout when using `--dev-renv`.
 
 For best-effort dependency recovery, use `renv-cache-restore --restore --pak --dev-renv --recover`.
 It keeps existing packages and only adds loadable packages with verified source,
-locked version, and compatible hard dependencies. For image prewarming,
-`pakRecovery` caches records in disposable libraries instead of publishing them
-into a project.
+locked version, and compatible hard dependencies. Image prewarming uses
+disposable libraries, not a single project: it can cache mutually incompatible
+dependency variants from the same origin, even from one inconsistent lock.
 After a failed pak solve, recovery retries compatible requests together when
 pak's repository metadata identifies a contradictory hard dependency. If the
 metadata is unavailable or inconclusive, recovery bisects the unresolved
 requests. It splits at most three times per branch before native fallback.
 Each batch retains its locked dependencies, even when another batch shares
-them. To prewarm conflicting variants, use separate lockfiles. Use
+them. Use
 `--recover-split-depth 0` to skip splitting at runtime, or `1` or `2` to limit it.
-Partial results exit with status 2. This mode requires a single-repository R
-lockfile; it does not support updates, exclusions or cache-version substitution.
+Partial results exit with status 2. `renv-cache-restore --restore --relaxed`
+can add otherwise blocked identities without changing the lockfile; it reports
+installed, loadable, incompatible and substituted packages separately. Status
+2 is expected even when all identities are installed if they are not all exact
+and usable. Relaxation requires a single-repository R lockfile and a compatible
+isolated provisioner; it is not an update, exclusion or remote-source policy.
 
 
 ## The `renv-cache-init` CLI

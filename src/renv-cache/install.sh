@@ -385,6 +385,18 @@ process_lockfile_dir() {
         R_CMD="renvvv::renvvv_restore_and_update(skip = $PROVISIONING_SKIP)"
     elif [ "$UPDATE" = "true" ]; then
         R_CMD="renvvv::renvvv_update(skip = $PROVISIONING_SKIP)"
+    elif [ "$RESTORE" = "true" ] && [ -z "$PKG_EXCLUDE" ] && [ "$PURGE_POST_UNIFICATION" = "none" ]; then
+        R_CMD="
+            source('/usr/local/share/renv-cache/recovery.R')
+            if (renv_cache_repository_lock(renv::lockfile_read('renv.lock')) &&
+                all(c('strict', 'retry') %in% names(formals(renv::restore))) &&
+                renv::config\\\$cache.enabled() && renv::settings\\\$use.cache()) {
+                renv_cache_prewarm('renv.lock', split_depth = $PAK_RECOVERY_SPLIT_DEPTH,
+                                   use_pak = isTRUE(renv::config\\\$pak.enabled()))
+            } else {
+                message('[INFO] Using legacy prewarming for this lockfile, cache setting or renv version; no version substitutions.')
+                renvvv::renvvv_restore(skip = $PROVISIONING_SKIP)
+            }"
     elif [ "$RESTORE" = "true" ]; then
         R_CMD="renvvv::renvvv_restore(skip = $PROVISIONING_SKIP)"
     else

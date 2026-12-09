@@ -66,7 +66,7 @@ conflict_fixture <- function(workspace, wide = FALSE) {
         list(R = list(Version = as.character(getRversion()), Repositories = c(CRAN = repo)), Packages = records)
     }
     consistent <- c("dcABefore", "dcDep", "dcRight", "dcZAfter")
-    list(consistent = lock(consistent), stale_pin = lock(consistent, "1.0.0"),
+    cases <- list(consistent = lock(consistent), stale_pin = lock(consistent, "1.0.0"),
          incompatible = lock(c(consistent, "dcLeft")),
          failures = lock(c("dcABefore", "dcMissing", "dcBlocked", "dcBroken", "dcZAfter")),
          left = lock(c("dcDep", "dcLeft"), "1.0.0"), right = lock(c("dcDep", "dcRight")),
@@ -77,4 +77,19 @@ conflict_fixture <- function(workspace, wide = FALSE) {
          shared = lock(c("dcDep", "dcLeft", shared)),
          multiple = lock(c("dcDep", "dcLeft", "dcOther", "dcOtherBad", "dcOverlap",
                            "dcBlockedBoth", "dcGoodBoth", shared)))
+    cases$unavailable <- lock("dcABefore")
+    cases$unavailable$Packages$dcABefore$Version <- "9.0.0"
+    if (wide) {
+        alternate <- file.path(workspace, "variants")
+        stopifnot(dir.create(alternate), file.copy("repo", alternate, recursive = TRUE))
+        index <- file.path(alternate, "repo", "src", "contrib")
+        archive <- file.path(index, "Archive", "dcOther")
+        stopifnot(dir.create(archive), file.rename(file.path(index, "dcOther_1.0.0.tar.gz"),
+                                                   file.path(archive, "dcOther_1.0.0.tar.gz")))
+        make("dcOther", "2.0.0", directory = index)
+        tools::write_PACKAGES(index)
+        cases$variants <- cases$multiple
+        cases$variants$R$Repositories <- c(CRAN = paste0("file://", alternate, "/repo"))
+    }
+    cases
 }

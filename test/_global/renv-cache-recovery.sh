@@ -70,6 +70,10 @@ check "the wrong origin is identified as unverified" grep -Fq 'dcDep=unverified'
 check "source verification does not replace a working installed package" Rscript --no-init-file -e '
     .libPaths(renv::paths$library())
     stopifnot(dcDep::fixture() == "2.0.0", dcRight::fixture() == "1.0.0")'
+status=0
+renv-cache-restore --restore --relaxed > wrong-relaxed.log 2>&1 || status=$?
+check "relaxing versions does not accept another repository" test "$status" -eq 2
+check "the wrong origin is still unverified in relaxed mode" grep -Fq 'dcDep=unverified' wrong-relaxed.log
 
 project incompatible
 status=0
@@ -77,12 +81,25 @@ recover > recovery.log 2>&1 || status=$?
 cat recovery.log
 check "the inconsistent lockfile returns partial status" test "$status" -eq 2
 check "the inconsistent lockfile is unchanged" cmp -s renv.lock original.lock
+check "partial exact restore explains how to relax" grep -Fq 'renv-cache-restore --restore --relaxed' recovery.log
 check "independent packages and the compatible side load offline" Rscript --no-init-file -e '
     lib <- renv::paths$library()
     .libPaths(lib)
     stopifnot(dcABefore::fixture() == "1.0.0", dcZAfter::fixture() == "1.0.0",
               dcDep::fixture() == "2.0.0", dcRight::fixture() == "1.0.0",
               !file.exists(file.path(lib, "dcLeft")))'
+status=0
+renv-cache-restore --restore --relaxed > relaxed.log 2>&1 || status=$?
+cat relaxed.log
+check "installed but incompatible is not exact success" test "$status" -eq 2
+check "the incompatible consumer is identified" grep -Fq 'dcLeft=dependency-mismatch' relaxed.log
+check "relaxed mode keeps the working side and links the other identity offline" Rscript --no-init-file -e '
+    lib <- renv::paths$library()
+    .libPaths(lib)
+    stopifnot(dcDep::fixture() == "2.0.0", dcRight::fixture() == "1.0.0",
+              startsWith(normalizePath(file.path(lib, "dcLeft"), mustWork = TRUE), "/renv/cache/"),
+              !requireNamespace("dcLeft", quietly = TRUE))'
+check "relaxed restore preserves the original pins" cmp -s renv.lock original.lock
 Rscript --no-init-file -e '
     lock <- renv::lockfile_read("renv.lock")
     lock$R$Repositories <- c(CRAN = "relative-path")
@@ -115,4 +132,19 @@ status=0
 recover > python.log 2>&1 || status=$?
 check "an unsupported Python section fails before isolated provisioning" test "$status" -eq 1
 check "the Python section is reported rather than silently dropped" grep -Fq 'does not support' python.log
+project unavailable
+status=0
+renv-cache-restore --restore --dev-renv > exact-native.log 2>&1 || status=$?
+check "ordinary native restore reports an unavailable pin" test "$status" -eq 2
+check "ordinary native restore does not install a cached substitute" Rscript --no-init-file -e '
+    stopifnot(!file.exists(file.path(renv::paths$library(), "dcABefore")))'
+status=0
+renv-cache-restore --restore --relaxed > substituted.log 2>&1 || status=$?
+check "a cached substitute is not exact success" test "$status" -eq 2
+check "the CLI identifies the substituted version" grep -Fq 'dcABefore=different@1.0.0' substituted.log
+check "a usable same-source substitute needs no repository attempt" bash -c \
+    '! grep -Eq "^\[INFO\] (Recovery|Relaxed) (pak|native renv):" "$1"' _ substituted.log
+check "the substitute actually runs offline without changing the lock" Rscript --no-init-file -e '
+    .libPaths(renv::paths$library())
+    stopifnot(dcABefore::fixture() == "1.0.0", renv::lockfile_read("renv.lock")$Packages$dcABefore$Version == "9.0.0")'
 reportResults

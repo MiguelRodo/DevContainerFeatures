@@ -19,7 +19,8 @@ measure <- function(mode, cache, workers) {
     mode <- sub("^(mostly|cold)-", "", mode)
     online <- identical(mode, "cran-prewarm") || mostly || cold
     split_depth <- if (mode == "prewarm-no-split") 0L else 3L
-    if (mode %in% c("cran-prewarm", "prewarm-no-split"))
+    native_warm <- mode == "native-prewarm"
+    if (mode %in% c("cran-prewarm", "prewarm-no-split", "native-prewarm"))
         mode <- "prewarm"
     loadNamespace("renv")
     loadNamespace("pak")
@@ -64,6 +65,7 @@ measure <- function(mode, cache, workers) {
     versions <- vapply(lock$Packages, `[[`, "", "Version")
     library <- .libPaths()[1L]
     before <- tools::md5sum("renv.lock")
+    source(file.path(dirname(script), "..", "..", "src", "renv-cache", "scripts", "recovery.R"), local = TRUE)
     resolve <- function(roots) {
         repeat {
             deps <- unique(unlist(lapply(lock$Packages[roots], `[[`, "Requirements")))
@@ -79,12 +81,11 @@ measure <- function(mode, cache, workers) {
             if (!file.exists(path))
                 return("missing")
             actual <- unname(read.dcf(path, fields = "Version")[1L, 1L])
-            if (!identical(actual, versions[[pkg]]))
-                return(paste0("different@", actual))
             output <- suppressWarnings(system2(rscript, c("--vanilla", shQuote(script), "load",
-                                                           shQuote(lib), pkg, versions[[pkg]]),
+                                                           shQuote(lib), pkg, actual),
                                                stdout = TRUE, stderr = TRUE))
-            if (is.null(attr(output, "status"))) "exact" else "unusable"
+            if (!is.null(attr(output, "status"))) return("unusable")
+            if (identical(actual, versions[[pkg]])) "exact" else paste0("different@", actual)
         }, "", USE.NAMES = TRUE)
     }
 
@@ -108,16 +109,25 @@ measure <- function(mode, cache, workers) {
     }
     elapsed <- system.time({
         if (mode == "renvvv") {
-            tryCatch(renvvv::renvvv_restore(prefer_binaries = FALSE, ncpus = workers,
-                                             args_restore = list(strict = TRUE, retry = FALSE)), error = report_error)
-        } else if (mode %in% c("staged", "bisect", "prewarm")) {
-            source(file.path(dirname(script), "..", "..", "src", "renv-cache", "scripts", "recovery.R"), local = TRUE)
+            arguments <- list(prefer_binaries = FALSE, ncpus = workers, args_restore = list(strict = TRUE, retry = FALSE))
+            structured <- "details" %in% names(formals(renvvv::renvvv_restore))
+            if (structured) arguments$details <- TRUE
+            report <- tryCatch(do.call(renvvv::renvvv_restore, arguments), error = report_error)
+            if (structured && is.list(report)) {
+                saveRDS(report, "renvvv-result.rds")
+                reported <- vapply(report$packages, `[[`, "", "package")
+                stopifnot(length(report$attempt_log) == report$attempts, all(pkgs %in% reported))
+                if (length(setdiff(reported, pkgs)))
+                    message("BENCH extra upstream rows: ", paste(setdiff(reported, pkgs), collapse = ","))
+                message("BENCH renvvv report: ", report$status, "; attempts=", report$attempts)
+            }
+        } else if (mode %in% c("staged", "bisect", "prewarm", "relaxed")) {
             # An unavailable metadata lookup exercises the actual bisection fallback.
             if (mode == "bisect")
                 invisible(trace("meta_list", where = asNamespace("pak"),
                                 tracer = quote(stop("no diagnostic metadata")), print = FALSE))
-            recovery <- if (mode == "prewarm") renv_cache_prewarm("renv.lock", split_depth = split_depth) else
-                renv_cache_recover("renv.lock")
+            recovery <- if (mode == "prewarm") renv_cache_prewarm("renv.lock", split_depth = split_depth, use_pak = !native_warm) else
+                renv_cache_recover("renv.lock", relaxed = mode == "relaxed")
         } else {
             restore(mode != "native")
         }
@@ -137,7 +147,7 @@ measure <- function(mode, cache, workers) {
         stopifnot(all(result == "missing"))
         result <- recovery
     }
-    if (mode %in% c("staged", "bisect"))
+    if (mode %in% c("staged", "bisect", "relaxed"))
         stopifnot(all(result[recovery == "exact"] == "exact"), identical(names(result), names(recovery)),
                   !file.exists(file.path(library, ".renv-cache-recovery")),
                   identical(Sys.getenv("RENV_CONFIG_PAK_ENABLED"), "FALSE"))
@@ -177,6 +187,25 @@ measure <- function(mode, cache, workers) {
     cached <- sort(unique(vapply(descriptions, function(path) {
         paste(read.dcf(path, fields = c("Package", "Version"))[1L, ], collapse = "@")
     }, "")))
+    installed <- vapply(pkgs, function(p) {
+        path <- file.path(library, p, "DESCRIPTION")
+        if (file.exists(path)) read.dcf(path, fields = "Version")[1L, 1L] else NA_character_
+    }, "")
+    ids <- sub("@.*$", "", cached)
+    base_packages <- rownames(utils::installed.packages(lib.loc = .Library, priority = c("base", "recommended")))
+    compatible <- vapply(pkgs[!is.na(installed)], renv_cache_dependencies_ok, FALSE,
+                         lib = library, allowed = pkgs, base_packages = base_packages)
+    if (mode == "relaxed" && "dcBlockedBoth" %in% names(compatible))
+        stopifnot(sum(!compatible) == 4L, sum(result == "exact") == 11L)
+    exact_cached <- paste(pkgs, versions, sep = "@") %in% cached
+    cat("BENCH inventory: cache_ids=", length(intersect(ids, pkgs)), "; cache_exact=",
+        sum(exact_cached), "; cache_substituted=", sum(!exact_cached & pkgs %in% ids),
+        "; cache_missing=", sum(!pkgs %in% ids), "; extra_variants=",
+        paste(setdiff(cached[ids %in% pkgs[exact_cached]], paste(pkgs, versions, sep = "@")), collapse = ","),
+        "; installed=", sum(!is.na(installed)), "; installed_exact=", sum(installed == versions, na.rm = TRUE),
+        "; loadable=", if (mode == "prewarm") 0L else sum(result == "exact" | startsWith(result, "different@")),
+        "; incompatible=", sum(!compatible, na.rm = TRUE), "; unverified_dependencies=", sum(is.na(compatible)),
+        "; substituted=", sum(installed != versions, na.rm = TRUE), "; missing=", sum(is.na(installed)), "\n", sep = "")
     cat("BENCH result: ", paste(names(result), result, sep = "=", collapse = ","),
         "; cached=", paste(cached, collapse = ","), "; cache_bytes=", sum(file.size(files), na.rm = TRUE),
         "; workers=", workers, "; seconds=", elapsed, "\n", sep = "")
@@ -185,7 +214,8 @@ measure <- function(mode, cache, workers) {
 staged_only <- identical(args, "--staged-only")
 cran_warm <- identical(args, "--cran-warm")
 cran_cold <- identical(args, "--cran-cold")
-if (length(args) && !staged_only && !cran_warm && !cran_cold) {
+objectives <- identical(args, "--objectives")
+if (length(args) && !staged_only && !cran_warm && !cran_cold && !objectives) {
     script <- args[[3L]]
     measure(args[[1L]], args[[2L]], as.integer(args[[4L]]))
     quit()
@@ -231,10 +261,15 @@ run <- function(case, lock, mode, cache = file.path(workspace, paste(case, mode,
     pak_calls <- sum(startsWith(output, "BENCH pak:"))
     cat("BENCH call counts: restore=", sum(startsWith(output, "BENCH restore:")),
         "; pak=", pak_calls, "\n", sep = "")
+    downloads <- grep("Successfully downloaded [0-9]+ package", output, value = TRUE)
+    cat("BENCH reported payloads: downloads=", sum(grepl("✔ Got ", output, fixed = TRUE)) +
+            sum(as.integer(sub(".*Successfully downloaded ([0-9]+) package.*", "\\1", downloads))),
+        "; successful_source_builds=", sum(grepl("✔ Built |\\[built from source in", output)), "\n", sep = "")
     batches <- grep("^\\[INFO\\] Recovery pak: ", output, value = TRUE)
     requests <- strsplit(sub("^\\[INFO\\] Recovery pak: ", "", batches), ", ", fixed = TRUE)
     stopifnot(!anyDuplicated(vapply(requests, function(pkgs) paste(sort(pkgs), collapse = ","), "")))
-    if (mode %in% c("staged", "prewarm"))
+    stopifnot(!anyDuplicated(grep("^\\[INFO\\] Relaxed (pak|native renv): ", output, value = TRUE)))
+    if (mode == "staged")
         stopifnot(pak_calls <= 15L, case != "consistent" || pak_calls == 1L)
     if (case == "split") {
         if (mode == "prewarm-no-split") {
@@ -245,7 +280,7 @@ run <- function(case, lock, mode, cache = file.path(workspace, paste(case, mode,
                       all(grepl("dcDep", batches[grepl("dcRight", batches, fixed = TRUE)], fixed = TRUE)))
         }
     }
-    if (case == "shared" && mode %in% c("staged", "prewarm")) {
+    if (case == "shared" && mode == "staged") {
         native <- grep("^\\[INFO\\] Recovery native renv: ", output, value = TRUE)
         stopifnot(identical(native, "[INFO] Recovery native renv: dcLeft, dcDep"),
                   "[INFO] Pak metadata contradicts locked dependencies for: dcLeft" %in% output,
@@ -268,6 +303,24 @@ run <- function(case, lock, mode, cache = file.path(workspace, paste(case, mode,
     result <- grep("BENCH result:", output, fixed = TRUE, value = TRUE)
     stopifnot(length(result) == 1L)
     result
+}
+
+if (objectives) {
+    for (case in c("multiple", "variants", "unavailable")) {
+        warm <- run(case, cases[[case]], "prewarm")
+        native_warm <- run(case, cases[[case]], "native-prewarm")
+        runtime <- run(case, cases[[case]], "relaxed")
+        if (case == "unavailable") {
+            stopifnot(all(grepl("dcABefore=substituted@1.0.0", c(warm, native_warm), fixed = TRUE)),
+                      grepl("dcABefore=different@1.0.0", runtime, fixed = TRUE))
+        } else {
+            identities <- if (case == "multiple") 12L else 15L
+            stopifnot(all(lengths(regmatches(c(warm, native_warm), gregexpr("=exact", c(warm, native_warm), fixed = TRUE))) == identities),
+                      lengths(regmatches(runtime, gregexpr("=missing", runtime, fixed = TRUE))) == 15L - identities,
+                      grepl("dcDep@1.0.0,dcDep@2.0.0", warm, fixed = TRUE))
+        }
+    }
+    quit()
 }
 
 if (cran_warm || cran_cold) {
@@ -307,7 +360,7 @@ if (cran_warm || cran_cold) {
     invisible(run("cran", partial, "offline-staged", cache))
     before <- tools::md5sum(list.files(cache, recursive = TRUE, full.names = TRUE))
     Sys.setenv(RENV_BENCH_SHARED_CACHE = cache)
-    for (mode in c("staged", "bisect", "native", "renvvv"))
+    for (mode in c("staged", "bisect", "native", "renvvv", "relaxed"))
         invisible(run("cran", lock, paste0("mostly-", mode)))
     stopifnot(identical(before, tools::md5sum(list.files(cache, recursive = TRUE, full.names = TRUE))))
     quit()
@@ -341,8 +394,8 @@ cache_aware <- renv_cache_pak_cache_supported()
 if (cache_aware && !staged_only) {
     for (mode in c("staged", "bisect", "native", "prewarm")) {
         result <- run("shared", cases$shared, mode)
-        stopifnot(grepl("dcLeft=missing", result, fixed = TRUE),
-                  lengths(regmatches(result, gregexpr("=exact", result, fixed = TRUE))) == 9L)
+        stopifnot(lengths(regmatches(result, gregexpr("=exact", result, fixed = TRUE))) ==
+                  if (mode == "prewarm") 10L else 9L)
     }
     for (mode in intersect(c("staged", "bisect", "native", "renvvv"), modes)) {
         result <- run("multiple", cases$multiple, mode)
