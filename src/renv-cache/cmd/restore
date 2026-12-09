@@ -478,7 +478,7 @@ main() {
     pinned_renv="$(extract_renv_version_from_lock renv.lock)"
     if [ -n "$pinned_renv" ]; then
         RENV_TARGET_VERSION="$pinned_renv" Rscript -e "
-            actual <- as.character(packageVersion('renv'))
+            actual <- as.character(getNamespaceVersion('renv'))
             expected <- Sys.getenv('RENV_TARGET_VERSION')
             message('[INFO] Activated renv version: ', actual)
             if (!identical(actual, expected)) stop('Activated renv does not match the lockfile pin.')
