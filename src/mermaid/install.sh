@@ -282,7 +282,7 @@ setup_mermaid() {
         ' "$(readlink -f "$(command -v mmdc)")")"
         echo "[INFO] Installing Chrome Headless Shell for $USERNAME..."
         su -s /bin/bash - "$USERNAME" -c 'exec "$1" "$2" browsers install chrome-headless-shell' \
-            -- "$(command -v node)" "$puppeteer_cli"
+            -- puppeteer "$(command -v node)" "$puppeteer_cli"
     fi
 }
 
