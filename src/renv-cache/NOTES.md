@@ -54,22 +54,38 @@ The runner converts that exact Docker image. It verifies that build prewarming i
 
 ### Opt-in pak conflict recovery
 
-`renv-cache-restore --restore --pak --dev-renv --recover` tries the
-cache-aware pak restore, at most two pak sub-batches, then native renv
-for unresolved dependency groups. The feature checks locked versions and
-loads staged packages in fresh R sessions. It only adds absent packages
-and does not change the original lockfile or the analysis project's renv
-pin. Status 2 means the project is partial; working packages are retained.
+`renv-cache-restore --restore --pak --dev-renv --recover` tries a full
+cache-aware pak restore, then retries unresolved requests without roots
+whose solver diagnostic contradicts a locked dependency version. When no
+such conflict is identifiable, it bisects the unresolved package list.
+Every batch includes the full locked dependency closure of its requests;
+packages can retry separately even if they share a dependency. Each branch
+can split up to three times (at most eight leaf batches). Remaining packages
+fall back to native renv. Set
+`--recover-split-depth` at runtime or `pakRecoverySplitDepth` at build time to
+lower the limit; `0` goes straight from the full batch to native fallback.
+The feature checks recorded repository
+URLs, locked versions, and hard dependency version constraints (including
+`LinkingTo`), then loads staged packages in fresh R sessions. It publishes
+only absent packages, dependencies first, and rolls back additions from an
+attempt if a move or link fails. It does not change the original lockfile
+or analysis project's renv pin. Status 2 means the project is partial;
+unexpected provisioning errors fail rather than trigger more retries.
 
 Set `pakRecovery: true` with `usePak: true` and `devProvisioningRenv: true`
-to use the same policy for per-lockfile and unified image prewarming.
-Separate lockfiles can warm different dependency versions; the unified
-lockfile is only one library's snapshot, not the full cache inventory.
+to warm each lockfile in disposable libraries without publishing to the
+project. Separate lockfiles can warm competing dependency versions in one
+shared cache. A lockfile with only package failures does not prevent warming
+the others. A unified lockfile, if requested, is built separately and
+describes only the packages that fit its library, not the full cache.
+Use separate lockfiles for competing pins; recovery does not relax a lockfile
+to invent another dependency variant.
 Explicit `pkg` requests still use the existing installer. Recovery supports
 one named repository and repository records, not remote refs,
 `pkgExclude`/`--exclude`, updates, `--force-cache-version`, or image cache purging.
-Rejected staging attempts can still populate a cache entry. Native renv
-remains the default, and exact/reproducible restore is a separate operation.
+Packages without verifiable repository metadata are not accepted as exact.
+Rejected staging attempts can still populate a cache entry. Native renv remains
+the default, and exact/reproducible restore is a separate operation.
 
 This feature also installs a built-in CLI tool, `renv-cache-restore`, which serves as a robust wrapper around `renvvv::renvvv_restore()`. It handles environment activation, ensures the correct version of `renv` is synced, and provides advanced cache-targeting capabilities.
 

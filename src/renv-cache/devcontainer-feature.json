@@ -74,6 +74,12 @@
             "description": "Opt in to staged pak/native recovery when prewarming repository-only lockfiles. Requires usePak and devProvisioningRenv; not compatible with updates, exclusions or cache purging.",
             "default": false
         },
+        "pakRecoverySplitDepth": {
+            "type": "string",
+            "enum": ["0", "1", "2", "3"],
+            "description": "Maximum pak split rounds per unresolved branch when pakRecovery is enabled. Use 0 to go directly to native renv after the first pak attempt.",
+            "default": "3"
+        },
         "devProvisioningRenv": {
             "type": "boolean",
             "description": "Use an experimental, commit-pinned renv from a separate tool library for image provisioning. At runtime opt in with renv-cache-restore --dev-renv; select pak separately.",

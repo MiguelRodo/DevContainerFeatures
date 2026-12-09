@@ -1,86 +1,35 @@
 # renv-cache conflict benchmark (#328)
 
+Run on Linux with R, a C compiler and the feature's provisioning packages:
+
 ```sh
-Rscript --vanilla test/renv-cache/conflict-benchmark.R
+R_LIBS=/path/to/provisioning Rscript --vanilla test/renv-cache/conflict-benchmark.R
+R_LIBS=/path/to/provisioning Rscript --vanilla test/renv-cache/conflict-benchmark.R --cran-warm
+devcontainer features test --global-scenarios-only . --filter renv-cache-recovery
 ```
 
-Run on Linux with `renv`, `pak`, a C compiler, and optionally the released
-`renvvv`. Set `R_LIBS` to select the feature's provisioner library for a
-release-relevant run. The script creates a temporary CRAN-style repository and
-fresh project libraries. It compares native non-transactional renv, a full
-renv+pak batch, the direct hybrid prototype and the feature's staged
-recovery helper. It also runs renvvv when available.
-It verifies lockfile bytes and checks each installed package in a fresh R
-process, including a call into compiled code. The hybrid assumes the
-fixture's `Requirements` capture all hard dependencies; it is not a general
-restore strategy.
+The first command creates local source archives and fresh project libraries and caches. It checks lockfile bytes, executes installed packages in fresh processes (including compiled code), traces `renv::restore()` and `pak::pkg_install()`, and inventories the installed-package cache. `--staged-only` runs the core recovery cases. The separate CRAN workload prewarms the hard dependencies of ggplot2, R.utils, digest and jsonlite from a dated repository, then exercises them from a fresh library with network proxies disabled by pointing them at a closed port.
 
-The staged helper (`--staged-only` to test it separately) tries a full pak
-batch, at most two pak sub-batches, then one native attempt per unresolved
-dependency group. If native renv substitutes an independent pin, the prototype
-can try the pin alone once. Each attempt works in a disposable copy of the
-library. It admits only missing packages whose locked dependency closure
-matches and loads, and never replaces a package already in the live library.
-The fixture checks both a fresh library and one with the opposite dependency
-pin already in use. Staging protects the project library, not the common cache:
-a rejected attempt can still populate a cache entry, and the benchmark counts
-such entries separately from exact project packages.
+## What pak actually reports
 
-## Initial results
+We inspected **pak 0.11.2** and its bundled **pkgdepends 0.9.1.9000**. After resolving candidates, pkgdepends builds an integer program and asks [lpSolve to minimize its objective](https://github.com/r-lib/pak/blob/v0.11.2/src/library/pkgdepends/R/solve.R#L1034-L1058). It can return a failed solution with [attributed failure rows](https://github.com/r-lib/pak/blob/v0.11.2/src/library/pkgdepends/R/solve.R#L1584-L1792); these are an explanation for that solution, not a guaranteed minimal conflict set.
 
-Linux, non-root, R 4.6.2, renv 1.3.1, pak 0.11.2. renvvv was unavailable.
-This renv release does **not** have the feature's pinned pak cache
-integration. Zero pak cache entries below are not evidence about that
-integration.
+On the shared-dependency fixture, `proposal$get_solution()$failures` identified `dcLeft@1.0.0`, `failure_type = "dep-failed"`, `failure_down = "dcDep"`, with required version `== 1.0.0`. But [`pak::pkg_deps()`](https://github.com/r-lib/pak/blob/v0.11.2/R/package.R#L242-L275) calls `stop_for_solution_error()` before returning its table. That method [formats the failures into a message](https://github.com/r-lib/pak/blob/v0.11.2/src/library/pkgdepends/R/solve.R#L178-L195). The observed subprocess error carried no failure rows; a missing package had the same outer error class. [`pkg_deps_explain()`](https://github.com/r-lib/pak/blob/v0.11.2/R/deps-explain.R#L39-L41) also needs a successful solution.
 
-| Lockfile | Backend | Exact and loadable | Installed cache records (bytes) | Restore / pak calls | Seconds |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Consistent | Native | 4/4 | 4 (51,022) | 1 / 0 | 7.4 |
-| | Full pak | 4/4 | 0 | 1 / 1 | 10.3 |
-| | Hybrid | 4/4 | 0 | 1 / 1 | 12.8 |
-| | Staged | 4/4 | 0 | 1 / 1 | 15.7 |
-| Stale pin | Native | 3/4 | 4 (51,063) | 1 / 0 | 8.3 |
-| | Full pak | 0/4 | 0 | 1 / 1 | 2.9 |
-| | Hybrid | 3/4 | 2 (34,163) | 5 / 4 | 16.0 |
-| | Staged | 3/4 | 4 (68,044) | 5 / 3 | 23.2 |
-| Incompatible roots | Native | 4/5 | 4 (51,053) | 1 / 0 | 8.3 |
-| | Full pak | 0/5 | 0 | 1 / 1 | 4.9 |
-| | Hybrid | 4/5 | 2 (34,135) | 5 / 4 | 19.2 |
-| | Staged | 4/5 | 3 (42,597) | 5 / 3 | 19.7 |
-| Missing dependency and broken build | Native | 2/5 | 2 (16,897) | 1 / 0 | 5.2 |
-| | Full pak | 0/5 | 0 | 1 / 1 | 2.8 |
-| | Hybrid | 2/5 | 0 | 7 / 5 | 16.6 |
-| | Staged | 2/5 | 2 (16,897) | 6 / 3 | 32.2 |
+The feature neither calls private solver APIs nor solves again for diagnostics. A reported edge is a **partition hint only**: the package and version must match the request, the dependency must be in its lock record, and the reported constraint must contradict the locked version. Recovery retries the unaffected requests together and defers the incompatible root and requests that require it to native renv. Without a verified hint, it bisects by **unresolved package count**, to a maximum of three splits per branch. Every batch restores its complete locked dependency closure; shared dependencies can appear in both batches. Identical sets of records are not retried with the same backend. Acceptance is based on the staged library, not the solver message.
 
-These are single-run timings, excluding fixture creation and the separate
-`pak::pkg_deps()` calls. Counts record public restore and install calls, not
-each internal solver or compilation attempt. Installed cache inventory is
-not an exactness count: in the stale-pin case native renv repaired the
-dependency from `dcDep@1.0.0` to `2.0.0` despite `strict = TRUE` and
-`retry = FALSE`. The dependent loaded, but the repair was not an exact
-restore. A native retry must not be allowed to silently replace a pin or a
-working dependency in a live project. The staged run admitted the exact
-`dcDep@1.0.0` instead of taking the repair; it left `dcRight` unresolved because
-that package needs `2.0.0`. The two outcomes' equal 3/4 counts conceal which
-package was left out.
+## Controlled comparison
 
-The hybrid rescued unrelated packages from a failed pak batch, but did not
-beat one native restore on usable packages in these fixtures. It retried
-conflicting components and compiled the intentionally broken package with
-both backends. `pkg_deps()` returned `OK` rows for the consistent lockfile;
-for both an incompatible pin and missing metadata it threw errors with the
-same outer classes rather than returning rows with `FAILED` status. Those
-classes alone cannot identify a dependency conflict.
+Non-root Ubuntu x86_64, R 4.6.2, provisioning renv 1.3.1.9000 (`f7cc5022e8d17558d9f4fa4840365e8339a11964`), pak 0.11.2 and released renvvv 0.5.1. Each arm started with a cold installed-package cache. Timings are single observations, not performance thresholds.
 
-Independent native prewarming of the two consistent dependency variants
-retained `dcDep@1.0.0`, `dcDep@2.0.0`, `dcLeft@1.0.0`, and `dcRight@1.0.0`
-in one 68,286-byte cache. With both variants available, staged recovery kept
-the working `dcDep@1.0.0` and `dcLeft`, installed both unrelated packages,
-and left `dcRight` unresolved (4 restore calls, 3 pak calls, 31.1 seconds).
-After removing access to the repository, each consistent project restored
-and loaded its own variant from links to the same cache.
+Eight otherwise independent packages share `dcDep >= 2.0.0`; a ninth (`dcLeft`) requires `dcDep == 1.0.0`. The lock pins `dcDep` at `2.0.0`. The bisection control uses the *same* recovery helper, staging, depth bound, exactness checks and fallback, with solver hints disabled.
 
-Not yet measured: the pinned cache-aware backend and released renvvv,
-non-root devcontainer integration, R 4.0, remote/source-ref collisions,
-exclusions, and updates. Repository-only recovery is opt-in and does not
-support the last three cases.
+| Runtime strategy | At locked version and usable | Restore calls / actual pak calls | Installed cache bytes | Seconds |
+|---|---:|---:|---:|---:|
+| Conflict-informed | 9/10 | 3 / 2 | 99,732 | 28.6 |
+| Recursive bisection | 9/10 | 7 / 6 | 99,720 | 34.1 |
+| Native renv | 9/10 | 1 / 0 | 95,771 | 9.6 |
+
+Pak's first batch failed. One conflict-informed retry installed all eight unaffected packages and the pinned dependency; only `dcLeft` and its required closure went to native fallback. The hint avoided four pak calls relative to bisection, **not** four extra installations or a better final package count. Native renv was fastest here. This is a reason to keep native as the default, not to replace its solver.
+
+Image prewarming and runtime publication are separate: cache-only attempts never publish a project library. The conflicting build inputs each include both roots but pin different dependency versions; neither pin is relaxed. A single inconsistent lockfile is **not** authority to invent an alternate version. At runtime, an existing opposite pin is retained and a partial restore is reported rather than silently switching versions. The feature scenario mounts over the source repository and disables container networking before exercising the installed CLI.

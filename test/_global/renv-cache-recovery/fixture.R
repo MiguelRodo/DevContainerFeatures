@@ -1,0 +1,73 @@
+conflict_fixture <- function(workspace, wide = FALSE) {
+    old <- setwd(workspace)
+    on.exit(setwd(old))
+    contrib <- file.path(workspace, "repo", "src", "contrib")
+    archive <- file.path(contrib, "Archive", "dcDep")
+    dir.create(archive, recursive = TRUE)
+    repo <- paste0("file://", file.path(workspace, "repo"))
+    imports_by_package <- list()
+    make <- function(name, version = "1.0.0", imports = NULL, c_body = NULL, directory = contrib) {
+        dir.create(file.path(name, "R"), recursive = TRUE, showWarnings = FALSE)
+        writeLines(c(paste("Package:", name), paste("Version:", version),
+                     "Title: Test Fixture", "Description: Synthetic provisioning fixture.",
+                     "Author: Fixture Author", "Maintainer: Fixture Author <fixture@example.invalid>",
+                     "License: CC0", if (!is.null(imports)) paste("Imports:", imports)),
+                   file.path(name, "DESCRIPTION"))
+        dep <- sub(" .*", "", imports)
+        imports_by_package[[name]] <<- dep
+        writeLines(c("export(fixture)", if (length(dep)) paste0("import(", dep, ")"),
+                     if (!is.null(c_body)) paste0("useDynLib(", name, ")")), file.path(name, "NAMESPACE"))
+        body <- if (!is.null(c_body)) '.Call("fixture_version")' else
+            if (length(dep)) sprintf('{ %s::fixture(); "%s" }', dep, version) else shQuote(version)
+        writeLines(paste("fixture <- function()", body), file.path(name, "R", "fixture.R"))
+        if (!is.null(c_body)) {
+            dir.create(file.path(name, "src"), showWarnings = FALSE)
+            writeLines(c("#include <Rinternals.h>", c_body), file.path(name, "src", "fixture.c"))
+        }
+        stopifnot(system2(file.path(R.home("bin"), "R"), c("CMD", "build", "--no-build-vignettes", name),
+                          stdout = FALSE, stderr = FALSE) == 0L)
+        tarball <- paste0(name, "_", version, ".tar.gz")
+        stopifnot(file.rename(tarball, file.path(directory, tarball)))
+    }
+    for (v in c("1.0.0", "2.0.0"))
+        make("dcDep", v, c_body = sprintf('SEXP fixture_version(void) { return mkString("%s"); }', v),
+             directory = if (v == "1.0.0") archive else contrib)
+    make("dcABefore")
+    make("dcZAfter")
+    make("dcLeft", imports = "dcDep (== 1.0.0)")
+    make("dcRight", imports = "dcDep (== 2.0.0)")
+    make("dcBlocked", imports = "dcMissing")
+    make("dcBroken", c_body = '#error "intentional fixture compilation failure"')
+    extra <- if (wide) sprintf("dcTree%02d", seq_len(12L)) else character()
+    for (i in seq_along(extra))
+        make(extra[[i]], imports = if (i <= 3L) "dcRight (>= 1.0)" else
+            paste(extra[[(i - 1L) %/% 3L]], "(>= 1.0)"))
+    split_packages <- c("dcCFree", "dcDFree", "dcYFree")
+    shared <- sprintf("dcShare%02d", seq_len(8L))
+    if (wide) {
+        for (pkg in split_packages)
+            make(pkg)
+        for (pkg in shared)
+            make(pkg, imports = "dcDep (>= 2.0.0)")
+    }
+    tools::write_PACKAGES(contrib)
+
+    lock <- function(pkgs, dep_version = "2.0.0") {
+        records <- setNames(lapply(pkgs, function(pkg) {
+            deps <- imports_by_package[[pkg]]
+            list(Package = pkg, Version = if (pkg == "dcDep") dep_version else "1.0.0",
+                 Source = "Repository", Repository = "CRAN", Requirements = if (length(deps)) deps else "R")
+        }), pkgs)
+        list(R = list(Version = as.character(getRversion()), Repositories = c(CRAN = repo)), Packages = records)
+    }
+    consistent <- c("dcABefore", "dcDep", "dcRight", "dcZAfter")
+    list(consistent = lock(consistent), stale_pin = lock(consistent, "1.0.0"),
+         incompatible = lock(c(consistent, "dcLeft")),
+         failures = lock(c("dcABefore", "dcMissing", "dcBlocked", "dcBroken", "dcZAfter")),
+         left = lock(c("dcDep", "dcLeft"), "1.0.0"), right = lock(c("dcDep", "dcRight")),
+         build_left = lock(c("dcDep", "dcLeft", "dcRight", "dcMissing"), "1.0.0"),
+         build_right = lock(c(consistent, "dcLeft", "dcMissing")),
+         wide = lock(c(consistent, extra)),
+         split = lock(c(consistent, split_packages, "dcAMissing", "dcNMissing")),
+         shared = lock(c("dcDep", "dcLeft", shared)))
+}

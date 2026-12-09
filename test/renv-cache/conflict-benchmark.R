@@ -7,11 +7,17 @@ if (length(args) && args[[1L]] == "load") {
     .libPaths(args[[2L]], include.site = FALSE)
     pkg <- args[[3L]]
     stopifnot(as.character(packageVersion(pkg, lib.loc = args[[2L]])) == args[[4L]])
-    stopifnot(identical(getExportedValue(pkg, "fixture")(), args[[4L]]))
+    loadNamespace(pkg, lib.loc = args[[2L]])
+    if (startsWith(pkg, "dc"))
+        stopifnot(identical(getExportedValue(pkg, "fixture")(), args[[4L]]))
     quit()
 }
 
 measure <- function(mode, cache) {
+    online <- identical(mode, "cran-prewarm")
+    split_depth <- if (mode == "prewarm-no-split") 0L else 3L
+    if (online || mode == "prewarm-no-split")
+        mode <- "prewarm"
     tools_library <- .libPaths()
     loadNamespace("renv")
     loadNamespace("pak")
@@ -25,13 +31,16 @@ measure <- function(mode, cache) {
                PKG_PACKAGE_CACHE_DIR = file.path(getwd(), "pak-downloads"),
                PKG_PLATFORMS = "source", PKG_USE_BIOCONDUCTOR = "false",
                PKG_SYSREQS = "false", PKG_SYSREQS_DB_UPDATE = "false", PKG_HTTP_RETRY = "false")
-    proxy <- "http://127.0.0.1:9"
-    Sys.setenv(TERM = "dumb", http_proxy = proxy, https_proxy = proxy, HTTP_PROXY = proxy,
-               HTTPS_PROXY = proxy, ALL_PROXY = proxy, no_proxy = "", NO_PROXY = "")
+    Sys.setenv(TERM = "dumb")
+    if (!online) {
+        proxy <- "http://127.0.0.1:9"
+        Sys.setenv(http_proxy = proxy, https_proxy = proxy, HTTP_PROXY = proxy,
+                   HTTPS_PROXY = proxy, ALL_PROXY = proxy, no_proxy = "", NO_PROXY = "")
+    }
     offline <- startsWith(mode, "offline-")
     if (offline)
         mode <- sub("^offline-", "", mode)
-    options(Ncpus = 1L, timeout = 5, renv.consent = TRUE)
+    options(Ncpus = 1L, timeout = if (online) 120L else 5L, renv.consent = TRUE)
     renv::load(project = getwd(), quiet = TRUE)
     .libPaths(c(.libPaths(), tools_library))
     lock <- renv::lockfile_read("renv.lock")
@@ -81,34 +90,19 @@ measure <- function(mode, cache) {
             TRUE
         }, error = report_error)
     }
-    components <- function(roots) {
-        groups <- list()
-        for (pkg in roots) {
-            closure <- resolve(pkg)
-            overlap <- vapply(groups, function(group) any(group %in% closure), FALSE)
-            groups <- c(groups[!overlap], list(unique(c(unlist(groups[overlap]), closure))))
-        }
-        groups
-    }
     elapsed <- system.time({
         if (mode == "renvvv") {
             tryCatch(renvvv::renvvv_restore(prefer_binaries = FALSE, ncpus = 1L,
                                              args_restore = list(strict = TRUE, retry = FALSE)), error = report_error)
-        } else if (mode == "staged") {
-            source(file.path(dirname(script), "..", "..", "src", "renv-cache", "scripts", "recovery.R"))
-            recovery <- renv_cache_recover("renv.lock")
-        } else if (!restore(mode != "native") && mode == "hybrid") {
-            # Test-only oracle: these synthetic lockfiles have complete hard dependency records.
-            # Merge overlapping closures and retry each independent component at most once per backend.
-            groups <- components(pkgs)
-            for (group in groups) {
-                if (all(status(group) == "exact"))
-                    next
-                if (length(groups) > 1L)
-                    restore(TRUE, group)
-                if (any(status(group) != "exact"))
-                    restore(FALSE, group)
-            }
+        } else if (mode %in% c("staged", "bisect", "prewarm")) {
+            source(file.path(dirname(script), "..", "..", "src", "renv-cache", "scripts", "recovery.R"), local = TRUE)
+            # Control arm: same staging, split limit, cache and fallback; change only the hint.
+            if (mode == "bisect")
+                renv_cache_pak_conflicts <- function(...) character()
+            recovery <- if (mode == "prewarm") renv_cache_prewarm("renv.lock", split_depth = split_depth) else
+                renv_cache_recover("renv.lock")
+        } else {
+            restore(mode != "native")
         }
     })[["elapsed"]]
     if (mode == "pak" && !offline) {
@@ -122,7 +116,11 @@ measure <- function(mode, cache) {
     }
     stopifnot(identical(before, tools::md5sum("renv.lock")))
     result <- status(pkgs)
-    if (mode == "staged")
+    if (mode == "prewarm") {
+        stopifnot(all(result == "missing"))
+        result <- recovery
+    }
+    if (mode %in% c("staged", "bisect"))
         stopifnot(identical(result, recovery), !file.exists(file.path(library, ".renv-cache-recovery")),
                   identical(Sys.getenv("RENV_CONFIG_PAK_ENABLED"), "FALSE"))
     if (file.exists("seeded")) {
@@ -135,6 +133,14 @@ measure <- function(mode, cache) {
         stopifnot(all(result == "exact"))
         installed <- normalizePath(file.path(library, pkgs), mustWork = TRUE)
         stopifnot(all(startsWith(installed, paste0(normalizePath(cache, mustWork = TRUE), "/"))))
+        if ("ggplot2" %in% pkgs) {
+            .libPaths(library, include.site = FALSE)
+            plot <- ggplot2::ggplot(mtcars, ggplot2::aes(mpg, disp)) + ggplot2::geom_point()
+            stopifnot(nrow(ggplot2::ggplot_build(plot)$data[[1L]]) == nrow(mtcars),
+                      length(digest::digest(mtcars)) == 1L,
+                      identical(jsonlite::fromJSON('{"fixture":true}')$fixture, TRUE),
+                      R.utils::isAbsolutePath("/tmp"))
+        }
     }
     cache_dir <- renv::paths$cache()
     files <- list.files(cache_dir, recursive = TRUE, full.names = TRUE)
@@ -148,7 +154,8 @@ measure <- function(mode, cache) {
 }
 
 staged_only <- identical(args, "--staged-only")
-if (length(args) && !staged_only) {
+cran_warm <- identical(args, "--cran-warm")
+if (length(args) && !staged_only && !cran_warm) {
     script <- args[[3L]]
     measure(args[[1L]], args[[2L]])
     quit()
@@ -160,58 +167,10 @@ script <- normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(), valu
 workspace <- tempfile("renv-conflicts-")
 dir.create(workspace, mode = "0700")
 setwd(workspace)
-contrib <- file.path(workspace, "repo", "src", "contrib")
-archive <- file.path(contrib, "Archive", "dcDep")
-dir.create(archive, recursive = TRUE)
-repo <- paste0("file://", file.path(workspace, "repo"))
-
-make_package <- function(name, version = "1.0.0", imports = NULL, c_body = NULL, directory = contrib) {
-    dir.create(file.path(name, "R"), recursive = TRUE, showWarnings = FALSE)
-    writeLines(c(paste("Package:", name), paste("Version:", version),
-                 "Title: Test Fixture", "Description: Synthetic provisioning fixture.",
-                 "Author: Fixture Author", "Maintainer: Fixture Author <fixture@example.invalid>",
-                 "License: CC0", if (!is.null(imports)) paste("Imports:", imports)),
-               file.path(name, "DESCRIPTION"))
-    dep <- sub(" .*", "", imports)
-    writeLines(c("export(fixture)", if (length(dep)) paste0("import(", dep, ")"),
-                 if (!is.null(c_body)) paste0("useDynLib(", name, ")")), file.path(name, "NAMESPACE"))
-    body <- if (!is.null(c_body)) '.Call("fixture_version")' else
-        if (length(dep)) sprintf('{ %s::fixture(); "%s" }', dep, version) else shQuote(version)
-    writeLines(paste("fixture <- function()", body), file.path(name, "R", "fixture.R"))
-    if (!is.null(c_body)) {
-        dir.create(file.path(name, "src"), showWarnings = FALSE)
-        writeLines(c("#include <Rinternals.h>", c_body), file.path(name, "src", "fixture.c"))
-    }
-    stopifnot(system2(file.path(R.home("bin"), "R"), c("CMD", "build", "--no-build-vignettes", name),
-                      stdout = FALSE, stderr = FALSE) == 0L)
-    tarball <- paste0(name, "_", version, ".tar.gz")
-    stopifnot(file.rename(tarball, file.path(directory, tarball)))
-}
-
-for (v in c("1.0.0", "2.0.0"))
-    make_package("dcDep", v, c_body = sprintf('SEXP fixture_version(void) { return mkString("%s"); }', v),
-                 directory = if (v == "1.0.0") archive else contrib)
-make_package("dcABefore")
-make_package("dcZAfter")
-make_package("dcLeft", imports = "dcDep (== 1.0.0)")
-make_package("dcRight", imports = "dcDep (== 2.0.0)")
-make_package("dcBlocked", imports = "dcMissing")
-make_package("dcBroken", c_body = '#error "intentional fixture compilation failure"')
-tools::write_PACKAGES(contrib)
-
-lockfile <- function(pkgs, dep_version = "2.0.0") {
-    records <- setNames(lapply(pkgs, function(pkg) {
-        requires <- switch(pkg, dcLeft = "dcDep", dcRight = "dcDep", dcBlocked = "dcMissing", "R")
-        list(Package = pkg, Version = if (pkg == "dcDep") dep_version else "1.0.0",
-             Source = "Repository", Repository = "CRAN", Requirements = requires)
-    }), pkgs)
-    list(R = list(Version = as.character(getRversion()), Repositories = c(CRAN = repo)), Packages = records)
-}
-cases <- list(consistent = lockfile(c("dcABefore", "dcDep", "dcRight", "dcZAfter")),
-              stale_pin = lockfile(c("dcABefore", "dcDep", "dcRight", "dcZAfter"), "1.0.0"),
-              incompatible = lockfile(c("dcABefore", "dcDep", "dcLeft", "dcRight", "dcZAfter")),
-              failures = lockfile(c("dcABefore", "dcMissing", "dcBlocked", "dcBroken", "dcZAfter")))
-modes <- c("native", "pak", "hybrid", "staged")
+source(file.path(dirname(script), "..", "_global", "renv-cache-recovery", "fixture.R"))
+if (!cran_warm)
+    cases <- conflict_fixture(workspace, wide = !staged_only)
+modes <- c("native", "pak", "bisect", "staged")
 has_renvvv <- requireNamespace("renvvv", quietly = TRUE)
 if (has_renvvv)
     modes <- c(modes, "renvvv")
@@ -221,11 +180,7 @@ cat(R.version.string, "; renv ", as.character(packageVersion("renv")), "; pak ",
     as.character(packageVersion("pak")), "; renvvv ",
     if (has_renvvv) as.character(packageVersion("renvvv")) else "unavailable (skipped)", "\n", sep = "")
 source(file.path(dirname(script), "..", "..", "src", "renv-cache", "scripts", "recovery.R"))
-unsupported <- cases$consistent
-unsupported$Packages$dcRight$Source <- "GitHub"
-renv::lockfile_write(unsupported, "unsupported.lock")
-error <- tryCatch(renv_cache_recover("unsupported.lock"), error = identity)
-stopifnot(inherits(error, "error"), grepl("locked dependencies: dcRight", conditionMessage(error)))
+source(file.path(dirname(script), "..", "..", "src", "renv-cache", "scripts", "pak.R"))
 
 run <- function(case, lock, mode, cache = file.path(workspace, paste(case, mode, "cache", sep = "-")),
                 seed = NULL) {
@@ -246,19 +201,104 @@ run <- function(case, lock, mode, cache = file.path(workspace, paste(case, mode,
     pak_calls <- sum(startsWith(output, "BENCH pak:"))
     cat("BENCH call counts: restore=", sum(startsWith(output, "BENCH restore:")),
         "; pak=", pak_calls, "\n", sep = "")
-    if (mode == "staged")
-        stopifnot(pak_calls <= 3L, case != "consistent" || pak_calls == 1L)
+    batches <- grep("^\\[INFO\\] Recovery pak: ", output, value = TRUE)
+    requests <- strsplit(sub("^\\[INFO\\] Recovery pak: ", "", batches), ", ", fixed = TRUE)
+    stopifnot(!anyDuplicated(vapply(requests, function(pkgs) paste(sort(pkgs), collapse = ","), "")))
+    if (mode %in% c("staged", "prewarm"))
+        stopifnot(pak_calls <= 15L, case != "consistent" || pak_calls == 1L)
+    if (case == "split") {
+        if (mode == "prewarm-no-split") {
+            stopifnot(length(batches) == 1L)
+        } else {
+            stopifnot(length(batches) == 11L,
+                      all(paste0("[INFO] Recovery pak: ", c("dcAMissing", "dcNMissing")) %in% batches),
+                      all(grepl("dcDep", batches[grepl("dcRight", batches, fixed = TRUE)], fixed = TRUE)))
+        }
+    }
+    if (case == "shared" && mode %in% c("staged", "prewarm")) {
+        native <- grep("^\\[INFO\\] Recovery native renv: ", output, value = TRUE)
+        stopifnot(identical(native, "[INFO] Recovery native renv: dcLeft, dcDep"),
+                  "[INFO] Pak reported locked dependency conflicts for: dcLeft" %in% output,
+                  length(batches) == 2L, !"dcLeft" %in% requests[[2L]],
+                  all(sprintf("dcShare%02d", seq_len(8L)) %in% requests[[2L]]),
+                  all(grepl("dcDep", batches, fixed = TRUE)))
+    }
+    if (mode == "offline-staged")
+        stopifnot(pak_calls == 0L)
     result <- grep("BENCH result:", output, fixed = TRUE, value = TRUE)
     stopifnot(length(result) == 1L)
     result
 }
 
-for (case in names(cases))
+if (cran_warm) {
+    stopifnot(renv_cache_pak_cache_supported())
+    repository <- "https://packagemanager.posit.co/cran/2026-11-24"
+    db <- utils::available.packages(repos = repository, type = "source")
+    roots <- c("ggplot2", "R.utils", "digest", "jsonlite")
+    hard <- c("Depends", "Imports", "LinkingTo")
+    base <- rownames(utils::installed.packages(lib.loc = .Library, priority = c("base", "recommended")))
+    packages <- roots
+    repeat {
+        deps <- tools::package_dependencies(packages, db = db, which = hard)
+        needed <- union(packages, setdiff(unlist(deps), base))
+        if (identical(packages, needed))
+            break
+        packages <- needed
+    }
+    stopifnot(length(packages) >= 16L, all(packages %in% rownames(db)))
+    records <- setNames(lapply(packages, function(pkg)
+        list(Package = pkg, Version = db[pkg, "Version"], Source = "Repository",
+             Repository = "CRAN", Requirements = deps[[pkg]])), packages)
+    lock <- list(R = list(Version = as.character(getRversion()), Repositories = c(CRAN = repository)),
+                 Packages = records)
+    cache <- file.path(workspace, "cran-cache")
+    warmed <- run("cran", lock, "cran-prewarm", cache)
+    stopifnot(!grepl("=missing|=unusable|=different@|=unverified", warmed))
+    invisible(run("cran", lock, "offline-staged", cache))
+    quit()
+}
+
+unsupported <- cases$consistent
+unsupported$Packages$dcRight$Source <- "GitHub"
+renv::lockfile_write(unsupported, "unsupported.lock")
+error <- tryCatch(renv_cache_recover("unsupported.lock"), error = identity)
+stopifnot(inherits(error, "error"), grepl("locked dependencies: dcRight", conditionMessage(error)))
+stopifnot(!renv_cache_package_error(simpleError("failed to create project lock"), FALSE, "dcRight"),
+          !renv_cache_package_error(simpleError("cannot start pak subprocess"), TRUE, "dcRight"))
+publication <- file.path(workspace, "publication")
+stopifnot(dir.create(publication))
+paths <- file.path(publication, c("stage-dependency", "stage-dependent", "preexisting"))
+stopifnot(all(file.create(paths)))
+dest <- file.path(publication, c("dependency", "dependent"))
+error <- tryCatch(renv_cache_publish(paths[1:2], dest, function(from, to) {
+    if (to == dest[[2L]])
+        return(FALSE)
+    file.rename(from, to)
+}), error = identity)
+stopifnot(inherits(error, "error"), !any(file.exists(dest)), all(file.exists(paths[2:3])))
+
+cache_aware <- renv_cache_pak_cache_supported()
+if (cache_aware && !staged_only) {
+    for (mode in c("staged", "bisect", "native", "prewarm")) {
+        result <- run("shared", cases$shared, mode)
+        stopifnot(grepl("dcLeft=missing", result, fixed = TRUE),
+                  lengths(regmatches(result, gregexpr("=exact", result, fixed = TRUE))) == 9L)
+    }
+    for (mode in c("prewarm", "prewarm-no-split")) {
+        result <- run("split", cases$split, mode)
+        stopifnot(lengths(regmatches(result, gregexpr("=missing", result, fixed = TRUE))) == 2L,
+                  lengths(regmatches(result, gregexpr("=exact", result, fixed = TRUE))) == 7L,
+                  all(vapply(c("dcAMissing", "dcNMissing"), function(pkg)
+                      grepl(paste0(pkg, "=missing"), result, fixed = TRUE), FALSE)))
+    }
+}
+
+for (case in c("consistent", "stale_pin", "incompatible", "failures"))
     for (mode in modes) {
         result <- run(case, cases[[case]], mode)
         if (case == "consistent")
             stopifnot(!grepl("=missing|=unusable|=different@", result))
-        if (mode %in% c("hybrid", "staged"))
+        if (mode %in% c("bisect", "staged"))
             stopifnot(grepl("dcABefore=exact", result), grepl("dcZAfter=exact", result))
         if (mode == "staged") {
             if (case == "stale_pin")
@@ -273,13 +313,30 @@ for (case in names(cases))
     }
 
 shared_cache <- file.path(workspace, "shared-cache")
-left <- lockfile(c("dcDep", "dcLeft"), "1.0.0")
-right <- lockfile(c("dcDep", "dcRight"))
-invisible(run("warm-left", left, "native", shared_cache))
-invisible(run("warm-right", right, "native", shared_cache))
-seed <- file.path(workspace, "warm-left-native", "library")
+left <- cases$left
+right <- cases$right
+if (cache_aware) {
+    for (pkg in c("dcLeft", "dcRight")) {
+        warm <- if (pkg == "dcLeft") cases$build_left else cases$build_right
+        result <- run(paste("warm", pkg, sep = "-"), warm, "prewarm", shared_cache)
+        stopifnot(grepl("dcDep=exact", result), grepl(paste0(pkg, "=exact"), result),
+                  grepl("dcMissing=missing", result))
+    }
+    stopifnot(grepl("dcDep@1.0.0,dcDep@2.0.0", result, fixed = TRUE))
+    if (!staged_only) {
+        result <- run("wide", cases$wide, "prewarm", shared_cache)
+        stopifnot(grepl("dcTree12=exact", result), !grepl("=missing", result))
+    }
+} else {
+    invisible(run("warm-left", left, "native", shared_cache))
+    invisible(run("warm-right", right, "native", shared_cache))
+}
+stopifnot(file.rename(file.path(workspace, "repo"), file.path(workspace, "disabled-repo")))
+offline <- if (cache_aware) "offline-staged" else "offline-native"
+invisible(run("left", left, offline, shared_cache))
+invisible(run("right", right, offline, shared_cache))
+seed <- file.path(workspace, paste("left", offline, sep = "-"), "library")
 result <- run("existing-library", cases$incompatible, "staged", shared_cache, seed)
 stopifnot(grepl("dcABefore=exact", result), grepl("dcZAfter=exact", result))
-stopifnot(file.rename(file.path(workspace, "repo"), file.path(workspace, "disabled-repo")))
-invisible(run("left", left, "offline-native", shared_cache))
-invisible(run("right", right, "offline-native", shared_cache))
+if (cache_aware && !staged_only)
+    invisible(run("wide", cases$wide, "offline-staged", shared_cache))

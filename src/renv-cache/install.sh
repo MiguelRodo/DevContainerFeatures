@@ -39,6 +39,7 @@ RESTORE="${RESTORE:-true}"
 UPDATE="${UPDATE:-false}"
 USE_PAK="${USEPAK:-false}"
 PAK_RECOVERY="${PAKRECOVERY:-false}"
+PAK_RECOVERY_SPLIT_DEPTH="${PAKRECOVERYSPLITDEPTH-3}"
 DEV_PROVISIONING_RENV="${DEVPROVISIONINGRENV:-false}"
 LOCKFILE_DIR="${LOCKFILEDIR:-"/usr/local/share/renv-cache/lockfiles"}"
 DEBUG_RENV="${DEBUGRENV:-false}"
@@ -113,6 +114,10 @@ if [ "$PAK_RECOVERY" != "true" ] && [ "$PAK_RECOVERY" != "false" ]; then
     echo "[ERROR] pakRecovery must be true or false."
     exit 1
 fi
+case "$PAK_RECOVERY_SPLIT_DEPTH" in
+    [0-3]) ;;
+    *) echo "[ERROR] pakRecoverySplitDepth must be an integer from 0 to 3." >&2; exit 1 ;;
+esac
 if [ "$PAK_RECOVERY" = "true" ] &&
     { [ "$USE_PAK" != "true" ] || [ "$DEV_PROVISIONING_RENV" != "true" ] ||
       [ "$RESTORE" != "true" ] || [ "$UPDATE" = "true" ] ||
@@ -375,9 +380,7 @@ process_lockfile_dir() {
 
     # Construct the robust renvvv command based on feature options
     if [ "$PAK_RECOVERY" = "true" ]; then
-        R_CMD="$RECOVER_LOCKFILE
-            if (length(result) && !any(result == 'exact')) stop('Pak recovery found no usable locked packages.')
-        "
+        R_CMD="$RECOVERY_SETUP renv_cache_prewarm(split_depth = $PAK_RECOVERY_SPLIT_DEPTH)"
     elif [ "$RESTORE" = "true" ] && [ "$UPDATE" = "true" ]; then
         R_CMD="renvvv::renvvv_restore_and_update(skip = $PROVISIONING_SKIP)"
     elif [ "$UPDATE" = "true" ]; then
@@ -547,10 +550,9 @@ cp scripts/lockfile.R /usr/local/share/renv-cache/lockfile.R
 chmod 644 /usr/local/share/renv-cache/lockfile.R
 install -m 0644 scripts/check-paths.R /usr/local/share/renv-cache/check-paths.R
 install -m 644 scripts/recovery.R /usr/local/share/renv-cache/recovery.R
-RECOVER_LOCKFILE="
+RECOVERY_SETUP="
     if (!renv::config\\\$pak.enabled()) stop('Pak recovery requires compatible cache-aware renv and pak.')
     source('/usr/local/share/renv-cache/recovery.R')
-    result <- renv_cache_recover()
 "
 
 # 1. Fetch Dynamic Repositories (Downloads renv.lock directly via GitHub API)
@@ -712,7 +714,7 @@ if [ "$CREATE_UNIFIED_LOCKFILE" = "true" ]; then
                 cp "$lf" renv.lock
                 chown "${USERNAME}:${USERNAME}" renv.lock
                 if [ "$PAK_RECOVERY" = "true" ]; then
-                    run_rscript "$RECOVER_LOCKFILE" "$USE_PAK" provision
+                    run_rscript "$RECOVERY_SETUP renv_cache_recover(split_depth = $PAK_RECOVERY_SPLIT_DEPTH)" "$USE_PAK" provision
                 else
                     run_rscript "renvvv::renvvv_restore(skip = $PROVISIONING_SKIP, args_restore = list(clean = FALSE))" "$USE_PAK" provision
                 fi

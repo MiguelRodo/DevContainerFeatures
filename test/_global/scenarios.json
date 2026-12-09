@@ -81,6 +81,23 @@
             }
         }
     },
+    "renv-cache-recovery": {
+        "build": {
+            "dockerfile": "Dockerfile"
+        },
+        "remoteUser": "rstudio",
+        "runArgs": ["--network=none", "--tmpfs=/opt/recovery-fixture/repo"],
+        "features": {
+            "renv-cache": {
+                "restore": true,
+                "usePak": true,
+                "devProvisioningRenv": true,
+                "pakRecovery": true,
+                "createUnifiedLockfile": "false",
+                "installSystemRequirements": false
+            }
+        }
+    },
     "github-tokens": {
         "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
         "features": {

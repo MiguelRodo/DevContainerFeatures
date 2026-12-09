@@ -98,18 +98,6 @@ check "warm restore selected pak" grep -Fq "pak requested with renv 1.3.1.9000 a
 assert_image_packages
 assert_workspace
 
-for pkg in tinytest digest R.utils R.oo R.methodsS3; do
-    rm -- "$library_dir/$pkg"
-done
-offline renv-cache-restore --restore --pak --dev-renv --recover > recovery.log 2>&1 || { cat recovery.log; exit 1; }
-cat recovery.log
-check "recovery successfully provisions a consistent lockfile in one attempt" \
-    test "$(grep -cF '[INFO] Recovery pak:' recovery.log)" -eq 1
-check "cache-first recovery does not fall back to native or rebuild" \
-    bash -c '! grep -Eq "Recovery native renv:|built from source" recovery.log'
-assert_image_packages
-assert_workspace
-
 mv -- "$library_dir" "$library_dir.pak"
 mkdir -- "$library_dir"
 cp -a -- "$library_dir.pak/renv" "$library_dir/"

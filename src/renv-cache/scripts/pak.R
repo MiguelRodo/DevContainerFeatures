@@ -44,7 +44,7 @@ renv_cache_set_profile <- function(project) {
         Sys.setenv(RENV_PROFILE = profile)
 }
 
-renv_cache_load_dev <- function(isolate = FALSE) {
+renv_cache_load_dev <- function(isolate = FALSE, recover = FALSE) {
     tools_library <- "/usr/local/share/renv-cache/provisioning"
     revision <- "f7cc5022e8d17558d9f4fa4840365e8339a11964"
     stamp <- file.path(tools_library, "renv", "REVISION")
@@ -64,6 +64,8 @@ renv_cache_load_dev <- function(isolate = FALSE) {
         if (!grepl("^[A-Za-z0-9_-]*$", Sys.getenv("RENV_PROFILE")))
             stop("Unsupported renv profile name for isolated provisioning.")
         lock <- renv::lockfile_read(renv::paths$lockfile(project = project))
+        if (recover && !is.null(lock$Python))
+            stop("Pak recovery does not support Python lockfile sections.", call. = FALSE)
         pin <- lock$Packages$renv$Version
         if (getRversion() >= "4.4.0" && length(pin) && numeric_version(pin) < "1.1.0" &&
             all(is.na(Sys.getenv(c("RENV_PATHS_PREFIX", "RENV_PATHS_PREFIX_AUTO"), unset = NA)))) {
