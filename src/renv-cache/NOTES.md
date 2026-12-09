@@ -109,7 +109,8 @@ Run `renv::snapshot()` to record the results deliberately.
 * `-e, --exclude <pkg1,pkg2>`: Temporarily skip specific packages during the restoration process.
 * `-p, --pak`: Request pak for this restore/update. The command falls back to
   native renv if the selected renv lacks installed-package cache support for
-  pak (including release 1.3.1), or if a compatible pak is unavailable.
+  pak (including release 1.3.1), or if a compatible pak is unavailable. It
+  does not rehash the shared cache, which can break other projects' links.
 * `--dev-renv`: Use the experimental provisioning renv installed by the
   `devProvisioningRenv` feature option for exact R package restores. It uses
   a copy of the lockfile and skips the project's renv package. Ordinary R
@@ -310,12 +311,12 @@ configuration and bootstrap errors should not be treated as package failures.
 
 | Path | Backend and error policy |
 | --- | --- |
-| Build bootstrap | `remotes::install_github` installs the latest renvvv release globally; project-local bootstrap uses R-universe and currently only warns on failure. These sources can resolve different versions. |
+| Build bootstrap | Installs the published renvvv 0.5.1 archive globally without a GitHub Releases API lookup; build project-local bootstrap uses R-universe and currently only warns on failure. These sources can resolve different versions. |
 | Build, per lockfile | `renvvv_restore`, `renvvv_update`, or `renvvv_restore_and_update`; an uncaught R error stops the build. Exclusions are recursively removed from the copied lockfile first. |
 | Build, explicit `pkg` | `renvvv_install`; the surrounding `try()` currently also suppresses unexpected errors. Explicit packages are not filtered by the lockfile exclusion step. |
 | Build, unified project | Each lockfile uses `renvvv_restore(clean = FALSE)`, explicit packages use `renvvv_install`, optional update uses `renvvv_update`, and `renv::snapshot` writes the unified snapshots. Explicit-install errors are currently wrapped in `try()`. |
 | Post-create/start | The feature registers a generated post-create command, but currently does not add package provisioning to it; no start hook is registered. |
-| `renv-cache-restore` | Uses renvvv restore/update with the exclusion list. Bootstrap/activation precede provisioning; uncaught renvvv errors stop the command, although some bootstrap and activation errors are currently warnings. Runtime snapshots and backend selection are being addressed in #325 and #326. |
+| `renv-cache-restore` | The ordinary path verifies activation and the project renv pin before and after provisioning, and installs the same published archive if renvvv is missing. The opt-in `--dev-renv` path uses the separate provisioning renv and a scratch lockfile. Activation and uncaught provisioning errors are fatal; auxiliary package installation can still warn. No runtime snapshots are written. |
 | `renv-cache-init` | Uses `renv::init`, fatal `renv::dependencies(progress = FALSE, errors = "fatal")`, cache-version scanning, `renvvv_install`, then `renv::snapshot`. Dependency-discovery and provisioning errors stop the command; individual package failures are handled by renvvv. A snapshot of a partial environment is not proof of reproducibility. |
 | `renv-cache-copy-lockfile` | Copies a selected build snapshot; it does not provision packages. |
 
@@ -324,8 +325,9 @@ packages failed. Inspect its warnings and the actual project library rather
 than treating its return value or an init snapshot as proof of completeness.
 For exact restoration, use the project's pinned renv and `renv::restore()`
 with the unchanged lockfile, then verify the installed versions and status.
-The feature's CPU and binary preferences are not explicitly forwarded to
-renvvv; pak behavior and older-R compatibility are tracked in #325 and #326.
+CLI restore preserves the lockfile repositories rather than preferring a
+binary mirror. Pak behavior and broader older-R compatibility are tracked in
+#320 and #321.
 
 On the tested R 4.4.3 image, root and `rstudio` both saw global renv 1.3.1
 and renvvv 0.5.1. After a fresh non-root project activation, renv 1.3.1 was
