@@ -272,7 +272,7 @@ configuration and bootstrap errors should not be treated as package failures.
 | Build, unified project | Each lockfile uses `renvvv_restore(clean = FALSE)`, explicit packages use `renvvv_install`, optional update uses `renvvv_update`, and `renv::snapshot` writes the unified snapshots. Explicit-install errors are currently wrapped in `try()`. |
 | Post-create/start | The feature registers a generated post-create command, but currently does not add package provisioning to it; no start hook is registered. |
 | `renv-cache-restore` | Uses renvvv restore/update with the exclusion list. Bootstrap/activation precede provisioning; uncaught renvvv errors stop the command, although some bootstrap and activation errors are currently warnings. Runtime snapshots and backend selection are being addressed in #325 and #326. |
-| `renv-cache-init` | Uses `renv::init`, `renv::dependencies`, cache-version scanning, `renvvv_install`, then `renv::snapshot`. Unexpected discovery or provisioning errors stop the command; individual package failures are handled by renvvv. A snapshot of a partial environment is not proof of reproducibility. |
+| `renv-cache-init` | Uses `renv::init`, fatal `renv::dependencies(progress = FALSE, errors = "fatal")`, cache-version scanning, `renvvv_install`, then `renv::snapshot`. Dependency-discovery and provisioning errors stop the command; individual package failures are handled by renvvv. A snapshot of a partial environment is not proof of reproducibility. |
 | `renv-cache-copy-lockfile` | Copies a selected build snapshot; it does not provision packages. |
 
 `renvvv` 0.5.1 returns success after completing best-effort work even when

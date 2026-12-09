@@ -144,30 +144,72 @@ echo "🧪 Testing installed package functionality..."
 check "jsonlite can be loaded and used" Rscript -e "library(jsonlite); x <- toJSON(list(a=1, b=2)); if(is.null(x)) quit(status=1)"
 
 echo "🧪 Checking init error handling..."
-echo 'library(jsonlite)' > fixture.R
-cat >> "$TEST_PROJECT_DIR/renv/activate.R" <<'EOF'
-if (Sys.getenv("RENV_TEST_ERROR") == "discovery") {
-  trace("dependencies", where = asNamespace("renv"),
-        tracer = quote(stop("injected discovery failure")), print = FALSE)
-} else if (Sys.getenv("RENV_TEST_ERROR") == "install" &&
-           requireNamespace("renvvv", quietly = TRUE)) {
+DISCOVERY_DIR=$(mktemp -d /tmp/renv-cache-init-discovery.XXXXXX)
+cp "$ORIGINAL_LOCKFILE" "$DISCOVERY_DIR/renv.lock"
+printf 'if (TRUE {\n' > "$DISCOVERY_DIR/malformed.R"
+cp "$DISCOVERY_DIR/renv.lock" "$DISCOVERY_DIR/renv.lock.before"
+if renv-cache-init --directory "$DISCOVERY_DIR" > "$DISCOVERY_DIR/init-output" 2>&1; then
+    echo "[ERROR] init unexpectedly succeeded with malformed R"
+    cat "$DISCOVERY_DIR/init-output"
+    exit 1
+fi
+check "malformed R discovery fails init" grep -q "unexpected|unexpectedly|parse|fatal|error" "$DISCOVERY_DIR/init-output"
+check "discovery failure occurs before snapshot" bash -c \
+    '! grep -q "Phase 5: Snapshotting" "$1"' _ "$DISCOVERY_DIR/init-output"
+check "discovery failure preserves lockfile" cmp -s "$DISCOVERY_DIR/renv.lock" "$DISCOVERY_DIR/renv.lock.before"
+check "discovery failure leaves no targets artifact" bash -c \
+    '! find "$1" -name ".renv_init_targets" -print -quit | grep -q .' _ "$DISCOVERY_DIR"
+
+EMPTY_DIR=$(mktemp -d /tmp/renv-cache-init-empty.XXXXXX)
+printf 'answer <- 1 + 1\n' > "$EMPTY_DIR/empty.R"
+check "valid no-dependency project initializes" renv-cache-init --directory "$EMPTY_DIR" > "$EMPTY_DIR/init-output" 2>&1
+check "no-dependency project creates lockfile" test -f "$EMPTY_DIR/renv.lock"
+
+INSTALL_DIR=$(mktemp -d /tmp/renv-cache-init-install.XXXXXX)
+printf 'library(jsonlite)\n' > "$INSTALL_DIR/fixture.R"
+mkdir -p "$INSTALL_DIR/renv"
+cat > "$INSTALL_DIR/renv/activate.R" <<'EOF'
+if (requireNamespace("renvvv", quietly = TRUE)) {
   trace("renvvv_install", where = asNamespace("renvvv"),
         tracer = quote(stop("injected provisioning failure")), print = FALSE)
 }
 EOF
-for failure in discovery install; do
-    if RENV_TEST_ERROR="$failure" \
-        renv-cache-init --directory "$TEST_PROJECT_DIR" > "$TEST_PROJECT_DIR/init-output" 2>&1; then
-        echo "[ERROR] init unexpectedly succeeded after $failure failure"
-        cat "$TEST_PROJECT_DIR/init-output"
-        exit 1
-    fi
-    expected="$failure"
-    [ "$failure" != install ] || expected=provisioning
-    check "init reports $failure error" grep -q "injected $expected failure" "$TEST_PROJECT_DIR/init-output"
-    check "init does not snapshot or retry with renv after $failure error" bash -c \
-        '! grep -Eq "Phase 5: Snapshotting|fallback with standard renv" "$1"' _ "$TEST_PROJECT_DIR/init-output"
-done
+if renv-cache-init --directory "$INSTALL_DIR" > "$INSTALL_DIR/init-output" 2>&1; then
+    echo "[ERROR] init unexpectedly succeeded after provisioning failure"
+    cat "$INSTALL_DIR/init-output"
+    exit 1
+fi
+check "provisioning failure reports intended phase" grep -q "injected provisioning failure" "$INSTALL_DIR/init-output"
+check "provisioning failure occurs before snapshot" bash -c \
+    '! grep -q "Phase 5: Snapshotting" "$1"' _ "$INSTALL_DIR/init-output"
+check "provisioning failure leaves no targets artifact" bash -c \
+    '! find "$1" -name ".renv_init_targets" -print -quit | grep -q .' _ "$INSTALL_DIR"
+
+BOOTSTRAP_DIR=$(mktemp -d /tmp/renv-cache-init-bootstrap.XXXXXX)
+printf 'library(jsonlite)\n' > "$BOOTSTRAP_DIR/fixture.R"
+mkdir -p "$BOOTSTRAP_DIR/renv"
+cat > "$BOOTSTRAP_DIR/renv/activate.R" <<'EOF'
+original_require_namespace <- base::requireNamespace
+requireNamespace <- function(package, ..., quietly = FALSE) {
+  if (identical(package, "renvvv")) {
+    FALSE
+  } else {
+    original_require_namespace(package, quietly = quietly, ...)
+  }
+}
+trace("install", where = asNamespace("renv"),
+      tracer = quote(stop("injected bootstrap failure")), print = FALSE)
+EOF
+if renv-cache-init --directory "$BOOTSTRAP_DIR" > "$BOOTSTRAP_DIR/init-output" 2>&1; then
+    echo "[ERROR] init unexpectedly succeeded after bootstrap failure"
+    cat "$BOOTSTRAP_DIR/init-output"
+    exit 1
+fi
+check "bootstrap failure reports intended phase" grep -q "injected bootstrap failure" "$BOOTSTRAP_DIR/init-output"
+check "bootstrap failure occurs before snapshot" bash -c \
+    '! grep -q "Phase 5: Snapshotting" "$1"' _ "$BOOTSTRAP_DIR/init-output"
+
+rm -rf -- "$DISCOVERY_DIR" "$EMPTY_DIR" "$INSTALL_DIR" "$BOOTSTRAP_DIR"
 
 # Clean up
 cd /
