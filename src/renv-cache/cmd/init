@@ -10,6 +10,7 @@ usage() {
     echo "Description:"
     echo "  Initializes a new renv project end-to-end by scanning for dependencies"
     echo "  and preferentially installing versions already present in the global cache."
+    echo "  Package installation is best-effort; review warnings and verify the resulting lockfile."
     echo "Options:"
     echo "  -d, --directory DIRECTORY        Project directory. Default is current directory."
     echo "  -h, --help                       Display this help message."
@@ -44,8 +45,10 @@ ORIG_DIR=$(pwd)
 PROJECT_NAME=$(basename "$PROJECT_DIR")
 echo "[INFO] Processing initialization for project: $PROJECT_NAME"
 
-trap 'cd "$ORIG_DIR"' EXIT
+TARGETS_FILE=$(mktemp "${TMPDIR:-/tmp}/renv-cache-init-targets.XXXXXX")
+trap 'rm -f -- "$TARGETS_FILE"; cd "$ORIG_DIR"' EXIT
 cd "$PROJECT_DIR"
+export RENV_INIT_TARGETS="$TARGETS_FILE"
 
 # Ensure the project uses the proper lib paths before starting
 if [ -f "/usr/local/bin/renv-cache-post-create" ]; then
@@ -75,10 +78,10 @@ echo "[INFO] Phase 2: Scanning dependencies and matching against cache..."
 Rscript -e "
     if (file.exists('renv/activate.R')) source('renv/activate.R')
 
-    deps <- tryCatch(renv::dependencies(quiet = TRUE), error = function(e) data.frame(Package = character()))
+    deps <- renv::dependencies(progress = FALSE, errors = 'fatal')
     
     if (nrow(deps) == 0) {
-        writeLines(character(0), '.renv_init_targets')
+        writeLines(character(0), Sys.getenv('RENV_INIT_TARGETS'))
         quit(status = 0)
     }
 
@@ -119,11 +122,11 @@ Rscript -e "
     }
     
     # Save the execution plan to a file
-    writeLines(install_list, '.renv_init_targets')
+    writeLines(install_list, Sys.getenv('RENV_INIT_TARGETS'))
 "
 
 # If the targets file is missing or empty, skip installation
-if [ ! -s .renv_init_targets ]; then
+if [ ! -s "$TARGETS_FILE" ]; then
     echo "[INFO] No additional dependencies required."
 else
     # ==========================================
@@ -144,6 +147,9 @@ else
                 }
             )
         }
+        if (!requireNamespace('renvvv', quietly = TRUE)) {
+            stop('renvvv is required to install dependencies')
+        }
     "
 
     # ==========================================
@@ -151,24 +157,14 @@ else
     # ==========================================
     echo "[INFO] Phase 4: Installing required dependencies..."
     # Read the targets and pass them to R securely via environment variables
-    export PKG_TARGETS=$(paste -sd "," .renv_init_targets)
+    PKG_TARGETS=$(paste -sd "," "$TARGETS_FILE")
+    export PKG_TARGETS
     
     Rscript -e "
         if (file.exists('renv/activate.R')) source('renv/activate.R')
         targets <- unlist(strsplit(Sys.getenv('PKG_TARGETS'), ','))
         
-        if (requireNamespace('renvvv', quietly = TRUE)) {
-            tryCatch({
-                renvvv::renvvv_install(targets)
-            }, error = function(e) {
-                message('[WARN] renvvv::renvvv_install encountered an issue: ', e\$message)
-                message('[INFO] Attempting fallback with standard renv::install()...')
-                renv::install(targets, prompt = FALSE)
-            })
-        } else {
-            message('[WARN] renvvv unavailable. Falling back to standard renv::install()...')
-            renv::install(targets, prompt = FALSE)
-        }
+        renvvv::renvvv_install(targets)
     "
 fi
 
@@ -181,7 +177,5 @@ Rscript -e "
     renv::snapshot(prompt = FALSE)
 "
 
-# Cleanup
-rm -f .renv_init_targets
 echo "---------------------------------------------"
-echo "[OK] renv project successfully initialized and locked!"
+echo "[INFO] Initialization and snapshot attempted; check package warnings and verify renv.lock."

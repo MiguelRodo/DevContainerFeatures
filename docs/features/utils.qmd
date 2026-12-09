@@ -34,9 +34,9 @@ To install only `repos`:
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `installRepos` | boolean | `true` | Install the `repos` utility. |
-| `reposVersion` | string | `2.7.1` | Version of `repos` to install. |
+| `reposVersion` | string | `2.8.0` | Version of `repos` to install. |
 | `installSetupmjr` | boolean | `true` | Install the `setupmjr` utility. |
-| `setupmjrVersion` | string | `0.7.5` | Version of `setupmjr` to install. |
+| `setupmjrVersion` | string | `0.10.0` | Version of `setupmjr` to install. |
 | `runOnStart` | boolean | `false` | Automatically run `repos clone` when the container starts. Only applies when `installRepos` is `true`. |
 
 ## Migration from `repos`
