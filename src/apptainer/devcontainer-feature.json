@@ -1,7 +1,7 @@
 {
     "name": "Install Apptainer",
     "id": "apptainer",
-    "version": "1.1.6",
+    "version": "1.1.7",
     "description": "Install Apptainer, a container system for HPC",
     "options": {
         "version": {

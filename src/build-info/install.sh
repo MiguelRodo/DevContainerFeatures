@@ -32,8 +32,8 @@ RAW_BUILD_DATE="${BUILDDATE:-""}"
 
 ISO_8601_REGEX="^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[-+][0-9]{2}:?[0-9]{2})?$"
 if [[ -z "$RAW_BUILD_DATE" ]]; then
-    # No date provided: fall back to the safe system generation string
-    BUILD_DATE=$(date --iso-8601=seconds -u)
+    # No date provided: fall back to a portable ISO-8601 UTC timestamp (GNU + BusyBox)
+    BUILD_DATE=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
 elif [[ "$RAW_BUILD_DATE" =~ $ISO_8601_REGEX || "$RAW_BUILD_DATE" == "unknown" || "$RAW_BUILD_DATE" == "development" ]]; then
     # It matches a proper date format or our accepted default strings
     BUILD_DATE="$RAW_BUILD_DATE"
@@ -41,7 +41,7 @@ else
     # Something invalid or suspicious was passed: reject it gracefully and log a warning
     echo "[WARNING] Invalid or unsafe BUILDDATE format provided: '$RAW_BUILD_DATE'." >&2
     echo "[WARNING] Falling back to standard system ISO-8601 timestamp." >&2
-    BUILD_DATE=$(date --iso-8601=seconds -u)
+    BUILD_DATE=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
 fi
 
 DATA_DIR="/usr/local/etc/container_metadata"
@@ -51,6 +51,7 @@ cat << EOF > "${DATA_DIR}/build_info.txt"
 IMAGE_VERSION="${IMAGE_VERSION}"
 BUILD_DATE="${BUILD_DATE}"
 EOF
+chmod 644 "${DATA_DIR}/build_info.txt"
 
 COMMAND_PATH="/usr/local/bin/container-info"
 cat << 'EOF' > "$COMMAND_PATH"

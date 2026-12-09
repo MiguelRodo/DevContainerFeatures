@@ -1,91 +1,62 @@
-#!/usr/bin/env bash
+#!/bin/sh
 
-# GitHub Token Management
+# GitHub Token Management (POSIX-compatible: works in sh, dash, ash, bash, zsh)
 #
-# This script manages GitHub authentication tokens for R development tools
-# and other tools that need to authenticate with GitHub.
-#
-# Many R packages (renv, remotes, etc.) search for tokens in this order:
-#   1. GITHUB_TOKEN
-#   2. GH_TOKEN
-#   3. GITHUB_PAT
-#
-# However, GitHub Actions provides an automatic GITHUB_TOKEN with limited
-# permissions that often cannot access private repositories or packages.
-# When a more permissive token is available (like GH_TOKEN or GITHUB_PAT),
-# this script ensures R tools use it instead.
-#
-# This script implements two strategies:
-#
-# 1. ensureGitHubPatSet (always runs when sourced):
-#    Sets GITHUB_PAT from the best available token if it's not already set.
-#    Priority: GITHUB_PAT (if set) > GH_TOKEN > GITHUB_TOKEN
-#
-# 2. elevateGitHubToken (default: true):
-#    If a more permissive token (GH_TOKEN or GITHUB_PAT) exists,
-#    override GITHUB_TOKEN to match it.
-#
-# 3. overrideGitHubToken (default: false):
-#    Force GITHUB_TOKEN to use GH_TOKEN or GITHUB_PAT, even if GITHUB_TOKEN
-#    is already set.
+# Normalizes GitHub authentication tokens across R tools (renv, remotes, pak)
+# and CLI tools (gh) using priority: GITHUB_PAT > GH_TOKEN > GITHUB_TOKEN.
 
 # Load configuration from environment file if it exists
 if [ -f /usr/local/etc/github-tokens-github-pat.env ]; then
     # shellcheck source=/dev/null
-    source /usr/local/etc/github-tokens-github-pat.env
+    . /usr/local/etc/github-tokens-github-pat.env
 fi
 
-# Set defaults if not provided
-ELEVATE_GITHUB_TOKEN="${ELEVATE_GITHUB_TOKEN:-true}"
-OVERRIDE_GITHUB_TOKEN="${OVERRIDE_GITHUB_TOKEN:-false}"
+_gt_elevate="${ELEVATE_GITHUB_TOKEN:-true}"
+_gt_override="${OVERRIDE_GITHUB_TOKEN:-false}"
 
 # Determine the best available token in priority order
 # Priority: GITHUB_PAT > GH_TOKEN > GITHUB_TOKEN
 get_best_token() {
-    if [ -n "$GITHUB_PAT" ]; then
-        echo "$GITHUB_PAT"
-    elif [ -n "$GH_TOKEN" ]; then
-        echo "$GH_TOKEN"
-    elif [ -n "$GITHUB_TOKEN" ]; then
-        echo "$GITHUB_TOKEN"
+    if [ -n "${GITHUB_PAT:-}" ]; then
+        printf '%s\n' "$GITHUB_PAT"
+    elif [ -n "${GH_TOKEN:-}" ]; then
+        printf '%s\n' "$GH_TOKEN"
+    elif [ -n "${GITHUB_TOKEN:-}" ]; then
+        printf '%s\n' "$GITHUB_TOKEN"
     else
-        echo ""
+        printf '\n'
     fi
 }
 
 # Determine the best non-GITHUB_TOKEN token
 # Priority: GITHUB_PAT > GH_TOKEN
 get_elevated_token() {
-    if [ -n "$GITHUB_PAT" ]; then
-        echo "$GITHUB_PAT"
-    elif [ -n "$GH_TOKEN" ]; then
-        echo "$GH_TOKEN"
+    if [ -n "${GITHUB_PAT:-}" ]; then
+        printf '%s\n' "$GITHUB_PAT"
+    elif [ -n "${GH_TOKEN:-}" ]; then
+        printf '%s\n' "$GH_TOKEN"
     else
-        echo ""
+        printf '\n'
     fi
 }
 
-# Main logic
+# Capture elevated token BEFORE propagating GITHUB_TOKEN into GITHUB_PAT/GH_TOKEN
+_gt_elevated=$(get_elevated_token)
+_gt_best=$(get_best_token)
 
-# 1. Always ensure GITHUB_PAT is set to the best available token
-if [ -z "$GITHUB_PAT" ]; then
-    BEST_TOKEN=$(get_best_token)
-    if [ -n "$BEST_TOKEN" ]; then
-        export GITHUB_PAT="$BEST_TOKEN"
+# 1. Ensure GITHUB_PAT and GH_TOKEN are populated from the best available token
+if [ -z "${GITHUB_PAT:-}" ] && [ -n "$_gt_best" ]; then
+    export GITHUB_PAT="$_gt_best"
+fi
+if [ -z "${GH_TOKEN:-}" ] && [ -n "$_gt_best" ]; then
+    export GH_TOKEN="$_gt_best"
+fi
+
+# 2. Optionally elevate/override GITHUB_TOKEN when a more permissive token exists
+if [ "$_gt_override" = "true" ] || [ "$_gt_elevate" = "true" ]; then
+    if [ -n "$_gt_elevated" ]; then
+        export GITHUB_TOKEN="$_gt_elevated"
     fi
 fi
 
-# 2. Handle GITHUB_TOKEN elevation/override
-if [ "$OVERRIDE_GITHUB_TOKEN" = "true" ]; then
-    # Force override: always set GITHUB_TOKEN to GH_TOKEN or GITHUB_PAT if available
-    ELEVATED_TOKEN=$(get_elevated_token)
-    if [ -n "$ELEVATED_TOKEN" ]; then
-        export GITHUB_TOKEN="$ELEVATED_TOKEN"
-    fi
-elif [ "$ELEVATE_GITHUB_TOKEN" = "true" ]; then
-    # Elevate only: override GITHUB_TOKEN if a more permissive token exists
-    ELEVATED_TOKEN=$(get_elevated_token)
-    if [ -n "$ELEVATED_TOKEN" ]; then
-        export GITHUB_TOKEN="$ELEVATED_TOKEN"
-    fi
-fi
+unset _gt_elevate _gt_override _gt_best _gt_elevated

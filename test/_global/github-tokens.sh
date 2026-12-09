@@ -24,8 +24,15 @@ check "github-tokens-github-pat is executable" test -x /usr/local/bin/github-tok
 check "github-tokens-bashrc-d exists" test -f /usr/local/bin/github-tokens-bashrc-d
 check "github-tokens-bashrc-d is executable" test -x /usr/local/bin/github-tokens-bashrc-d
 
-# Check that the config file was created
+# Check that the config file and system-wide profile hook were created
 check "github-tokens config file exists" test -f /usr/local/etc/github-tokens-github-pat.env
+check "profile.d hook exists" test -f /etc/profile.d/github-tokens.sh
+
+# Verify fresh login shell syncs GITHUB_PAT, GH_TOKEN, and GITHUB_TOKEN
+check "fresh login shell syncs GH_TOKEN and GITHUB_TOKEN from GITHUB_PAT" bash -c '
+    out=$(env -i PATH="$PATH" GITHUB_PAT="ghp_test_pat" GITHUB_TOKEN="ghs_scoped" sh -l -c "printf \"%s|%s|%s\" \"\$GITHUB_PAT\" \"\$GH_TOKEN\" \"\$GITHUB_TOKEN\"")
+    test "$out" = "ghp_test_pat|ghp_test_pat|ghp_test_pat"
+'
 
 echo "✅ github-tokens feature installed correctly"
 

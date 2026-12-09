@@ -64,9 +64,13 @@ if ! echo "$USERNAME" | grep -Eq '^[a-zA-Z0-9_][a-zA-Z0-9_-]*$'; then
     exit 1
 fi
 
-# Ensure mmdc is installed
+# Ensure mmdc and config file are present
 if ! command -v mmdc &>/dev/null; then
-    echo "Error: 'mmdc' command not found."
+    echo "Error: 'mmdc' command not found." >&2
+    exit 1
+fi
+if [ ! -f "$CONFIG_FILE" ]; then
+    echo "Error: Puppeteer config file not found at '$CONFIG_FILE'." >&2
     exit 1
 fi
 

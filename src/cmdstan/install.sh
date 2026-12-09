@@ -22,6 +22,12 @@ INSTALL_DIR="${INSTALLDIR:-"/opt/cmdstan"}"
 INSTALL_R_PACKAGE="${INSTALLRPACKAGE:-"true"}"
 INSTALL_PYTHON_PACKAGE="${INSTALLPYTHONPACKAGE:-"true"}"
 
+# Validate INSTALL_DIR to prevent path traversal or injection
+if [[ "${INSTALL_DIR}" != /* ]] || [[ "${INSTALL_DIR}" =~ (^|/)\.\.($|/) ]] || [[ "${INSTALL_DIR}" =~ [[:space:]\;\|\&\>\<\$\(\)\`] ]] || [[ "${INSTALL_DIR}" == "/" ]]; then
+    echo "Error: Invalid INSTALL_DIR '${INSTALL_DIR}'. Must be a safe non-root absolute path." >&2
+    exit 1
+fi
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -143,8 +149,8 @@ DOWNLOAD_URL="https://github.com/stan-dev/cmdstan/releases/download/v${CMDSTAN_V
 TARBALL_PATH="${WORK_DIR}/${TARBALL}"
 
 echo "Downloading ${DOWNLOAD_URL}..."
-wget -q --show-progress -O "${TARBALL_PATH}" "${DOWNLOAD_URL}" 2>&1 || \
-    wget -O "${TARBALL_PATH}" "${DOWNLOAD_URL}"
+wget -q --show-progress --tries=3 --waitretry=2 -O "${TARBALL_PATH}" "${DOWNLOAD_URL}" 2>&1 || \
+    wget --tries=3 --waitretry=2 -O "${TARBALL_PATH}" "${DOWNLOAD_URL}"
 
 echo "Verifying ${TARBALL}..."
 verify_cmdstan_tarball "${CMDSTAN_VERSION}" "${TARBALL_PATH}"
@@ -166,7 +172,10 @@ fi
 # ---------------------------------------------------------------------------
 echo "Building CmdStan – compiling Stan C++ toolchain (this may take several minutes)..."
 cd "${VERSIONED_DIR}"
-make build -j"$(nproc)"
+make build -j"$(nproc)" || {
+    echo "Warning: Parallel CmdStan build failed; retrying single-threaded..." >&2
+    make build -j1
+}
 
 # Create a stable "current" symlink so users and tools can reference a
 # fixed path that does not embed the version number.
@@ -210,6 +219,9 @@ if [ "${INSTALL_R_PACKAGE}" = "true" ] && command -v Rscript >/dev/null 2>&1; th
                 repos = c('https://stan-dev.r-universe.dev', 'https://cloud.r-project.org')
             )
         }
+        if (!requireNamespace('cmdstanr', quietly = TRUE)) {
+            stop('Failed to install cmdstanr')
+        }
         cat('[cmdstanr] installed.\n')
     "
 
@@ -218,9 +230,9 @@ if [ "${INSTALL_R_PACKAGE}" = "true" ] && command -v Rscript >/dev/null 2>&1; th
     R_HOME_DIR=$(Rscript --vanilla -e "cat(R.home())" 2>/dev/null)
     if [ -n "${R_HOME_DIR}" ] && [ -d "${R_HOME_DIR}/etc" ]; then
         RENVIRON_SITE="${R_HOME_DIR}/etc/Renviron.site"
-        # Remove any existing CMDSTAN or CMDSTAN_PATH entries to avoid duplicates
+        # Remove any existing CMDSTAN entries/comments to avoid duplicates
         if [ -f "${RENVIRON_SITE}" ]; then
-            grep -v '^CMDSTAN' "${RENVIRON_SITE}" > "${WORK_DIR}/Renviron.tmp" || true
+            grep -vE '^(CMDSTAN|# CmdStan path for cmdstanr)' "${RENVIRON_SITE}" > "${WORK_DIR}/Renviron.tmp" || true
             mv "${WORK_DIR}/Renviron.tmp" "${RENVIRON_SITE}"
         fi
         echo "# CmdStan path for cmdstanr – set by the cmdstan DevContainer feature" >> "${RENVIRON_SITE}"
@@ -248,7 +260,11 @@ if [ "${INSTALL_PYTHON_PACKAGE}" = "true" ]; then
 
     if [ -n "${PIP_CMD}" ]; then
         echo "Python/pip detected (${PIP_CMD}) – installing cmdstanpy..."
-        ${PIP_CMD} install --quiet --no-cache-dir --break-system-packages cmdstanpy
+        if ${PIP_CMD} install --help 2>/dev/null | grep -q -- '--break-system-packages'; then
+            ${PIP_CMD} install --quiet --no-cache-dir --break-system-packages cmdstanpy
+        else
+            ${PIP_CMD} install --quiet --no-cache-dir cmdstanpy
+        fi
         echo "[cmdstanpy] installed."
         echo "[cmdstanpy] The system-wide CMDSTAN env var (${VERSIONED_DIR}) will be used automatically."
     else

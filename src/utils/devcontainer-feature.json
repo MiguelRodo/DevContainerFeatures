@@ -1,7 +1,7 @@
 {
     "name": "MiguelRodo Utils",
     "id": "utils",
-    "version": "1.2.0",
+    "version": "1.2.2",
     "description": "Installs Miguel Rodo's utilities like 'repos' and 'setupmjr'.",
     "options": {
         "installRepos": {
@@ -11,7 +11,7 @@
         },
         "reposVersion": {
             "type": "string",
-            "default": "2.7.1",
+            "default": "2.8.0",
             "description": "Version of 'repos' to install."
         },
         "installSetupmjr": {
@@ -21,7 +21,7 @@
         },
         "setupmjrVersion": {
             "type": "string",
-            "default": "0.7.5",
+            "default": "0.10.0",
             "description": "Version of 'setupmjr' to install."
         },
         "runOnStart": {

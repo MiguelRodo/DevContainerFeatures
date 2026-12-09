@@ -34,11 +34,13 @@ copy_and_set_execute_bit() {
     local script_name="$1"
 
     if ! cp "cmd/$script_name" "/usr/local/bin/github-tokens-$script_name"; then
-        echo "Failed to copy cmd/$script_name"
+        echo "[ERROR] Failed to copy cmd/$script_name" >&2
+        exit 1
     fi
 
     if ! chmod 755 "/usr/local/bin/github-tokens-$script_name"; then
-        echo "Failed to set execute bit for /usr/local/bin/github-tokens-$script_name"
+        echo "[ERROR] Failed to set execute bit for /usr/local/bin/github-tokens-$script_name" >&2
+        exit 1
     fi
 }
 
@@ -80,15 +82,38 @@ ELEVATE_GITHUB_TOKEN=$ELEVATE_GITHUB_TOKEN
 OVERRIDE_GITHUB_TOKEN=$OVERRIDE_GITHUB_TOKEN
 EOF
 
-    # Add post-create steps:
-    # 1. Set up ~/.bashrc.d sourcing in ~/.bashrc
-    echo '/usr/local/bin/github-tokens-bashrc-d || echo "[ERROR] Failed to run github-tokens-bashrc-d"' >> "$PATH_POST_CREATE_COMMAND"
+    # Install system-wide profile.d hook (covers all login shells: sh, dash, ash, bash, zsh)
+    mkdir -p /etc/profile.d
+    cat > /etc/profile.d/github-tokens.sh << 'EOF'
+# Sync GitHub authentication tokens (managed by github-tokens DevContainer feature)
+if [ -r /usr/local/bin/github-tokens-github-pat ]; then
+    . /usr/local/bin/github-tokens-github-pat
+fi
+EOF
+    chmod 644 /etc/profile.d/github-tokens.sh
 
-    # 2. Run github-pat once to set tokens immediately
-    echo 'sudo /usr/local/bin/github-tokens-github-pat || echo "[ERROR] Failed to run github-tokens-github-pat"' >> "$PATH_POST_CREATE_COMMAND"
+    # Hook interactive non-login bash shells system-wide
+    for bashrc_sys in /etc/bash.bashrc /etc/bashrc; do
+        if [ -f "$bashrc_sys" ] && ! grep -q '/etc/profile.d/github-tokens.sh' "$bashrc_sys"; then
+            printf '\n[ -r /etc/profile.d/github-tokens.sh ] && . /etc/profile.d/github-tokens.sh\n' >> "$bashrc_sys"
+        fi
+    done
 
-    # 3. Copy github-pat to ~/.bashrc.d/ so it runs on every shell startup
-    echo 'mkdir -p "$HOME/.bashrc.d" && cp /usr/local/bin/github-tokens-github-pat "$HOME/.bashrc.d/github-tokens-github-pat"' >> "$PATH_POST_CREATE_COMMAND"
+    # Hook zsh shells (interactive and non-interactive) system-wide if zsh config dir exists
+    if [ -d /etc/zsh ]; then
+        touch /etc/zsh/zshenv
+        if ! grep -q '/etc/profile.d/github-tokens.sh' /etc/zsh/zshenv; then
+            printf '\n[ -r /etc/profile.d/github-tokens.sh ] && . /etc/profile.d/github-tokens.sh\n' >> /etc/zsh/zshenv
+        fi
+    fi
+
+    # Write post-create script idempotently (keeps ~/.bashrc.d compatibility)
+    cat > "$PATH_POST_CREATE_COMMAND" << 'EOF'
+#!/usr/bin/env bash
+/usr/local/bin/github-tokens-bashrc-d || echo "[ERROR] Failed to run github-tokens-bashrc-d"
+mkdir -p "$HOME/.bashrc.d" && cp /usr/local/bin/github-tokens-github-pat "$HOME/.bashrc.d/github-tokens-github-pat"
+EOF
+    chmod 755 "$PATH_POST_CREATE_COMMAND"
 
     echo "[OK] github-tokens feature installed successfully"
 }
