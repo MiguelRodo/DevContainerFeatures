@@ -1,7 +1,7 @@
 {
     "name": "renv cache",
     "id": "renv-cache",
-    "version": "1.15.11",
+    "version": "1.15.12",
     "description": "Configure R with renv cache",
     "options": {
         "repositories": {
@@ -67,6 +67,11 @@
         "usePak": {
             "type": "boolean",
             "description": "Request pak for image-build package installation. Native renv is the default and is used if the selected renv lacks pak cache support or a compatible pak is unavailable.",
+            "default": false
+        },
+        "pakRecovery": {
+            "type": "boolean",
+            "description": "Opt in to staged pak/native recovery when prewarming repository-only lockfiles. Requires usePak and devProvisioningRenv; not compatible with updates, exclusions or cache purging.",
             "default": false
         },
         "devProvisioningRenv": {

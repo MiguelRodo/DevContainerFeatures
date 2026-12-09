@@ -38,6 +38,7 @@ OVERRIDE_TOKENS_AT_INSTALL="${OVERRIDETOKENSATINSTALL:-true}"
 RESTORE="${RESTORE:-true}"
 UPDATE="${UPDATE:-false}"
 USE_PAK="${USEPAK:-false}"
+PAK_RECOVERY="${PAKRECOVERY:-false}"
 DEV_PROVISIONING_RENV="${DEVPROVISIONINGRENV:-false}"
 LOCKFILE_DIR="${LOCKFILEDIR:-"/usr/local/share/renv-cache/lockfiles"}"
 DEBUG_RENV="${DEBUGRENV:-false}"
@@ -107,6 +108,18 @@ PKG="${PKG:-""}"
 PKG_EXCLUDE="${PKGEXCLUDE:-""}"
 INSTALL_SYSREQS="${INSTALLSYSTEMREQUIREMENTS:-"true"}"
 CRAN_MIRROR="${CRANMIRROR:-"https://cloud.r-project.org"}"
+
+if [ "$PAK_RECOVERY" != "true" ] && [ "$PAK_RECOVERY" != "false" ]; then
+    echo "[ERROR] pakRecovery must be true or false."
+    exit 1
+fi
+if [ "$PAK_RECOVERY" = "true" ] &&
+    { [ "$USE_PAK" != "true" ] || [ "$DEV_PROVISIONING_RENV" != "true" ] ||
+      [ "$RESTORE" != "true" ] || [ "$UPDATE" = "true" ] ||
+      [ -n "$PKG_EXCLUDE" ] || [ "$PURGE_POST_UNIFICATION" != "none" ]; }; then
+    echo "[ERROR] pakRecovery requires usePak, devProvisioningRenv and restore, without update, pkgExclude or cache purging."
+    exit 1
+fi
 
 if [ -n "$PKG" ] || [ -n "$REPOSITORIES" ] || { [ -n "$LOCKFILE_DIR" ] && [ -d "$LOCKFILE_DIR" ]; }; then
     if ! command -v Rscript >/dev/null 2>&1; then
@@ -361,7 +374,11 @@ process_lockfile_dir() {
     setup_pak
 
     # Construct the robust renvvv command based on feature options
-    if [ "$RESTORE" = "true" ] && [ "$UPDATE" = "true" ]; then
+    if [ "$PAK_RECOVERY" = "true" ]; then
+        R_CMD="$RECOVER_LOCKFILE
+            if (length(result) && !any(result == 'exact')) stop('Pak recovery found no usable locked packages.')
+        "
+    elif [ "$RESTORE" = "true" ] && [ "$UPDATE" = "true" ]; then
         R_CMD="renvvv::renvvv_restore_and_update(skip = $PROVISIONING_SKIP)"
     elif [ "$UPDATE" = "true" ]; then
         R_CMD="renvvv::renvvv_update(skip = $PROVISIONING_SKIP)"
@@ -529,6 +546,12 @@ mkdir -p /usr/local/share/renv-cache
 cp scripts/lockfile.R /usr/local/share/renv-cache/lockfile.R
 chmod 644 /usr/local/share/renv-cache/lockfile.R
 install -m 0644 scripts/check-paths.R /usr/local/share/renv-cache/check-paths.R
+install -m 644 scripts/recovery.R /usr/local/share/renv-cache/recovery.R
+RECOVER_LOCKFILE="
+    if (!renv::config\\\$pak.enabled()) stop('Pak recovery requires compatible cache-aware renv and pak.')
+    source('/usr/local/share/renv-cache/recovery.R')
+    result <- renv_cache_recover()
+"
 
 # 1. Fetch Dynamic Repositories (Downloads renv.lock directly via GitHub API)
 if [ -n "$REPOSITORIES" ]; then
@@ -688,7 +711,11 @@ if [ "$CREATE_UNIFIED_LOCKFILE" = "true" ]; then
                 echo "[INFO] Accumulating dependencies from $lf..."
                 cp "$lf" renv.lock
                 chown "${USERNAME}:${USERNAME}" renv.lock
-                run_rscript "renvvv::renvvv_restore(skip = $PROVISIONING_SKIP, args_restore = list(clean = FALSE))" "$USE_PAK" provision
+                if [ "$PAK_RECOVERY" = "true" ]; then
+                    run_rscript "$RECOVER_LOCKFILE" "$USE_PAK" provision
+                else
+                    run_rscript "renvvv::renvvv_restore(skip = $PROVISIONING_SKIP, args_restore = list(clean = FALSE))" "$USE_PAK" provision
+                fi
             fi
         done < /tmp/renv_lockfiles_to_combine.txt
     fi

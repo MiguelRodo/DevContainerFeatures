@@ -51,6 +51,7 @@ With a custom renv directory and selective package exclusion:
 | overrideTokensAtInstall | If true, temporarily override GITHUB_TOKEN and set GITHUB_PAT from the best available token (priority: GITHUB_PAT > GH_TOKEN > GITHUB_TOKEN) during the renv package install phase. Tokens are reset to their original values after install completes. Disable if you want to manage tokens manually. | boolean | true |
 | lockfileDir | Path to the directory containing subdirectories with `renv.lock` files. Defaults to `/usr/local/share/renv-cache/lockfiles`. | string | /usr/local/share/renv-cache/lockfiles |
 | usePak | Request `pak` for image provisioning. Falls back to native renv if the selected renv lacks pak cache support or no compatible pak is available. | boolean | false |
+| pakRecovery | Opt in to staged pak/native recovery for repository-only lockfiles. Requires `usePak` and `devProvisioningRenv`; incompatible with updates, exclusions and cache purging. | boolean | false |
 | devProvisioningRenv | Install an experimental, commit-pinned renv in a separate tool library. Opt in at runtime with `--dev-renv`. | boolean | false |
 | debugRenv | Whether to use verbose renv output. Sets `RENV_CONFIG_INSTALL_VERBOSE` and `RENV_VERBOSE` to true when enabled. | boolean | false |
 | installSystemRequirements | Uses the Posit API to install apt-dependencies. | boolean | true |
@@ -114,6 +115,11 @@ This improves usage of the cache. The original `renv.lock` file is automatically
 * `--dev-renv`: Use the separate provisioning renv for exact R package restores without replacing the project pin or lockfile. Requires `devProvisioningRenv`; does not combine with `--update` or `--force-cache-version`.
 
 On R 4.4 and later, projects pinned to renv before 1.1.0 must explicitly set `RENV_PATHS_PREFIX` or `RENV_PATHS_PREFIX_AUTO` to match their current library layout when using `--dev-renv`.
+
+For best-effort dependency recovery, use `renv-cache-restore --restore --pak --dev-renv --recover`.
+It keeps existing packages and only adds loadable packages at locked versions.
+Partial results exit with status 2. This mode requires a single-repository R
+lockfile; it does not support updates, exclusions or cache-version substitution.
 
 
 ## The `renv-cache-init` CLI

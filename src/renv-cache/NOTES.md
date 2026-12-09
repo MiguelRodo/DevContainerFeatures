@@ -52,6 +52,25 @@ The runner converts that exact Docker image. It verifies that build prewarming i
 
 ### The `renv-cache-restore` CLI
 
+### Opt-in pak conflict recovery
+
+`renv-cache-restore --restore --pak --dev-renv --recover` tries the
+cache-aware pak restore, at most two pak sub-batches, then native renv
+for unresolved dependency groups. The feature checks locked versions and
+loads staged packages in fresh R sessions. It only adds absent packages
+and does not change the original lockfile or the analysis project's renv
+pin. Status 2 means the project is partial; working packages are retained.
+
+Set `pakRecovery: true` with `usePak: true` and `devProvisioningRenv: true`
+to use the same policy for per-lockfile and unified image prewarming.
+Separate lockfiles can warm different dependency versions; the unified
+lockfile is only one library's snapshot, not the full cache inventory.
+Explicit `pkg` requests still use the existing installer. Recovery supports
+one named repository and repository records, not remote refs,
+`pkgExclude`/`--exclude`, updates, `--force-cache-version`, or image cache purging.
+Rejected staging attempts can still populate a cache entry. Native renv
+remains the default, and exact/reproducible restore is a separate operation.
+
 This feature also installs a built-in CLI tool, `renv-cache-restore`, which serves as a robust wrapper around `renvvv::renvvv_restore()`. It handles environment activation, ensures the correct version of `renv` is synced, and provides advanced cache-targeting capabilities.
 
 When `Packages.renv.Version` is present in `renv.lock`, the CLI now stops if

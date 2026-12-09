@@ -17,6 +17,8 @@ usage() {
     echo "  -p, --pak                        Request pak for restore/update; fall back to native if unavailable or unsupported."
     echo "      --dev-renv                   Use the separate, commit-pinned provisioning renv for exact restore."
     echo "                                   Requires devProvisioningRenv in the image; does not replace the project pin."
+    echo "      --recover                    Opt in to staged best-effort restore with --restore --pak --dev-renv."
+    echo "                                   Supports repository-only lockfiles; no exclusions, updates or version substitution."
     echo "  -c, --force-cache-version        For non-GitHub packages, if the specific version of a required package is not available in the cache, then it preferentially installs the highest available cached version."
     echo "  --debug-renv                     Enable verbose mode for renv."
     echo "  -h, --help                       Display this help message."
@@ -29,6 +31,7 @@ UPDATE=false
 PKG_EXCLUDE="${PKGEXCLUDE:-""}"
 USE_PAK=false
 DEV_RENV=false
+RECOVER=false
 FORCE_CACHE_VERSION=false
 DEBUG_RENV=false
 
@@ -66,6 +69,10 @@ while [ "$#" -gt 0 ]; do
             ;;
         --dev-renv)
             DEV_RENV=true
+            shift
+            ;;
+        --recover)
+            RECOVER=true
             shift
             ;;
         -c|--force-cache-version)
@@ -451,6 +458,12 @@ restore() {
 }
 
 main() {
+    if [ "$RECOVER" = "true" ] &&
+        { [ "$RESTORE" != "true" ] || [ "$USE_PAK" != "true" ] || [ "$DEV_RENV" != "true" ] ||
+          [ "$UPDATE" = "true" ] || [ "$FORCE_CACHE_VERSION" = "true" ] || [ -n "$PKG_EXCLUDE" ]; }; then
+        echo "[ERROR] --recover requires --restore --pak --dev-renv without --update, --force-cache-version or exclusions." >&2
+        exit 1
+    fi
     if [ "$RESTORE" = "false" ] && [ "$UPDATE" = "false" ]; then
         echo "[INFO] Skipping restore and update as both are disabled."
         exit 0
@@ -473,13 +486,19 @@ main() {
             echo "[ERROR] --dev-renv is for exact restores; do not combine with --update or --force-cache-version." >&2
             exit 1
         fi
-        RENV_CACHE_PAK="$USE_PAK" PKG_EXCLUDE="$PKG_EXCLUDE" \
+        RENV_CACHE_PAK="$USE_PAK" RENV_CACHE_RECOVER="$RECOVER" PKG_EXCLUDE="$PKG_EXCLUDE" \
             Rscript --no-init-file --no-site-file -e '
                 source("/usr/local/share/renv-cache/pak.R")
                 renv_cache_load_dev(isolate = TRUE)
                 if (Sys.getenv("RENV_CACHE_PAK") == "false")
                     message("[INFO] Native backend selected.")
-                renv_cache_select_backend(Sys.getenv("RENV_CACHE_PAK") == "true")
+                pak <- renv_cache_select_backend(Sys.getenv("RENV_CACHE_PAK") == "true")
+                if (Sys.getenv("RENV_CACHE_RECOVER") == "true") {
+                    if (!pak) stop("Pak recovery requires compatible cache-aware renv and pak.")
+                    source("/usr/local/share/renv-cache/recovery.R")
+                    result <- renv_cache_recover()
+                    quit(status = if (all(result == "exact")) 0L else 2L)
+                }
                 skip <- unique(c("renv", trimws(strsplit(Sys.getenv("PKG_EXCLUDE"), ",", fixed = TRUE)[[1L]])))
                 renvvv::renvvv_restore(skip = skip)
             '
