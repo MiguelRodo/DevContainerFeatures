@@ -427,23 +427,29 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tr>
 <tr class="odd">
 <td>usePak</td>
-<td>Whether to use <code>pak</code> for package installation. For some reason, restoring from the <code>renv</code> cache has not worked when using <code>pak</code> to build the image, so this is not recommended.</td>
+<td>Request <code>pak</code> for image provisioning. Falls back to native renv if the selected renv lacks pak cache support or no compatible pak is available.</td>
 <td>boolean</td>
 <td>false</td>
 </tr>
 <tr class="even">
+<td>devProvisioningRenv</td>
+<td>Install an experimental, commit-pinned renv in a separate tool library. Opt in at runtime with <code>--dev-renv</code>.</td>
+<td>boolean</td>
+<td>false</td>
+</tr>
+<tr class="odd">
 <td>debugRenv</td>
 <td>Whether to use verbose renv output. Sets <code>RENV_CONFIG_INSTALL_VERBOSE</code> and <code>RENV_VERBOSE</code> to true when enabled.</td>
 <td>boolean</td>
 <td>false</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>installSystemRequirements</td>
 <td>Uses the Posit API to install apt-dependencies.</td>
 <td>boolean</td>
 <td>true</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>cranMirror</td>
 <td>-</td>
 <td>string</td>
@@ -508,7 +514,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p><strong>How it works:</strong> When this flag is passed, the script temporarily hot-swaps your <code>renv.lock</code> file in memory before the restoration begins. It scans the container’s global package cache for standard CRAN and Bioconductor packages. If your lockfile specifies a version of a package not available in the cache but the cache contains other version(s) of that package, then it forcibly injects the highest-available version and cache hash into the lockfile.</p>
 <p>This improves usage of the cache. The original <code>renv.lock</code> file is automatically rolled back to its unmodified state immediately after the restoration process finishes. Run <code>renv::snapshot()</code> if you are happy with the updated versions afterwards.</p>
 <p><em>(Note: This forced cache override ignores GitHub, Git, and Local package sources).</em></p>
-<p><strong>Other useful options:</strong> * <code>-u, --update</code>: Run <code>renvvv_update()</code> alongside or instead of a standard restore. * <code>-e, --exclude &lt;pkg1,pkg2&gt;</code>: Temporarily skip specific packages during the restoration process. * <code>-p, --pak</code>: Enable the <code>pak</code> backend for this specific restore.`</p>
+<p><strong>Other useful options:</strong> * <code>-u, --update</code>: Run <code>renvvv_update()</code> alongside or instead of a standard restore. * <code>-e, --exclude &lt;pkg1,pkg2&gt;</code>: Temporarily skip specific packages during the restoration process. * <code>-p, --pak</code>: Request pak independently of the image-build backend. Native renv is the default. * <code>--dev-renv</code>: Use the separate provisioning renv for exact R package restores without replacing the project pin or lockfile. Requires <code>devProvisioningRenv</code>; does not combine with <code>--update</code> or <code>--force-cache-version</code>.</p>
+<p>On R 4.4 and later, projects pinned to renv before 1.1.0 must explicitly set <code>RENV_PATHS_PREFIX</code> or <code>RENV_PATHS_PREFIX_AUTO</code> to match their current library layout when using <code>--dev-renv</code>.</p>
 </section>
 </section>
 <section id="the-renv-cache-init-cli" class="level2">
