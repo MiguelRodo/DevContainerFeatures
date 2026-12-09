@@ -59,7 +59,7 @@ cat > renv.lock << 'EOF'
     },
     "renv": {
       "Package": "renv",
-      "Version": "1.0.3",
+      "Version": "1.3.1",
       "Source": "Repository",
       "Repository": "CRAN",
       "Requirements": [
