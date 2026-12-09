@@ -10,6 +10,7 @@ usage() {
     echo "Description:"
     echo "  Initializes a new renv project end-to-end by scanning for dependencies"
     echo "  and preferentially installing versions already present in the global cache."
+    echo "  Package installation is best-effort; review warnings and verify the resulting lockfile."
     echo "Options:"
     echo "  -d, --directory DIRECTORY        Project directory. Default is current directory."
     echo "  -h, --help                       Display this help message."
@@ -75,7 +76,7 @@ echo "[INFO] Phase 2: Scanning dependencies and matching against cache..."
 Rscript -e "
     if (file.exists('renv/activate.R')) source('renv/activate.R')
 
-    deps <- tryCatch(renv::dependencies(quiet = TRUE), error = function(e) data.frame(Package = character()))
+    deps <- renv::dependencies(quiet = TRUE)
     
     if (nrow(deps) == 0) {
         writeLines(character(0), '.renv_init_targets')
@@ -144,6 +145,9 @@ else
                 }
             )
         }
+        if (!requireNamespace('renvvv', quietly = TRUE)) {
+            stop('renvvv is required to install dependencies')
+        }
     "
 
     # ==========================================
@@ -157,18 +161,7 @@ else
         if (file.exists('renv/activate.R')) source('renv/activate.R')
         targets <- unlist(strsplit(Sys.getenv('PKG_TARGETS'), ','))
         
-        if (requireNamespace('renvvv', quietly = TRUE)) {
-            tryCatch({
-                renvvv::renvvv_install(targets)
-            }, error = function(e) {
-                message('[WARN] renvvv::renvvv_install encountered an issue: ', e\$message)
-                message('[INFO] Attempting fallback with standard renv::install()...')
-                renv::install(targets, prompt = FALSE)
-            })
-        } else {
-            message('[WARN] renvvv unavailable. Falling back to standard renv::install()...')
-            renv::install(targets, prompt = FALSE)
-        }
+        renvvv::renvvv_install(targets)
     "
 fi
 
@@ -184,4 +177,4 @@ Rscript -e "
 # Cleanup
 rm -f .renv_init_targets
 echo "---------------------------------------------"
-echo "[OK] renv project successfully initialized and locked!"
+echo "[INFO] Initialization and snapshot attempted; check package warnings and verify renv.lock."
