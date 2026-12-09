@@ -1,12 +1,14 @@
-renv_cache_install_renvvv <- function() {
-    if (requireNamespace("renvvv", quietly = TRUE))
+renv_cache_install_renvvv <- function(keep_existing = FALSE) {
+    installed <- find.package("renvvv", quiet = TRUE)
+    if (length(installed) && (keep_existing || utils::packageVersion("renvvv") == "0.7.0") &&
+        requireNamespace("renvvv", quietly = TRUE))
         return(invisible())
     if (!requireNamespace("cli", quietly = TRUE))
         utils::install.packages("cli", repos = "https://cloud.r-project.org")
-    utils::install.packages("https://github.com/MiguelRodo/renvvv/releases/download/v0.5.1/renvvv_0.5.1.tar.gz",
+    utils::install.packages("https://github.com/MiguelRodo/renvvv/releases/download/v0.7.0/renvvv_0.7.0.tar.gz",
                             repos = NULL, type = "source")
-    if (!requireNamespace("renvvv", quietly = TRUE))
-        stop("Unable to load the released renvvv provisioner.")
+    if (!requireNamespace("renvvv", quietly = TRUE) || getNamespaceVersion("renvvv") != "0.7.0")
+        stop("Unable to load the released renvvv 0.7.0 provisioner.")
 }
 
 renv_cache_pak_reason <- function(config, renv_version, pak_version, cache_support) {
@@ -44,7 +46,7 @@ renv_cache_set_profile <- function(project) {
         Sys.setenv(RENV_PROFILE = profile)
 }
 
-renv_cache_load_dev <- function(isolate = FALSE, recover = FALSE) {
+renv_cache_load_dev <- function(isolate = FALSE, recover = FALSE, use_pak = FALSE) {
     tools_library <- "/usr/local/share/renv-cache/provisioning"
     revision <- "f7cc5022e8d17558d9f4fa4840365e8339a11964"
     stamp <- file.path(tools_library, "renv", "REVISION")
@@ -57,6 +59,8 @@ renv_cache_load_dev <- function(isolate = FALSE, recover = FALSE) {
         stop("The loaded renv does not match the pinned provisioning installation.")
     loadNamespace("renvvv")
     loadNamespace("cli")
+    if (use_pak && dir.exists(file.path(tools_library, "pak")))
+        loadNamespace("pak", lib.loc = tools_library)
     options(renv.config.user.profile = FALSE)
     if (isolate) {
         project <- getwd()
@@ -102,8 +106,13 @@ renv_cache_select_backend <- function(use_pak) {
     if (isTRUE(use_pak)) {
         config <- tryCatch(renv::config$pak.enabled, error = function(e) NULL)
         renv_version <- tryCatch(as.character(getNamespaceVersion("renv")), error = function(e) NA_character_)
-        pak_version <- if (requireNamespace("pak", quietly = TRUE))
-            as.character(getNamespaceVersion("pak")) else NA_character_
+        engine_library <- dirname(getNamespaceInfo(asNamespace("renv"), "path"))
+        isolated <- identical(engine_library, "/usr/local/share/renv-cache/provisioning")
+        available <- requireNamespace("pak", quietly = TRUE, lib.loc = if (isolated) engine_library)
+        if (isolated && available)
+            available <- identical(normalizePath(getNamespaceInfo(asNamespace("pak"), "path")),
+                                   normalizePath(file.path(engine_library, "pak"), mustWork = FALSE))
+        pak_version <- if (available) as.character(getNamespaceVersion("pak")) else NA_character_
         reason <- renv_cache_pak_reason(config, renv_version, pak_version,
                                         renv_cache_pak_cache_supported())
         if (!is.null(reason)) {

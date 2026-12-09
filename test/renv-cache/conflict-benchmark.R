@@ -393,11 +393,14 @@ if (cran_warm || cran_cold) {
 
 unsupported <- cases$consistent
 unsupported$Packages$dcRight$Source <- "GitHub"
+stopifnot(!renv_cache_repository_lock(unsupported), !renv_cache_repository_lock(cases$legacy_build),
+          renv_cache_repository_lock(cases$project_pak))
 renv::lockfile_write(unsupported, "unsupported.lock")
 error <- tryCatch(renv_cache_recover("unsupported.lock"), error = identity)
 stopifnot(inherits(error, "error"), grepl("locked dependencies: dcRight", conditionMessage(error)))
 unsupported <- cases$consistent
 unsupported$Packages$dcRight$RemotePkgRef <- "dcRight@9.0.0"
+stopifnot(!renv_cache_repository_lock(unsupported))
 renv::lockfile_write(unsupported, "unsupported.lock")
 error <- tryCatch(renv_cache_recover("unsupported.lock"), error = identity)
 stopifnot(inherits(error, "error"), grepl("locked dependencies: dcRight", conditionMessage(error)))

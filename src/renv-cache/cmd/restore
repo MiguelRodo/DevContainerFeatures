@@ -20,6 +20,7 @@ usage() {
     echo "      --recover                    Opt in to staged best-effort restore with --restore --pak --dev-renv."
     echo "                                   Supports repository-only lockfiles; no exclusions, updates or version substitution."
     echo "      --relaxed                    Best-effort restore with cache, pak and native fallback; implies --pak --dev-renv --recover."
+    echo "                                   Requires an image built with devProvisioningRenv=true and compatible pak."
     echo "                                   Never replaces existing packages. Status 2 means not an exact usable restore."
     echo "      --recover-split-depth N      With --recover, allow N split rounds per unresolved branch (0-3; default 3)."
     echo "  -c, --force-cache-version        For non-GitHub packages, if the specific version of a required package is not available in the cache, then it preferentially installs the highest available cached version."
@@ -242,7 +243,7 @@ install_renvvv() {
         options(renv.config.pak.enabled = FALSE)
         Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE')
         source('/usr/local/share/renv-cache/pak.R')
-        renv_cache_install_renvvv()
+        renv_cache_install_renvvv(keep_existing = TRUE)
     "
 }
 
@@ -322,8 +323,15 @@ install_pkg() {
 
 install_pak_bioc() {
     if [ "$USE_PAK" = "true" ]; then
-        echo "[INFO] Installing pak..."
-        install_pak
+        local project_pak=FALSE
+        if [ "$RESTORE" = true ] && [ "$UPDATE" = false ]; then
+            project_pak=$(Rscript -e 'cat(!is.null(renv::lockfile_read(renv::paths$lockfile())$Packages$pak))')
+        fi
+        if [ "$project_pak" = TRUE ]; then
+            echo "[INFO] pak is a locked project package; not bootstrapping it into the project."
+        else
+            install_pak
+        fi
     fi
     install_pkg BiocManager
 }
@@ -519,7 +527,7 @@ main() {
             Rscript --no-init-file --no-site-file -e '
                 source("/usr/local/share/renv-cache/pak.R")
                 recover <- Sys.getenv("RENV_CACHE_RECOVER") == "true"
-                renv_cache_load_dev(isolate = TRUE, recover = recover)
+                renv_cache_load_dev(isolate = TRUE, recover = recover, use_pak = Sys.getenv("RENV_CACHE_PAK") == "true")
                 if (Sys.getenv("RENV_CACHE_PAK") == "false")
                     message("[INFO] Native backend selected.")
                 pak <- renv_cache_select_backend(Sys.getenv("RENV_CACHE_PAK") == "true")

@@ -27,6 +27,26 @@ recover() {
     renv-cache-restore --restore --pak --dev-renv --recover "$@"
 }
 
+project project_pak
+recover
+check "the locked project pak and its dependent work offline" Rscript --no-init-file -e '
+    lib <- renv::paths$library()
+    .libPaths(lib)
+    stopifnot(pak::fixture() == "1.0.0", dcPakClient::fixture() == "1.0.0", dcPakIndependent::fixture() == "1.0.0",
+              startsWith(normalizePath(file.path(lib, "pak")), "/renv/cache/"))'
+tool_version="$(Rscript --vanilla -e 'cat(as.character(packageVersion("pak", lib.loc="/usr/local/share/renv-cache/provisioning")))')"
+recover > again.log 2>&1
+check "repeat restore still selects the separate provisioning pak" grep -Fq "and pak $tool_version;" again.log
+check "project pak restore keeps its lockfile" cmp -s renv.lock original.lock
+
+project legacy
+recover
+check "legacy prewarming handled a valid non-closed build lock" Rscript --no-init-file -e '
+    lib <- renv::paths$library()
+    .libPaths(lib)
+    stopifnot(dcLegacy::fixture() == "1.0.0", dcDep::fixture() == "2.0.0",
+              startsWith(normalizePath(file.path(lib, "dcLegacy")), "/renv/cache/"))'
+
 for variant in left right; do
     project "$variant"
     recover
@@ -82,6 +102,7 @@ cat recovery.log
 check "the inconsistent lockfile returns partial status" test "$status" -eq 2
 check "the inconsistent lockfile is unchanged" cmp -s renv.lock original.lock
 check "partial exact restore explains how to relax" grep -Fq 'renv-cache-restore --restore --relaxed' recovery.log
+check "the relaxed hint names the required image option" grep -Fq 'devProvisioningRenv=true' recovery.log
 check "independent packages and the compatible side load offline" Rscript --no-init-file -e '
     lib <- renv::paths$library()
     .libPaths(lib)

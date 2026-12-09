@@ -5,6 +5,8 @@ source dev-container-features-test-lib
 
 check "R 4.0.0 is available" Rscript -e 'stopifnot(as.character(getRversion()) == "4.0.0")'
 check "renv and renvvv are available" Rscript -e 'stopifnot(requireNamespace("renv", quietly = TRUE), requireNamespace("renvvv", quietly = TRUE))'
+check "image provides the released structured reporter" Rscript -e '
+    stopifnot(packageVersion("renvvv") == "0.7.0", "details" %in% names(formals(renvvv::renvvv_restore)))'
 
 # Expose the image's provisioner without exposing its newer renv.
 mkdir /tmp/renv-test-tools
@@ -108,6 +110,48 @@ for mode in restore update combined; do
         '
     done
 done
+
+Rscript - <<'R'
+stopifnot(getRversion() == "4.0.0", getNamespaceVersion("renv") == "1.0.0",
+          getNamespaceVersion("renvvv") == "0.7.0")
+repo <- file.path(path.expand("~"), "partial-repo")
+contrib <- file.path(repo, "src", "contrib")
+dir.create(contrib, recursive = TRUE)
+url <- paste0("file://", repo)
+lock <- renv::lockfile_read("renv.lock")
+lock$R$Repositories <- c(fixture = url)
+lock$Packages <- lock$Packages["renv"]
+project <- getwd()
+setwd(repo)
+for (pkg in c("dcABroken", "dcZGood")) {
+    dir.create(file.path(pkg, "R"), recursive = TRUE)
+    writeLines(c(paste("Package:", pkg), "Version: 1.0.0", "Title: Test Fixture",
+                 "Description: Independent native restore fixture.", "License: CC0",
+                 "Author: Fixture", "Maintainer: Fixture <fixture@example.invalid>",
+                 paste("Repository:", url)), file.path(pkg, "DESCRIPTION"))
+    writeLines("export(answer)", file.path(pkg, "NAMESPACE"))
+    writeLines(if (pkg == "dcABroken") "stop('intentional fixture failure')" else "answer <- function() 42L",
+               file.path(pkg, "R", "answer.R"))
+    stopifnot(system2(file.path(R.home("bin"), "R"), c("CMD", "build", "--no-build-vignettes", pkg)) == 0L,
+              file.rename(paste0(pkg, "_1.0.0.tar.gz"), file.path(contrib, paste0(pkg, "_1.0.0.tar.gz"))))
+    lock$Packages[[pkg]] <- list(Package = pkg, Version = "1.0.0", Source = "Repository",
+                                Repository = "fixture", Requirements = "R")
+}
+tools::write_PACKAGES(contrib)
+setwd(project)
+renv::lockfile_write(lock, "renv.lock")
+R
+cp renv.lock partial-original.lock
+status=0
+RENV_CONFIG_REPOS_OVERRIDE="file://$HOME/partial-repo" renv-cache-restore --restore > partial.log 2>&1 || status=$?
+cat partial.log
+test "$status" -eq 2
+grep -Fq 'renvvv 0.7.0:' partial.log
+grep -Fq 'Not verified at the locked records: dcABroken' partial.log
+Rscript -e 'stopifnot(dcZGood::answer() == 42L, !file.exists(file.path(.libPaths()[1L], "dcABroken")))'
+assert_pinned_renv
+cmp -s renv.lock partial-original.lock
+cp original.lock renv.lock
 
 mkdir -p /tmp/renvvv-failure/R
 cat > /tmp/renvvv-failure/DESCRIPTION <<'DESCRIPTION'

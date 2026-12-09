@@ -190,7 +190,7 @@ run_rscript() {
     fi
     if [ "$DEV_PROVISIONING_RENV" = "true" ] && [ "$phase" = "provision" ]; then
         startup="--no-init-file --no-site-file"
-        load_dev="renv_cache_load_dev();"
+        load_dev="renv_cache_load_dev(use_pak = $pak_enabled);"
     fi
     if [ -n "$BUILD_STATE" ]; then
         startup="--vanilla"
@@ -247,15 +247,7 @@ install_gitcreds() {
 }
 
 install_renvvv_local() {
-    run_rscript "
-        if (!requireNamespace('renvvv', quietly = TRUE)) {
-            message('[INFO] Installing renvvv...')
-            tryCatch(
-                renv::install('renvvv', repos = c(miguelrodo = 'https://miguelrodo.r-universe.dev', CRAN = 'https://cloud.r-project.org')),
-                error = function(e) message('[WARN] Failed to install renvvv: ', e\\\$message)
-            )
-        }
-    " false
+    run_rscript "renv_cache_install_renvvv()" false
 }
 
 setup_pak() {

@@ -92,7 +92,6 @@
                 "restore": true,
                 "usePak": true,
                 "devProvisioningRenv": true,
-                "pakRecovery": true,
                 "createUnifiedLockfile": "false",
                 "installSystemRequirements": false
             }

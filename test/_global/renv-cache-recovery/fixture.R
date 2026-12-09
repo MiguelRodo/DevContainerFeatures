@@ -36,6 +36,10 @@ conflict_fixture <- function(workspace, wide = FALSE) {
     make("dcZAfter")
     make("dcLeft", imports = "dcDep (== 1.0.0)")
     make("dcRight", imports = "dcDep (== 2.0.0)")
+    make("pak")
+    make("dcPakClient", imports = "pak (== 1.0.0)")
+    make("dcPakIndependent")
+    make("dcLegacy", imports = "dcDep (== 2.0.0)")
     make("dcBlocked", imports = "dcMissing")
     make("dcBroken", c_body = '#error "intentional fixture compilation failure"')
     extra <- if (wide) sprintf("dcTree%02d", seq_len(12L)) else character()
@@ -79,6 +83,9 @@ conflict_fixture <- function(workspace, wide = FALSE) {
                            "dcBlockedBoth", "dcGoodBoth", shared)))
     cases$unavailable <- lock("dcABefore")
     cases$unavailable$Packages$dcABefore$Version <- "9.0.0"
+    cases$project_pak <- lock(c("pak", "dcPakClient", "dcPakIndependent"))
+    cases$legacy_build <- lock("dcLegacy")
+    cases$legacy <- lock(c("dcLegacy", "dcDep"))
     if (wide) {
         alternate <- file.path(workspace, "variants")
         stopifnot(dir.create(alternate), file.copy("repo", alternate, recursive = TRUE))

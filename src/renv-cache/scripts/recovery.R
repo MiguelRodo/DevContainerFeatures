@@ -58,12 +58,43 @@ renv_cache_dependencies_ok <- function(pkg, lib, allowed, base_packages, seen = 
     }, FALSE))
 }
 
-renv_cache_repository_lock <- function(lock) {
-    repos <- unlist(lock$R$Repositories)
-    length(repos) == 1L && !is.null(names(repos)) && nzchar(names(repos)) &&
-        is.null(lock$Bioconductor) && is.null(lock$Python) &&
-        all(vapply(lock$Packages, function(x) identical(x$Source, "Repository") &&
-                   isTRUE(x$Repository %in% c(names(repos), repos)), FALSE))
+renv_cache_repository_lock <- function(lock, required = FALSE) {
+    unsupported <- function(reason) {
+        if (required) stop(reason, call. = FALSE)
+        FALSE
+    }
+    repositories <- unlist(lock$R$Repositories)
+    if (length(repositories) != 1L || is.null(names(repositories)) || !nzchar(names(repositories)) ||
+        !grepl("^(https?://|file:///)", repositories) || grepl("://[^/]*@|[?#]", repositories))
+        return(unsupported("Pak recovery requires one named repository in the lockfile."))
+    if (!is.null(lock$Bioconductor) || !is.null(lock$Python))
+        return(unsupported("Pak recovery does not support Bioconductor or Python lockfile sections."))
+    repository <- sub("/+$", "", unname(repositories))
+    packages <- setdiff(names(lock$Packages), "renv")
+    base <- rownames(utils::installed.packages(lib.loc = .Library, priority = c("base", "recommended")))
+    for (pkg in packages) {
+        record <- lock$Packages[[pkg]]
+        refs <- unlist(record[intersect(c("RemoteRef", "RemotePkgRef"), names(record))], use.names = FALSE)
+        if (!grepl("^[A-Za-z][A-Za-z0-9.]*$", pkg) || !identical(record$Package, pkg) ||
+            length(record$Version) != 1L || !grepl("^[0-9]+([.-][0-9]+)+$", record$Version) ||
+            !identical(record$Source, "Repository") ||
+            !isTRUE(record$Repository %in% c(names(repositories), repositories)) ||
+            any(grepl("^Remote", setdiff(names(record), c("RemoteType", "RemoteRef", "RemotePkgRef",
+                "RemoteRepos", "RemoteReposName", "RemotePkgPlatform", "RemoteSha")))) ||
+            (!is.null(record$RemoteType) && !isTRUE(record$RemoteType %in% c("standard", "cran"))) ||
+            any(!refs %in% c(pkg, paste0(pkg, "@", record$Version))) ||
+            (!is.null(record$RemoteRepos) && !identical(sub("/+$", "", record$RemoteRepos), repository)) ||
+            (!is.null(record$RemoteSha) && !identical(record$RemoteSha, record$Version)) ||
+            any(!unlist(record$Requirements, use.names = FALSE) %in% c(packages, base, "R")))
+            return(unsupported(paste("Pak recovery requires repository records and their locked dependencies:", pkg)))
+    }
+    TRUE
+}
+
+renv_cache_relaxed_hint <- function(lock) {
+    if (renv_cache_repository_lock(lock))
+        message("[INFO] For best-effort installation, use an image built with devProvisioningRenv=true ",
+                "and compatible pak, then run renv-cache-restore --restore --relaxed.")
 }
 
 renv_cache_loadable <- function(pkg, lib) {
@@ -75,8 +106,8 @@ renv_cache_loadable <- function(pkg, lib) {
     status == 0L
 }
 
-# Ordinary restores never request another version. Older renvvv returns TRUE
-# even for missing packages, so use native renv rather than that success signal.
+# Leave independent retries to renvvv, but don't publish its unpinned install
+# fallback into an exact target, or equate the legacy TRUE return with success.
 renv_cache_runtime_restore <- function(skip, pak) {
     lock <- renv::lockfile_read(renv::paths$lockfile())
     pkgs <- setdiff(names(lock$Packages), skip)
@@ -89,20 +120,25 @@ renv_cache_runtime_restore <- function(skip, pak) {
     settings <- list()
     if ("strict" %in% names(formals(renv::restore))) settings$strict <- TRUE
     if ("retry" %in% names(formals(renv::restore))) settings$retry <- FALSE
-    report <- NULL
-    if ("details" %in% names(formals(renvvv::renvvv_restore))) {
-        report <- renvvv::renvvv_restore(skip = skip, use_pak = pak, prefer_binaries = FALSE,
-                                          args_restore = settings, details = TRUE)
-        message("[INFO] renvvv: ", report$status, "; backend attempts: ", length(report$attempt_log))
-    } else {
-        if ("transactional" %in% names(formals(renv::restore))) settings$transactional <- FALSE
-        tryCatch(do.call(renv::restore, c(list(packages = pkgs, prompt = FALSE), settings)),
-                 error = function(e) {
-                     if (!renv_cache_package_error(e, pak, pkgs)) stop(e)
-                     message("[WARN] ", conditionMessage(e))
-                 })
+    if (pak && "pak" %in% pkgs) {
+        message("[INFO] Using native renv for the locked project pak.")
+        pak <- FALSE
+        options(renv.config.pak.enabled = FALSE)
+        Sys.setenv(RENV_CONFIG_PAK_ENABLED = "FALSE")
     }
+    fallback <- tempfile("renv-cache-exact-fallback-")
+    if (!dir.create(fallback, mode = "0700")) stop("Cannot isolate the install fallback.")
+    on.exit(unlink(fallback, recursive = TRUE), add = TRUE)
     lib <- .libPaths()[1L]
+    args <- list(skip = skip, use_pak = pak, prefer_binaries = FALSE,
+                 args_restore = settings, args_install = list(library = fallback))
+    structured <- "details" %in% names(formals(renvvv::renvvv_restore))
+    if (structured) args$details <- TRUE
+    report <- do.call(renvvv::renvvv_restore, args)
+    if (structured)
+        message("[INFO] renvvv ", getNamespaceVersion("renvvv"), ": ", report$status,
+                "; backend attempts: ", length(report$attempt_log))
+    else report <- NULL
     base <- rownames(utils::installed.packages(lib.loc = .Library, priority = c("base", "recommended")))
     rows <- if (!is.null(report)) setNames(report$packages, vapply(report$packages, `[[`, "", "package"))
     failures <- Filter(function(pkg) {
@@ -127,9 +163,10 @@ renv_cache_runtime_restore <- function(skip, pak) {
                !is.na(unname(description["RemoteRepos"])) && same_source)) ||
             !isTRUE(renv_cache_dependencies_ok(pkg, lib, names(lock$Packages), base)) || !renv_cache_loadable(pkg, lib)
     }, pkgs)
-    if (length(failures))
-        message("[WARN] Not verified at the locked records: ", paste(failures, collapse = ", "),
-                ". For best-effort single-repository restoration, use renv-cache-restore --restore --relaxed.")
+    if (length(failures)) {
+        message("[WARN] Not verified at the locked records: ", paste(failures, collapse = ", "))
+        renv_cache_relaxed_hint(lock)
+    }
     !length(failures)
 }
 
@@ -264,38 +301,16 @@ renv_cache_recover <- function(lockfile = renv::paths$lockfile(), prewarm = FALS
     if (length(split_depth) != 1L || !is.numeric(split_depth) || !split_depth %in% 0:3)
         stop("The pak recovery split depth must be an integer from 0 to 3.", call. = FALSE)
     lock <- renv::lockfile_read(lockfile)
+    renv_cache_repository_lock(lock, required = TRUE)
     repositories <- unlist(lock$R$Repositories)
-    if (length(repositories) != 1L || is.null(names(repositories)) || !nzchar(names(repositories)) ||
-        !grepl("^(https?://|file:///)", repositories) || grepl("://[^/]*@|[?#]", repositories))
-        stop("Pak recovery requires one named repository in the lockfile.", call. = FALSE)
-    if (!is.null(lock$Bioconductor) || !is.null(lock$Python))
-        stop("Pak recovery does not support Bioconductor or Python lockfile sections.", call. = FALSE)
     normalize_repo <- function(url) sub("/+$", "", url)
     repository <- normalize_repo(unname(repositories))
 
-    tools <- c("renv", if (use_pak) "pak")
-    records <- lock$Packages[setdiff(names(lock$Packages), c("renv", "pak"))]
+    records <- lock$Packages[setdiff(names(lock$Packages), "renv")]
     packages <- names(records)
+    tools <- c("renv", if (use_pak) "pak")
     requirements <- lapply(records, function(record) as.character(unlist(record$Requirements)))
     base_packages <- rownames(utils::installed.packages(lib.loc = .Library, priority = c("base", "recommended")))
-    for (pkg in packages) {
-        record <- records[[pkg]]
-        refs <- unlist(record[intersect(c("RemoteRef", "RemotePkgRef"), names(record))], use.names = FALSE)
-        if (!grepl("^[A-Za-z][A-Za-z0-9.]*$", pkg) || !identical(record$Package, pkg) ||
-            length(record$Version) != 1L || !grepl("^[0-9]+([.-][0-9]+)+$", record$Version) ||
-            !identical(record$Source, "Repository") ||
-            !isTRUE(record$Repository %in% c(names(repositories), repositories)) ||
-            any(grepl("^Remote", setdiff(names(record), c("RemoteType", "RemoteRef", "RemotePkgRef",
-                "RemoteRepos", "RemoteReposName", "RemotePkgPlatform", "RemoteSha")))) ||
-            (!is.null(record$RemoteType) && !record$RemoteType %in% c("standard", "cran")) ||
-            any(!refs %in% c(pkg, paste0(pkg, "@", record$Version))) ||
-            (!is.null(record$RemoteRepos) && normalize_repo(record$RemoteRepos) != repository) ||
-            (!is.null(record$RemoteSha) && !identical(record$RemoteSha, record$Version)) ||
-            any(!requirements[[pkg]] %in% c(packages, base_packages, "R"))) {
-            stop("Pak recovery requires repository records and their locked dependencies: ", pkg,
-                 call. = FALSE)
-        }
-    }
     if (length(packages) == 0L)
         return(invisible(setNames(character(), character())))
     # Use a URL, not a label, so strict native lookup cannot select another repository.
@@ -317,7 +332,8 @@ renv_cache_recover <- function(lockfile = renv::paths$lockfile(), prewarm = FALS
     on.exit(unlink(guard, recursive = TRUE), add = TRUE)
     # renv snapshots every supplied library. Expose the provisioning tools, not unrelated host packages.
     bootstrap <- file.path(guard, "tools")
-    if (!dir.create(bootstrap) || !all(file.symlink(vapply(tools, find.package, ""), file.path(bootstrap, tools))))
+    tool_paths <- vapply(tools, function(p) getNamespaceInfo(asNamespace(p), "path"), "")
+    if (!dir.create(bootstrap) || !all(file.symlink(tool_paths, file.path(bootstrap, tools))))
         stop("Cannot isolate the pak recovery tools.", call. = FALSE)
 
     options_old <- options(repos = repositories, renv.config.repos.override = repositories, renv.config.crandb.enabled = FALSE,
@@ -408,6 +424,12 @@ renv_cache_recover <- function(lockfile = renv::paths$lockfile(), prewarm = FALS
         } else {
             roots <- names(plan$Packages)
         }
+        if ("pak" %in% roots) {
+            pak <- FALSE
+        } else if (pak) {
+            # renv otherwise bootstraps its backend from this unrelated project pin.
+            plan$Packages$pak <- NULL
+        }
         versions <- vapply(plan$Packages[roots], `[[`, "", "Version")
         pins <- sort(paste(roots, versions, sep = "@"))
         cached_pins <- if (alternative) intersect(pins, variants)
@@ -438,7 +460,7 @@ renv_cache_recover <- function(lockfile = renv::paths$lockfile(), prewarm = FALS
         else
             message("[INFO] Recovery ", backend, ": ", paste(roots, collapse = ", "))
         conflicts <- tryCatch({
-            renv::restore(lockfile = plan, repos = repositories, library = c(stage, bootstrap),
+            renv::restore(lockfile = plan, repos = repositories, library = c(stage, if (!"pak" %in% roots) bootstrap),
                           packages = roots, strict = TRUE, retry = FALSE, transactional = FALSE, prompt = FALSE)
             character()
         }, error = function(e) {
@@ -590,6 +612,13 @@ renv_cache_recover <- function(lockfile = renv::paths$lockfile(), prewarm = FALS
     }
     if (relaxed) publish_cached(FALSE)
     pending <- missing(packages)
+    if (use_pak && "pak" %in% packages) {
+        # The upstream pak backend ignores pak itself. Keep these closures in
+        # a native stage where the provisioning pak cannot satisfy the request.
+        project_pak <- Filter(function(p) "pak" %in% closure(p), pending)
+        if (length(project_pak)) attempt(project_pak, FALSE)
+        pending <- setdiff(missing(packages), project_pak)
+    }
     if (length(pending)) {
         conflicts <- attempt(pending, use_pak)
         if (use_pak) split_pak(pending, split_depth, conflicts)
@@ -656,7 +685,7 @@ renv_cache_recover <- function(lockfile = renv::paths$lockfile(), prewarm = FALS
         message("[WARN] ", if (prewarm) "Cache deviations: " else "Partial restore; unresolved: ",
                 paste(detail, collapse = "; "))
         if (!prewarm && !relaxed)
-            message("[INFO] For best-effort installation without changing the lockfile, run renv-cache-restore --restore --relaxed.")
+            renv_cache_relaxed_hint(lock)
     } else {
         message("[INFO] All recovery requests are ", if (prewarm) "cached and loadable." else "installed and loadable.")
     }

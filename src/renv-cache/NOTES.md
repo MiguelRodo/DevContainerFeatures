@@ -78,6 +78,9 @@ only absent packages, dependencies first, and rolls back additions from an
 attempt if a move or link fails. It does not change the original lockfile
 or analysis project's renv pin. Status 2 means the project is partial;
 unexpected provisioning errors fail rather than trigger more retries.
+A locked `pak` is a project package, not a request to replace the provisioning
+tool. Native renv restores that record and its consumers separately; unrelated
+pak batches still use the provisioner's pak.
 
 For cache-enabled, single-repository lockfiles with compatible renv, image
 prewarming uses the selected backend automatically. One inconsistent lock can
@@ -376,7 +379,7 @@ configuration and bootstrap errors should not be treated as package failures.
 
 | Path | Backend and error policy |
 | --- | --- |
-| Build bootstrap | Installs the published renvvv 0.5.1 archive globally without a GitHub Releases API lookup; build project-local bootstrap uses R-universe and currently only warns on failure. These sources can resolve different versions. |
+| Build bootstrap | Global and build-local bootstrap use the published renvvv 0.7.0 archive. The build fails if that version cannot be loaded. Runtime bootstrap preserves an existing project provisioner. |
 | Build, per lockfile | `renvvv_restore`, `renvvv_update`, or `renvvv_restore_and_update`; an uncaught R error stops the build. Exclusions are recursively removed from the copied lockfile first. |
 | Build, explicit `pkg` | `renvvv_install`; the surrounding `try()` currently also suppresses unexpected errors. Explicit packages are not filtered by the lockfile exclusion step. |
 | Build, unified project | Each lockfile uses `renvvv_restore(clean = FALSE)`, explicit packages use `renvvv_install`, optional update uses `renvvv_update`, and `renv::snapshot` writes the unified snapshots. Explicit-install errors are currently wrapped in `try()`. |
@@ -385,16 +388,17 @@ configuration and bootstrap errors should not be treated as package failures.
 | `renv-cache-init` | Uses `renv::init`, fatal `renv::dependencies(progress = FALSE, errors = "fatal")`, cache-version scanning, `renvvv_install`, then `renv::snapshot`. Dependency-discovery and provisioning errors stop the command; individual package failures are handled by renvvv. A snapshot of a partial environment is not proof of reproducibility. |
 | `renv-cache-copy-lockfile` | Copies a selected build snapshot; it does not provision packages. |
 
-`renvvv` 0.5.1 returns success after completing best-effort work even when
-packages failed. Inspect its warnings and the actual project library rather
-than treating its return value or an init snapshot as proof of completeness.
+Ordinary restore uses renvvv's independent retries and its 0.7.0 `details=TRUE`
+report when available. It checks the actual target library, not just the
+reported status. Unpinned install fallback is confined to a disposable
+library. A project's older renvvv can still run without the details argument.
 For exact restoration, use the project's pinned renv and `renv::restore()`
 with the unchanged lockfile, then verify the installed versions and status.
 CLI restore preserves the lockfile repositories rather than preferring a
 binary mirror. Pak behavior and broader older-R compatibility are tracked in
 #320 and #321.
 
-On the tested R 4.4.3 image, root and `rstudio` both saw global renv 1.3.1
+In the earlier 0.5.1 compatibility run on R 4.4.3, root and `rstudio` both saw global renv 1.3.1
 and renvvv 0.5.1. After a fresh non-root project activation, renv 1.3.1 was
 loaded from the project library and global renvvv was not visible. This does
 not establish visibility or compatibility on older R, other images, or
