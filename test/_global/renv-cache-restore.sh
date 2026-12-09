@@ -362,6 +362,7 @@ Description: Minimal package used to exercise runtime pak installation.
 License: GPL-3
 Encoding: UTF-8
 EOF
+printf 'Repository: file://%s\n' "$LOCAL_REPO" >> "$FIXTURE_DIR/DESCRIPTION"
 cat > "$FIXTURE_DIR/NAMESPACE" <<'EOF'
 export(pakfixture_value)
 EOF
@@ -376,6 +377,10 @@ printf 'RENV_CONFIG_PAK_ENABLED=FALSE\n' >> .Renviron
 printf '\noptions(renv.config.pak.enabled = FALSE)\n' >> .Rprofile
 cp .Renviron "$ORIGINAL_RENVIRON"
 add_lockfile_package pakfixture 0.1.0
+jq --arg url "file://$LOCAL_REPO" \
+    '.R.Repositories += [{Name:"fixture", URL:$url}] | .Packages.pakfixture.Repository = "fixture"' \
+    renv.lock > renv.lock.tmp
+mv renv.lock.tmp renv.lock
 PAK_OUTPUT="$(RENV_CONFIG_PAK_ENABLED=FALSE renv-cache-restore -r --pak -d "$TEST_PROJECT_DIR" 2>&1)" || {
     status=$?
     echo "$PAK_OUTPUT"

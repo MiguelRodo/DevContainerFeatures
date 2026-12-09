@@ -100,7 +100,10 @@ Relaxation is restricted to repository records from one named origin and their
 locked package identities. It does not opt remote sources, exclusions, cache
 purging or updates into a new policy. Legacy complex-source builds, explicit
 `pkg` installs and older renv without the required public APIs retain their
-previous installer. Update/restore-and-update are a separate phase with
+previous installer. For explicit `pkg`, the installer uses `cranMirror` as
+configured rather than silently replacing it with a binary repository. To
+use a binary repository, specify that same origin in the lockfile and feature.
+Update/restore-and-update are a separate phase with
 [MiguelRodo/renvvv#65](https://github.com/MiguelRodo/renvvv/issues/65) and
 [MiguelRodo/renvvv#66](https://github.com/MiguelRodo/renvvv/issues/66);
 `--relaxed --update` is rejected. See the [comparison](../../test/renv-cache/README.md)

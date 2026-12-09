@@ -367,7 +367,7 @@ install_gitcreds() {
 }
 
 restore() {
-    echo "[INFO] Attempting to restore/update packages using renvvv"
+    echo "[INFO] Starting project package provisioning"
 
     # Export variables for use in R script
     export PKG_EXCLUDE
@@ -387,7 +387,7 @@ restore() {
     fi
 
     if [ "$RESTORE" = "true" ]; then
-        echo "[INFO] Restore requested - using renvvv_restore()"
+        echo "[INFO] Restore requested"
         RENVVV_ACTION="restore" project_rscript "
             options(renv.config.pak.enabled = FALSE)
             Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE')

@@ -73,6 +73,11 @@ assert_image_packages() {
                    isTRUE(as.logical(tinytest::expect_true(TRUE))),
                    nchar(digest::digest("fixture")) == 32L, "digest" %in% names(getLoadedDLLs()),
                    R.utils::isAbsolutePath("/tmp"))'
+    check "explicit image requests kept the configured CRAN source" Rscript -e '
+        for (p in c("tinytest", "digest", "R.utils", "R.oo", "R.methodsS3")) {
+            d <- read.dcf(file.path(.libPaths()[1], p, "DESCRIPTION"), fields = c("RemoteRepos", "Repository"))
+            stopifnot(identical(unname(d[!is.na(d)][1]), "https://cloud.r-project.org"))
+        }'
 }
 
 assert_workspace() {

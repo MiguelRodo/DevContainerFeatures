@@ -95,7 +95,8 @@ renv_cache_runtime_restore <- function(skip, pak) {
                                           args_restore = settings, details = TRUE)
         message("[INFO] renvvv: ", report$status, "; backend attempts: ", length(report$attempt_log))
     } else {
-        tryCatch(do.call(renv::restore, c(list(packages = pkgs, transactional = FALSE, prompt = FALSE), settings)),
+        if ("transactional" %in% names(formals(renv::restore))) settings$transactional <- FALSE
+        tryCatch(do.call(renv::restore, c(list(packages = pkgs, prompt = FALSE), settings)),
                  error = function(e) {
                      if (!renv_cache_package_error(e, pak, pkgs)) stop(e)
                      message("[WARN] ", conditionMessage(e))
@@ -316,7 +317,7 @@ renv_cache_recover <- function(lockfile = renv::paths$lockfile(), prewarm = FALS
     on.exit(unlink(guard, recursive = TRUE), add = TRUE)
     # renv snapshots every supplied library. Expose the provisioning tools, not unrelated host packages.
     bootstrap <- file.path(guard, "tools")
-    if (!dir.create(bootstrap) || !all(file.symlink(find.package(tools), file.path(bootstrap, tools))))
+    if (!dir.create(bootstrap) || !all(file.symlink(vapply(tools, find.package, ""), file.path(bootstrap, tools))))
         stop("Cannot isolate the pak recovery tools.", call. = FALSE)
 
     options_old <- options(repos = repositories, renv.config.repos.override = repositories, renv.config.crandb.enabled = FALSE,
@@ -328,7 +329,8 @@ renv_cache_recover <- function(lockfile = renv::paths$lockfile(), prewarm = FALS
     on.exit({
         options(options_old)
         Sys.unsetenv(names(environment_old)[is.na(environment_old)])
-        do.call(Sys.setenv, as.list(environment_old[!is.na(environment_old)]))
+        if (any(!is.na(environment_old)))
+            do.call(Sys.setenv, as.list(environment_old[!is.na(environment_old)]))
     }, add = TRUE)
     Sys.setenv(RENV_CONFIG_PPM_ENABLED = "FALSE", PKG_USE_BIOCONDUCTOR = "false",
                PKG_CRAN_MIRROR = unname(repositories))

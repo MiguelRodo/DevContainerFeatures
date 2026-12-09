@@ -666,7 +666,7 @@ if [ -n "$PKG" ]; then
     run_rscript "
         pkgs <- trimws(unlist(strsplit('${PKG}', ',')))
         pkgs <- setdiff(pkgs, $PROVISIONING_SKIP)
-        try(renvvv::renvvv_install(pkgs))
+        try(renvvv::renvvv_install(pkgs, prefer_binaries = FALSE))
     " "$USE_PAK" provision
 
     popd > /dev/null
@@ -740,7 +740,7 @@ if [ "$CREATE_UNIFIED_LOCKFILE" = "true" ]; then
         run_rscript "
             pkgs <- trimws(unlist(strsplit('${PKG}', ',')))
             pkgs <- setdiff(pkgs, $PROVISIONING_SKIP)
-            try(renvvv::renvvv_install(pkgs))
+            try(renvvv::renvvv_install(pkgs, prefer_binaries = FALSE))
         " "$USE_PAK" provision
     fi
 

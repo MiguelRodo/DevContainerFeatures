@@ -71,9 +71,10 @@ A dated 53-record lock omits `R.utils` and `testthat` from a shared 51-record ba
 |---|---:|---:|---:|---:|
 | Metadata-informed, pak default platforms | 1 / 1 | **2 / 2** | 72,589,635 | 105.0 |
 | Same staged restore, `PKG_PLATFORMS=source` control | 1 / 1 | **12 / 12** | 72,590,628 | 178.8 |
-| Bisection control, historical `PKG_PLATFORMS=source` | 1 / 1 | 12 / 12 | 72,590,312 | 152.5 |
-| Native renv | 1 / 0 | 2 / 2 | 73,660,325 | 58.0 |
-| Released renvvv | 1 / 0 | 2 / 2 | 73,658,499 | 61.1 |
+| Bisection control, default platforms | 1 / 1 | 2 / 2 | 72,591,814 | 76.8 |
+| Native renv | 1 / 0 | 2 / 2 | 73,660,434 | 40.2 |
+| Released renvvv | 1 / 0 | 2 / 2 | 73,659,661 | 39.7 |
+| Explicit relaxed restore, default platforms | 1 / 1 | 2 / 2 | 72,590,684 | 89.9 |
 
 **Why ten cached dependencies rebuilt.** renv linked all 51 hits *before* calling `pak::pkg_install(c("R.utils@2.13.0", "testthat@3.3.2"), ask=FALSE)`. `upgrade=FALSE` was already the default. The benchmark had set `PKG_PLATFORMS=source`; the feature does not set it. In pak 0.11.2, [installed packages are classified by their DESCRIPTION `Built` platform](https://github.com/r-lib/pak/blob/v0.11.2/src/library/pkgdepends/R/type-installed.R#L127-L170), not by the format they were originally downloaded in. Pure R packages had platform `*`, but `brio`, `cli`, `diffobj`, `fs`, `glue`, `jsonlite`, `magrittr`, `processx`, `ps` and `rlang` had `x86_64-pc-linux-gnu`. They are precisely the ten compiled packages in the two misses' hard dependency closures. The [platform constraint](https://github.com/r-lib/pak/blob/v0.11.2/src/library/pkgdepends/R/platform.R#L72-L102) rejected their installed copies under `source` alone. Pak then chose repository source at the **same versions**; this was not a pin upgrade, missing cache entry or a failed cache link.
 
