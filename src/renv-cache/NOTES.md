@@ -93,18 +93,37 @@ This improves usage of the cache. The original `renv.lock` file is automatically
 **Other useful options:**
 * `-u, --update`: Run `renvvv_update()` alongside or instead of a standard restore.
 * `-e, --exclude <pkg1,pkg2>`: Temporarily skip specific packages during the restoration process.
-* `-p, --pak`: Request the `pak` backend for this restore/update. The command
-  reports a fallback to native renv when the active renv lacks the pak
-  configuration API, renv is older than 1.0.3, or pak is unavailable or older
-  than 0.9.0. These conservative minimums are not measured compatibility
-  guarantees.
+* `-p, --pak`: Request pak for this restore/update. The command falls back to
+  native renv if the selected renv lacks installed-package cache support for
+  pak (including release 1.3.1), or if a compatible pak is unavailable.
+* `--dev-renv`: Use the experimental provisioning renv installed by the
+  `devProvisioningRenv` feature option for exact R package restores. It uses
+  a copy of the lockfile and skips the project's renv package. Ordinary R
+  sessions still use the project's activation script. This option does not
+  run project startup code or provision Python and is incompatible with
+  `--update` and `--force-cache-version`.
+
+On R 4.4 or later, pins older than renv 1.1.0 must explicitly specify
+`RENV_PATHS_PREFIX` or `RENV_PATHS_PREFIX_AUTO` so both renv versions use the
+intended project library. For example, the matrix fixture uses
+`RENV_PATHS_PREFIX_AUTO=TRUE` from project creation to match the image cache.
+For an existing project, use the value that matches its current layout.
 
 `usePak` controls image-build provisioning independently; it defaults to false.
-Using pak during image builds has historically led to unusable runtime cache
-entries. The four build/runtime combinations and compatibility across renv
-versions remain unverified; selecting pak does not prove it ran on a cache hit.
+`devProvisioningRenv` also defaults to false; it installs upstream renv commit
+`f7cc5022e8d17558d9f4fa4840365e8339a11964` into a separate tooling library.
+For example, build with both options enabled, then run
+`renv-cache-restore --restore --dev-renv --pak`. Omit `--pak` to restore with
+the same provisioning renv but without pak.
+
+Older renv releases could install with pak without populating the installed
+package cache. The development revision can restore cached lockfile packages
+before calling pak. This cache-first behavior does not apply to `install()`
+or `update()` before version resolution, and local directory/archive installs
+are not cacheable. Selecting pak does not imply it runs on a cache hit.
 The pak download cache is separate from the renv installed-package cache.
-See #320 for the outstanding matrix and #321/#326 for pinned-version policy.
+See #320 for broader platform, version and source coverage and #321/#326 for
+pinned-version policy.
 
 ### The `renv-cache-init` CLI
 

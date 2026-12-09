@@ -15,7 +15,8 @@ usage() {
     echo "  -u, --update                     Run update. Default is false."
     echo "  -e, --exclude PKG1,PKG2          Comma-separated list of packages to exclude from restore/update."
     echo "  -p, --pak                        Request pak for restore/update; fall back to native if unavailable or unsupported."
-    echo "                                   Image-build cache compatibility remains unverified."
+    echo "      --dev-renv                   Use the separate, commit-pinned provisioning renv for exact restore."
+    echo "                                   Requires devProvisioningRenv in the image; does not replace the project pin."
     echo "  -c, --force-cache-version        For non-GitHub packages, if the specific version of a required package is not available in the cache, then it preferentially installs the highest available cached version."
     echo "  --debug-renv                     Enable verbose mode for renv."
     echo "  -h, --help                       Display this help message."
@@ -27,6 +28,7 @@ RESTORE=false
 UPDATE=false
 PKG_EXCLUDE="${PKGEXCLUDE:-""}"
 USE_PAK=false
+DEV_RENV=false
 FORCE_CACHE_VERSION=false
 DEBUG_RENV=false
 
@@ -60,6 +62,10 @@ while [ "$#" -gt 0 ]; do
             ;;
         -p|--pak)
             USE_PAK=true
+            shift
+            ;;
+        --dev-renv)
+            DEV_RENV=true
             shift
             ;;
         -c|--force-cache-version)
@@ -192,14 +198,8 @@ install_renvvv() {
     Rscript -e "
         options(renv.config.pak.enabled = FALSE)
         Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE')
-        if (requireNamespace('renvvv', quietly = TRUE)) {
-            message('[OK] renvvv is already installed.')
-            quit(status = 0)
-        }
-        if (!requireNamespace('remotes', quietly = TRUE)) {
-            install.packages('remotes', repos = 'https://cloud.r-project.org')
-        }
-        remotes::install_github('MiguelRodo/renvvv@*release', upgrade = 'never')
+        source('/usr/local/share/renv-cache/pak.R')
+        renv_cache_install_renvvv()
     "
 }
 
@@ -432,26 +432,6 @@ restore() {
     echo "[OK] Restore/update process attempted"
     echo "---------------------------------------------"
 
-    # After a pak-based restore, explicitly rehash the renv cache.
-    # This ensures packages installed via pak are always present in the
-    # renv cache (RENV_PATHS_CACHE), even on renv versions that may not
-    # call cache_synchronize() automatically after pak installation.
-    if [ "$USE_PAK" = "true" ]; then
-        echo "[INFO] Rehashing renv cache to ensure pak-installed packages are cached..."
-        Rscript -e "
-            tryCatch(
-                {
-                    renv::rehash()
-                    message('[OK] renv cache rehash complete.')
-                },
-                error = function(e) {
-                    message('[WARN] renv::rehash() failed: ', e)
-                }
-            )
-        " || echo "[WARN] renv::rehash() encountered an error, but continuing..."
-        echo "---------------------------------------------"
-    fi
-
 }
 
 main() {
@@ -466,11 +446,27 @@ main() {
     trap 'cd "$ORIG_DIR"' EXIT
     cd "$PROJECT_DIR"
 
+    if [ "$DEV_RENV" = "true" ]; then
+        if [ "$UPDATE" = "true" ] || [ "$FORCE_CACHE_VERSION" = "true" ]; then
+            echo "[ERROR] --dev-renv is for exact restores; do not combine with --update or --force-cache-version." >&2
+            exit 1
+        fi
+        RENV_CACHE_PAK="$USE_PAK" PKG_EXCLUDE="$PKG_EXCLUDE" \
+            Rscript --no-init-file --no-site-file -e '
+                source("/usr/local/share/renv-cache/pak.R")
+                renv_cache_load_dev(isolate = TRUE)
+                if (Sys.getenv("RENV_CACHE_PAK") == "false")
+                    message("[INFO] Native backend selected.")
+                renv_cache_select_backend(Sys.getenv("RENV_CACHE_PAK") == "true")
+                skip <- unique(c("renv", trimws(strsplit(Sys.getenv("PKG_EXCLUDE"), ",", fixed = TRUE)[[1L]])))
+                renvvv::renvvv_restore(skip = skip)
+            '
+        return
+    fi
     if [ ! -f "renv.lock" ]; then
         echo "[WARN] No renv.lock found in $PROJECT_DIR. Skipping."
         exit 0
     fi
-
     r_lib_paths
     sync_renv_version
     renv_activate

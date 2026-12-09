@@ -44,11 +44,12 @@ check "renv is installed" Rscript -e "if (!requireNamespace('renv', quietly = TR
 check "pak selection reports unsupported and unavailable backends" Rscript -e '
   source("/usr/local/share/renv-cache/pak.R")
   stopifnot(
-    grepl("configuration API", renv_cache_pak_reason(NULL, "0.16.0", "1.0.0")),
-    grepl("renv is older", renv_cache_pak_reason(function() TRUE, "1.0.0", "1.0.0")),
-    grepl("unavailable", renv_cache_pak_reason(function() TRUE, "1.0.3", NA_character_)),
-    grepl("pak 0.8.0", renv_cache_pak_reason(function() TRUE, "1.0.3", "0.8.0")),
-    is.null(renv_cache_pak_reason(function() TRUE, "1.0.3", "0.9.0"))
+    grepl("configuration API", renv_cache_pak_reason(NULL, "0.16.0", "1.0.0", FALSE)),
+    grepl("renv is older", renv_cache_pak_reason(function() TRUE, "1.0.0", "1.0.0", FALSE)),
+    grepl("lacks pak cache", renv_cache_pak_reason(function() TRUE, "1.3.1", "0.11.2", FALSE)),
+    grepl("unavailable", renv_cache_pak_reason(function() TRUE, "1.3.1.9000", NA_character_, TRUE)),
+    grepl("pak 0.8.0", renv_cache_pak_reason(function() TRUE, "1.3.1.9000", "0.8.0", TRUE)),
+    is.null(renv_cache_pak_reason(function() TRUE, "1.3.1.9000", "0.9.0", TRUE))
   )
   options(renv.config.pak.enabled = TRUE)
   Sys.setenv(RENV_CONFIG_PAK_ENABLED = "TRUE")

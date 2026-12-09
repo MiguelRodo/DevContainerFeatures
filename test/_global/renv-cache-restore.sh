@@ -55,6 +55,13 @@ cat > renv.lock << 'EOF'
     ]
   },
   "Packages": {
+    "renv": {
+      "Package": "renv",
+      "Version": "1.3.1",
+      "Source": "Repository",
+      "Repository": "CRAN",
+      "Requirements": ["R"]
+    },
     "jsonlite": {
       "Package": "jsonlite",
       "Version": "1.8.8",
@@ -74,7 +81,14 @@ cp renv.lock "$ORIGINAL_LOCKFILE"
 
 # Initialize renv project
 echo "🔧 Initializing renv project..."
-Rscript -e "renv::activate()"
+PIN_LIBRARY="$(Rscript --no-init-file -e 'cat(renv::paths$library())')"
+RENV_TEST_LIBRARY="$PIN_LIBRARY" Rscript --no-init-file -e '
+    renv::restore(packages = "renv", prompt = FALSE, library = Sys.getenv("RENV_TEST_LIBRARY"))'
+RENV_TEST_LIBRARY="$PIN_LIBRARY" Rscript --no-init-file -e '
+    loadNamespace("renv", lib.loc = Sys.getenv("RENV_TEST_LIBRARY"))
+    renv::activate()'
+check "fallback fixture activates renv 1.3.1" \
+    Rscript -e "stopifnot(as.character(getNamespaceVersion('renv')) == '1.3.1')"
 
 # Restore packages using renv (this should populate the cache)
 echo "⬇️  Restoring packages from renv.lock..."
@@ -313,12 +327,12 @@ PAK_OUTPUT="$(RENV_CONFIG_PAK_ENABLED=FALSE renv-cache-restore -r --pak -d "$TES
     exit "$status"
 }
 echo "$PAK_OUTPUT"
-check "runtime pak restore invokes pak for an uncached package" \
-    bash -c 'grep -Fq "[TEST] pak::pkg_install invoked" <<< "$1"' _ "$PAK_OUTPUT"
-check "runtime pak restore installs the uncached locked package" \
+check "released renv reports why pak fell back to native" \
+    grep -Fq "lacks pak cache population and cache-first restore" <<< "$PAK_OUTPUT"
+check "unsupported renv does not invoke pak" \
+    bash -c '! grep -Fq "[TEST] pak::pkg_install invoked" <<< "$1"' _ "$PAK_OUTPUT"
+check "native fallback installs the uncached locked package" \
     Rscript -e "source('renv/activate.R'); stopifnot(pakfixture::pakfixture_value() == 'installed')"
-check "runtime pak-installed package is synchronized to the cache" \
-    bash -c 'find "$1" -type d -path "*/pakfixture/0.1.0/*/pakfixture" -print -quit | grep -q .' _ "$TEST_PROJECT_DIR/.runtime-cache"
 check "runtime renv version is reported after activation" \
     Rscript -e "source('renv/activate.R'); cat('Runtime renv version:', as.character(packageVersion('renv')), '\n')"
 check "runtime backend selection does not modify project settings" \

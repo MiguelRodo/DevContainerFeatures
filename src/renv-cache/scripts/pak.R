@@ -1,13 +1,91 @@
-renv_cache_pak_reason <- function(config, renv_version, pak_version) {
+renv_cache_install_renvvv <- function() {
+    if (requireNamespace("renvvv", quietly = TRUE))
+        return(invisible())
+    if (!requireNamespace("cli", quietly = TRUE))
+        utils::install.packages("cli", repos = "https://cloud.r-project.org")
+    utils::install.packages("https://codeload.github.com/MiguelRodo/renvvv/tar.gz/refs/tags/v0.5.1",
+                            repos = NULL, type = "source")
+    if (!requireNamespace("renvvv", quietly = TRUE))
+        stop("Unable to load the released renvvv provisioner.")
+}
+
+renv_cache_pak_reason <- function(config, renv_version, pak_version, cache_support) {
     if (!is.function(config))
         return("renv has no pak configuration API")
     if (is.na(renv_version) || numeric_version(renv_version) < numeric_version("1.0.3"))
         return("renv is older than the conservative 1.0.3 minimum")
+    if (!cache_support)
+        return("this renv version lacks pak cache population and cache-first restore")
     if (is.na(pak_version))
         return("pak is unavailable in the active library")
     if (numeric_version(pak_version) < numeric_version("0.9.0"))
         return(paste0("pak ", pak_version, " is older than the conservative 0.9.0 minimum"))
     NULL
+}
+
+renv_cache_pak_cache_supported <- function() {
+    ns <- asNamespace("renv")
+    # No released capability flag yet; check for both upstream implementations without calling them.
+    all(vapply(c("renv_pak_cache_synchronize", "renv_pak_restore_cache"), exists,
+               logical(1), envir = ns, mode = "function", inherits = FALSE))
+}
+
+renv_cache_load_dev <- function(isolate = FALSE) {
+    tools_library <- "/usr/local/share/renv-cache/provisioning"
+    revision <- "f7cc5022e8d17558d9f4fa4840365e8339a11964"
+    stamp <- file.path(tools_library, "renv", "REVISION")
+    if (!file.exists(stamp) || !identical(readLines(stamp), revision))
+        stop("The pinned development renv is not available; rebuild with devProvisioningRenv enabled.")
+    loadNamespace("renv", lib.loc = tools_library)
+    if (!identical(normalizePath(getNamespaceInfo("renv", "path")),
+                   normalizePath(file.path(tools_library, "renv"))) ||
+        !renv_cache_pak_cache_supported())
+        stop("The loaded renv does not match the pinned provisioning installation.")
+    loadNamespace("renvvv")
+    loadNamespace("cli")
+    options(renv.config.user.profile = FALSE)
+    if (isolate) {
+        project <- getwd()
+        if (!nzchar(Sys.getenv("RENV_PROFILE"))) {
+            profile_path <- file.path(dirname(renv::paths$settings(project = project)), "profile")
+            if (file.exists(profile_path)) {
+                profile <- readLines(profile_path, n = 1L)
+                if (length(profile))
+                    Sys.setenv(RENV_PROFILE = profile)
+            }
+        }
+        if (!grepl("^[A-Za-z0-9_-]*$", Sys.getenv("RENV_PROFILE")))
+            stop("Unsupported renv profile name for isolated provisioning.")
+        lock <- renv::lockfile_read(renv::paths$lockfile(project = project))
+        pin <- lock$Packages$renv$Version
+        if (getRversion() >= "4.4.0" && length(pin) && numeric_version(pin) < "1.1.0" &&
+            all(is.na(Sys.getenv(c("RENV_PATHS_PREFIX", "RENV_PATHS_PREFIX_AUTO"), unset = NA)))) {
+            stop("Set RENV_PATHS_PREFIX or RENV_PATHS_PREFIX_AUTO to match the library layout of the project pin (renv ", pin, ").")
+        }
+        library <- renv::paths$library(project = project)
+        settings <- renv::paths$settings(project = project)
+        sandbox <- tempfile("renv-provisioning-")
+        stopifnot(dir.create(sandbox, mode = "0700"))
+        # Keep upstream activation writes in the scratch project, not the analysis project.
+        lock$Python <- NULL
+        Sys.setenv(RENV_PATHS_LIBRARY = file.path(sandbox, "library"),
+                   RENV_PATHS_RENV = "renv", RENV_PATHS_LOCKFILE = file.path(sandbox, "renv.lock"))
+        link <- renv::paths$library(project = sandbox)
+        dir.create(library, recursive = TRUE, showWarnings = FALSE)
+        stopifnot(dir.create(dirname(link), recursive = TRUE), file.symlink(library, link))
+        # R normalizes .libPaths() through the link; keep renv's normal Linux cache linking.
+        options(renv.cache.linkable = TRUE)
+        renv::lockfile_write(lock, Sys.getenv("RENV_PATHS_LOCKFILE"))
+        if (file.exists(settings)) {
+            destination <- renv::paths$settings(project = sandbox)
+            dir.create(dirname(destination), recursive = TRUE, showWarnings = FALSE)
+            stopifnot(file.copy(settings, destination))
+        }
+        setwd(sandbox)
+    }
+    renv::load(project = getwd(), quiet = TRUE)
+    .libPaths(append(.libPaths(), tools_library, after = 1L))
+    message("[INFO] Isolated provisioning renv ", getNamespaceVersion("renv"), " (", revision, ")")
 }
 
 renv_cache_select_backend <- function(use_pak) {
@@ -17,7 +95,8 @@ renv_cache_select_backend <- function(use_pak) {
         renv_version <- tryCatch(as.character(getNamespaceVersion("renv")), error = function(e) NA_character_)
         pak_version <- if (requireNamespace("pak", quietly = TRUE))
             as.character(getNamespaceVersion("pak")) else NA_character_
-        reason <- renv_cache_pak_reason(config, renv_version, pak_version)
+        reason <- renv_cache_pak_reason(config, renv_version, pak_version,
+                                        renv_cache_pak_cache_supported())
         if (!is.null(reason)) {
             message("[WARN] pak requested, but ", reason, " (renv ", renv_version, "); using native renv.")
         } else {
