@@ -63,6 +63,28 @@ renv_cache_set_profile <- function(project) {
         Sys.setenv(RENV_PROFILE = profile)
 }
 
+# renv can refresh activate.R as part of a successful restore. Give that
+# operation private metadata while keeping the project's lockfile and settings.
+renv_cache_preserve_activation <- function() {
+    project <- getwd()
+    metadata <- Sys.getenv("RENV_PATHS_RENV", unset = "renv")
+    if (!startsWith(metadata, "/")) metadata <- file.path(project, metadata)
+    if (!file.exists(file.path(metadata, "activate.R"))) return(invisible())
+
+    lockfile <- renv::paths$lockfile(project = project)
+    library <- normalizePath(renv::paths$library(project = project), mustWork = TRUE)
+    scratch <- tempfile("renv-cache-metadata-")
+    if (!dir.create(scratch, mode = "0700"))
+        stop("Cannot create private renv metadata for restore.", call. = FALSE)
+    paths <- list.files(metadata, all.files = TRUE, no.. = TRUE, full.names = TRUE)
+    paths <- paths[basename(paths) != "activate.R"]
+    if (!all(file.symlink(paths, file.path(scratch, basename(paths)))))
+        stop("Cannot make the project metadata available for restore.", call. = FALSE)
+    Sys.setenv(RENV_PATHS_RENV = scratch, RENV_PATHS_LOCKFILE = lockfile)
+    if (!identical(normalizePath(renv::paths$library(project = project), mustWork = TRUE), library))
+        stop("Private renv metadata changed the project library.", call. = FALSE)
+}
+
 renv_cache_load_dev <- function(isolate = FALSE, recover = FALSE, use_pak = FALSE) {
     tools_library <- "/usr/local/share/renv-cache/provisioning"
     revision <- "f7cc5022e8d17558d9f4fa4840365e8339a11964"

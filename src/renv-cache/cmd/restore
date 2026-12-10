@@ -440,6 +440,7 @@ restore() {
         echo "[INFO] Restore requested"
         RENVVV_ACTION="restore" project_rscript "
             source('/usr/local/share/renv-cache/pak.R')
+            renv_cache_preserve_activation()
             renv_cache_require_renvvv()
             renv_cache_pak_dir()
 
@@ -463,6 +464,7 @@ restore() {
         echo "[INFO] Update requested - using renvvv_update()"
         RENVVV_ACTION="update" project_rscript "
             source('/usr/local/share/renv-cache/pak.R')
+            renv_cache_preserve_activation()
             renv_cache_require_renvvv()
             renv_cache_pak_dir()
             pkg_exclude_str <- Sys.getenv('PKG_EXCLUDE', '')

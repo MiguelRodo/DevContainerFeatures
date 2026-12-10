@@ -498,7 +498,8 @@ EOF
     sha256sum -c "$startup/startup.sha"
 
     echo "Using the matching image pin with an existing profile and no project renv"
-    export DCF_TEST_PIN="$(Rscript --no-init-file -e 'cat(as.character(packageVersion("renv")))')"
+    DCF_TEST_PIN="$(Rscript --no-init-file -e 'cat(as.character(packageVersion("renv")))')"
+    export DCF_TEST_PIN
     jq --arg version "$DCF_TEST_PIN" '.Packages.renv.Version = $version' renv.lock > "$startup/image-pin.lock"
     cp "$startup/image-pin.lock" renv.lock
     mv "$DCF_TEST_LIBRARY/renv" "$startup/previous-renv"
