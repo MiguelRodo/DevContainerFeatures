@@ -45,6 +45,7 @@ if (command == "create") {
 } else {
     stopifnot(as.character(getNamespaceVersion("renv")) == versions[["renv"]],
               startsWith(.libPaths()[1L], args[2L]),
+              !any(file.exists(file.path(.libPaths()[1L], c("cli", "gitcreds", "BiocManager", "pak", "renvvv")))),
               nchar(digest::digest("SIF fixture")) == 32L, "digest" %in% names(getLoadedDLLs()),
               R.utils::isAbsolutePath("/tmp"))
     for (pkg in setdiff(names(versions), "renv")) {

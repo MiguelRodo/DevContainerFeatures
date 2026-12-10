@@ -1,45 +1,162 @@
-# The renvvv provisioner baked into the image (released archive). `minimum` is the
-# oldest renvvv with every API the feature calls; older installs are upgraded (or
-# the run fails), never used.
-renv_cache_renvvv <- c(version = "0.8.0", minimum = "0.8.0",
-                       url = "https://github.com/MiguelRodo/renvvv/releases/download/v0.8.0/renvvv_0.8.0.tar.gz")
+# The released renvvv provisioner baked into the image. `minimum` is the oldest
+# project copy the feature can reuse.
+renv_cache_renvvv <- c(version = "0.8.1", minimum = "0.8.1",
+                       url = "https://github.com/MiguelRodo/renvvv/releases/download/v0.8.1/renvvv_0.8.1.tar.gz")
+renv_cache_share <- "/usr/local/share/renv-cache"
+renv_cache_dev_ref <- "f7cc5022e8d17558d9f4fa4840365e8339a11964"
 
-# Version of the renvvv that would load first, or NULL.
-renv_cache_renvvv_version <- function() {
-    if (isNamespaceLoaded("renvvv"))
-        return(package_version(getNamespaceVersion("renvvv")))
-    path <- find.package("renvvv", quiet = TRUE)
-    if (length(path)) package_version(read.dcf(file.path(path[[1L]], "DESCRIPTION"), "Version")[[1L]])
+renv_cache_tool_paths <- function() {
+    file <- file.path(renv_cache_share, "tools.rds")
+    if (!file.exists(file))
+        stop("Provisioning tools are missing; rebuild the image with the renv-cache feature.", call. = FALSE)
+    readRDS(file)
 }
 
-# Load renvvv, failing clearly if it is missing or older than the feature needs.
-renv_cache_require_renvvv <- function() {
+# Expose only the namespace requested by the feature, without adding the site
+# library to an activated project's package search path.
+renv_cache_load_tool <- function(package, paths = renv_cache_tool_paths(), optional = FALSE) {
+    if (isNamespaceLoaded(package)) return(getNamespace(package))
+    path <- paths[[package]]
+    if (is.null(path) || !file.exists(file.path(path, "DESCRIPTION"))) {
+        if (optional) return(invisible(NULL))
+        stop("Image tool ", package, " is unavailable; rebuild the image with the renv-cache feature.", call. = FALSE)
+    }
+    tryCatch(loadNamespace(package, lib.loc = dirname(path)), error = function(e) {
+        if (!optional) stop(e)
+        message("[WARN] Optional image tool ", package, " is unavailable: ", conditionMessage(e))
+        NULL
+    })
+}
+
+renv_cache_require_renvvv <- function(use_pak = FALSE) {
+    paths <- renv_cache_tool_paths()
+    for (package in c("renv", "cli", "gitcreds"))
+        renv_cache_load_tool(package, paths)
+    if (use_pak) {
+        renv_cache_pak_dir()
+        renv_cache_load_tool("pak", paths, optional = TRUE)
+    }
+
+    # Preserve a compatible tool explicitly installed by an existing project.
+    # An older project copy remains installed and the feature uses its image copy.
     minimum <- renv_cache_renvvv[["minimum"]]
-    version <- renv_cache_renvvv_version()
-    if (is.null(version))
-        stop("renvvv is not installed; rerun renv-cache-restore or rebuild the image with the renv-cache feature.", call. = FALSE)
+    existing <- find.package("renvvv", quiet = TRUE)
+    if (length(existing) && utils::packageVersion("renvvv") >= minimum)
+        loadNamespace("renvvv")
+    else
+        renv_cache_load_tool("renvvv", paths)
+    version <- getNamespaceVersion("renvvv")
     if (version < minimum)
-        stop(sprintf("renvvv %s (%s) is older than %s, which renv-cache requires; rerun renv-cache-restore or rebuild the image to upgrade it.",
-                     version, find.package("renvvv"), minimum), call. = FALSE)
-    loadNamespace("renvvv")
+        stop("Loaded renvvv ", version, " is older than ", minimum,
+             "; unload it in project startup before running the feature.", call. = FALSE)
     invisible(version)
 }
 
-renv_cache_install_renvvv <- function(keep_existing = FALSE) {
-    pin <- renv_cache_renvvv
-    version <- renv_cache_renvvv_version()
-    if (!is.null(version) && (if (keep_existing) version >= pin[["minimum"]] else version == pin[["version"]]))
-        return(invisible(renv_cache_require_renvvv()))
-    if (!is.null(version) && version < pin[["minimum"]])
-        message(sprintf("[INFO] Upgrading renvvv %s (older than %s) to %s.", version, pin[["minimum"]], pin[["version"]]))
-    if (isNamespaceLoaded("renvvv"))
-        stop("renvvv ", version, " is already loaded; restart R to install renvvv ", pin[["version"]], ".", call. = FALSE)
-    if (!requireNamespace("cli", quietly = TRUE))
-        utils::install.packages("cli", repos = "https://cloud.r-project.org")
-    utils::install.packages(pin[["url"]], repos = NULL, type = "source")
-    if (!identical(renv_cache_renvvv_version(), package_version(pin[["version"]])))
-        stop("Unable to install the released renvvv ", pin[["version"]], " provisioner.", call. = FALSE)
-    invisible(renv_cache_require_renvvv())
+renv_cache_check_pin_archive <- function(archive, version, package = "renv") {
+    scratch <- tempfile()
+    stopifnot(dir.create(scratch))
+    on.exit(unlink(scratch, recursive = TRUE))
+    member <- file.path(package, "DESCRIPTION")
+    utils::untar(archive, files = member, exdir = scratch)
+    desc <- read.dcf(file.path(scratch, member), c("Package", "Version"))
+    if (!identical(unname(desc[1L, ]), c(package, version)))
+        stop("Bootstrap archive ", archive, " does not contain ", package, " ", version, ".", call. = FALSE)
+}
+
+renv_cache_sync_pin <- function(lib, target, record) {
+    paths <- renv_cache_tool_paths()
+    renv_cache_load_tool("renv", paths)
+    path <- file.path(lib, "renv")
+    description <- if (file.exists(file.path(path, "DESCRIPTION")))
+        read.dcf(file.path(path, "DESCRIPTION"))[1L, ]
+    if (identical(unname(description["Version"]), target) &&
+        (is.null(record$RemoteSha) || identical(unname(description["RemoteSha"]), record$RemoteSha))) {
+        message("[OK] Project renv ", target, " already matches target.")
+        return(invisible(NULL))
+    }
+    if ((!is.null(record$Source) && record$Source != "Repository") || !is.null(record$RemoteSha))
+        stop("Project renv ", target, " has a non-CRAN pin. Install the exact pin into ", lib,
+             " with the project's activation script before restoring.", call. = FALSE)
+
+    bootstrap <- Sys.getenv("RENV_BOOTSTRAP_TARBALL", unset = NA_character_)
+    baked <- file.path(renv_cache_share, "bootstrap")
+    if (is.na(bootstrap)) bootstrap <- baked
+    archive <- if (dir.exists(bootstrap)) file.path(bootstrap, paste0("renv_", target, ".tar.gz")) else bootstrap
+    has_archive <- nzchar(archive) && file.exists(archive)
+    if (has_archive) renv_cache_check_pin_archive(archive, target)
+    dir.create(lib, recursive = TRUE, showWarnings = FALSE)
+    if (has_archive) {
+        message("[INFO] Installing pinned renv ", target, " from ", archive, ".")
+        utils::install.packages(archive, lib = lib, repos = NULL, type = "source")
+    } else if (identical(bootstrap, baked) && utils::packageVersion("renv", lib.loc = dirname(paths[["renv"]])) == target &&
+               !file.exists(path) && file.symlink(paths[["renv"]], path)) {
+        message("[INFO] Linked pinned renv ", target, " from the image into ", lib, ".")
+    } else {
+        renv_cache_load_tool("remotes", paths)
+        message("[INFO] No baked archive for renv ", target, "; attempting the exact CRAN version.")
+        remotes::install_version("renv", version = target, lib = lib, dependencies = FALSE,
+                                 upgrade = FALSE, repos = "https://cloud.r-project.org")
+    }
+    if (utils::packageVersion("renv", lib.loc = lib) != target)
+        stop("Failed to install pinned renv ", target, " into ", lib, ".", call. = FALSE)
+}
+
+renv_cache_bioc <- function(lock) {
+    version <- lock$Bioconductor$Version
+    is.character(version) && length(version) == 1L && !is.na(version) && nzchar(version)
+}
+
+# A version alone must never stand in for a Git commit or a private build.
+renv_cache_cran_manager <- function(record) {
+    pin <- record$Version
+    is.character(pin) && length(pin) == 1L && !is.na(pin) && grepl("^[0-9]+(\\.[0-9]+)+$", pin) &&
+        (is.null(record$Source) || identical(record$Source, "Repository")) &&
+        (is.null(record$Repository) || identical(record$Repository, "CRAN")) &&
+        (is.null(record$RemoteType) || identical(record$RemoteType, "standard") ||
+         identical(record$RemoteType, "cran")) &&
+        (is.null(record$RemoteSha) || identical(record$RemoteSha, pin)) &&
+        is.null(record$RemoteUrl)
+}
+
+renv_cache_bioc_manager_dir <- function(pin) {
+    file.path(renv_cache_share, "bootstrap", "BiocManager", pin)
+}
+
+# Stock renv checks its active library even when the namespace is loaded.
+# Seed just that package before activation. Existing target packages still
+# belong to renv's normal restore or update flow.
+renv_cache_seed_bioc <- function(lock, lib) {
+    if (!renv_cache_bioc(lock)) return(invisible(NULL))
+    path <- file.path(lib, "BiocManager")
+    if (file.exists(file.path(path, "DESCRIPTION"))) return(invisible(NULL))
+    if (file.exists(path) || !is.na(Sys.readlink(path)))
+        stop("Existing BiocManager path is incomplete: ", path, ". Repair the project package first.", call. = FALSE)
+    paths <- renv_cache_tool_paths()
+    record <- lock$Packages$BiocManager
+    if (!is.null(record) && !renv_cache_cran_manager(record))
+        stop("Install the project's exact non-CRAN BiocManager pin into ", lib,
+             " before activating the Bioconductor project.", call. = FALSE)
+    pin <- record$Version
+    source <- if (is.null(pin)) paths[["BiocManager"]] else
+        file.path(renv_cache_bioc_manager_dir(pin), "BiocManager")
+    dir.create(lib, recursive = TRUE, showWarnings = FALSE)
+    if (!is.null(source) && file.exists(file.path(source, "DESCRIPTION"))) {
+        version <- utils::packageVersion("BiocManager", lib.loc = dirname(source))
+        if (!is.null(pin) && version != pin)
+            stop("The baked BiocManager installation does not contain version ", pin, ".", call. = FALSE)
+        if (!file.symlink(source, path) && !file.exists(file.path(path, "DESCRIPTION")))
+            stop("Cannot link the baked BiocManager into ", lib, ".", call. = FALSE)
+        message("[INFO] Reusing image BiocManager ", version, " in the Bioconductor project library.")
+    } else if (!is.null(pin)) {
+        renv_cache_load_tool("remotes", paths)
+        message("[INFO] No baked BiocManager ", pin, "; attempting the exact CRAN version.")
+        remotes::install_version("BiocManager", version = pin, lib = lib, dependencies = FALSE,
+                                 upgrade = FALSE, repos = "https://cloud.r-project.org")
+        if (utils::packageVersion("BiocManager", lib.loc = lib) != pin)
+            stop("Failed to install pinned BiocManager ", pin, " into ", lib, ".", call. = FALSE)
+    } else {
+        stop("Image tool BiocManager is unavailable; rebuild the image with the renv-cache feature.", call. = FALSE)
+    }
 }
 
 renv_cache_pak_cache_supported <- function() {
@@ -86,22 +203,18 @@ renv_cache_preserve_activation <- function() {
 }
 
 renv_cache_load_dev <- function(isolate = FALSE, recover = FALSE, use_pak = FALSE) {
-    tools_library <- "/usr/local/share/renv-cache/provisioning"
-    revision <- "f7cc5022e8d17558d9f4fa4840365e8339a11964"
-    stamp <- file.path(tools_library, "renv", "REVISION")
-    if (!file.exists(stamp) || !identical(readLines(stamp), revision))
+    descriptor <- file.path(renv_cache_share, "provisioning", "selected.rds")
+    if (!file.exists(descriptor))
         stop("The pinned development renv is not available; rebuild with devProvisioningRenv enabled.")
-    loadNamespace("renv", lib.loc = tools_library)
+    engine <- readRDS(descriptor)
+    if (!identical(engine$commit, renv_cache_dev_ref))
+        stop("The development renv descriptor does not match the pinned revision.")
+    loadNamespace("renv", lib.loc = engine$library)
     if (!identical(normalizePath(getNamespaceInfo("renv", "path")),
-                   normalizePath(file.path(tools_library, "renv"))) ||
+                   normalizePath(file.path(engine$library, "renv"))) ||
         !renv_cache_pak_cache_supported())
         stop("The loaded renv does not match the pinned provisioning installation.")
-    renv_cache_require_renvvv()
-    loadNamespace("cli")
-    if (use_pak && dir.exists(file.path(tools_library, "pak"))) {
-        renv_cache_pak_dir()
-        loadNamespace("pak", lib.loc = tools_library)
-    }
+    renv_cache_require_renvvv(use_pak)
     options(renv.config.user.profile = FALSE)
     if (isolate) {
         project <- getwd()
@@ -117,6 +230,7 @@ renv_cache_load_dev <- function(isolate = FALSE, recover = FALSE, use_pak = FALS
             stop("Set RENV_PATHS_PREFIX or RENV_PATHS_PREFIX_AUTO to match the library layout of the project pin (renv ", pin, ").")
         }
         library <- renv::paths$library(project = project)
+        renv_cache_seed_bioc(lock, library)
         settings <- renv::paths$settings(project = project)
         sandbox <- tempfile("renv-provisioning-")
         stopifnot(dir.create(sandbox, mode = "0700"))
@@ -138,8 +252,7 @@ renv_cache_load_dev <- function(isolate = FALSE, recover = FALSE, use_pak = FALS
         setwd(sandbox)
     }
     renv::load(project = getwd(), quiet = TRUE)
-    .libPaths(append(.libPaths(), tools_library, after = 1L))
-    message("[INFO] Isolated provisioning renv ", getNamespaceVersion("renv"), " (", revision, ")")
+    message("[INFO] Isolated provisioning renv ", getNamespaceVersion("renv"), " (", engine$commit, ")")
 }
 
 # Keep package downloads and pak's persistent cache with the runtime state.

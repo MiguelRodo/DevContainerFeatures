@@ -41,6 +41,7 @@ RENV_PATHS_ROOT=/renv/runtime/state
 RENV_PATHS_LIBRARY_ROOT=/renv/runtime/library
 RENV_PATHS_SANDBOX=/renv/runtime/sandbox
 RENV_CONFIG_USER_ENVIRON=FALSE
+RENV_BOOTSTRAP_TARBALL=/usr/local/share/renv-cache/bootstrap
 EOF
 printf '%s\n' "$end" >> "$site"
 

@@ -22,11 +22,17 @@ echo "🧪 Testing renv-cache renv cache functionality"
 check "R is installed" bash -c "command -v R"
 check "Rscript is available" bash -c "command -v Rscript"
 
-# Check that renv is installed
-check "renv is installed" Rscript -e "if (!requireNamespace('renv', quietly = TRUE)) quit(status = 1)"
-
-# Check that renvvv is installed
-check "renvvv is installed" Rscript -e "if (!requireNamespace('renvvv', quietly = TRUE)) quit(status = 1)"
+check "image tools load in ordinary R as a non-root user" Rscript -e '
+    stopifnot(Sys.info()[["effective_user"]] != "root")
+    source("/usr/local/share/renv-cache/pak.R")
+    paths <- renv_cache_tool_paths()
+    for (package in c("renv", "renvvv", "remotes", "gitcreds", "BiocManager", "cli", "jsonlite")) {
+        ns <- loadNamespace(package)
+        stopifnot(normalizePath(getNamespaceInfo(ns, "path")) == paths[[package]])
+    }
+'
+OFFLINE=(env http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9
+    HTTPS_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9 NO_PROXY= no_proxy= R_DEFAULT_INTERNET_TIMEOUT=5)
 
 # Check that renv cache directory exists and is configured
 check "renv cache directory exists" test -d "/renv/cache"
@@ -188,6 +194,81 @@ check "jsonlite can be loaded and used" Rscript -e "library(jsonlite); x <- toJS
     check "profile-only restore does not create a root lockfile" test ! -e renv.lock
 )
 
+(
+    mkdir -p fresh/renv
+    cp .Rprofile fresh/
+    cp renv/activate.R fresh/renv/
+    cp /usr/local/share/renv-cache/lockfiles/bootstrap/renv.lock fresh/renv.lock
+    cd fresh
+    sha256sum .Rprofile renv/activate.R renv.lock > startup.sha256
+    Rscript --no-init-file -e '
+        source("/usr/local/share/renv-cache/pak.R")
+        cat(file.path(unlist(renv_cache_tool_paths()), "DESCRIPTION"), sep = "\n")
+    ' | while read -r file; do sha256sum "$file"; done > tools.sha256
+    fresh_lib="$(Rscript --no-init-file -e 'cat(renv::paths$library(project = getwd()))')"
+    test ! -e "$fresh_lib/renv"
+    check "ordinary R activates its exact baked renv pin offline" "${OFFLINE[@]}" Rscript -e '
+        stopifnot(getNamespaceVersion("renv") == "1.3.1",
+                  is.na(match("/usr/local/lib/R/site-library", .libPaths())),
+                  !length(find.package("renvvv", quiet = TRUE)))
+    '
+    check "CLI restores a package from the baked cache offline" "${OFFLINE[@]}" renv-cache-restore --restore
+    check "offline restore keeps the package at its locked version in the baked cache" "${OFFLINE[@]}" Rscript -e '
+        stopifnot(getNamespaceVersion("renv") == "1.3.1", packageVersion("assertthat") == "0.2.1",
+                  isTRUE(assertthat::assert_that(TRUE)),
+                  startsWith(normalizePath(find.package("assertthat")), "/renv/cache/"),
+                  !length(find.package("renvvv", quiet = TRUE)),
+                  !length(find.package("BiocManager", quiet = TRUE)),
+                  !length(find.package("gitcreds", quiet = TRUE)))
+    '
+    check "repeat offline restore reuses the project pin and warmed package" "${OFFLINE[@]}" renv-cache-restore --restore
+    check "tool reuse keeps existing startup and lockfile bytes" sha256sum -c startup.sha256
+    check "tool reuse keeps the baked package metadata unchanged" sha256sum -c tools.sha256
+)
+
+for mode in pinned unpinned; do
+(
+    mkdir -p "$mode/renv"
+    cp .Rprofile "$mode/"
+    cp renv/activate.R "$mode/renv/"
+    fixture=/usr/local/share/renv-cache/lockfiles/bioconductor/renv.lock
+    if [ "$mode" = pinned ]; then
+        cp "$fixture" "$mode/renv.lock"
+    else
+        jq 'del(.Packages.BiocManager)' "$fixture" > "$mode/renv.lock"
+    fi
+    cd "$mode"
+    bioc_inputs=(.Rprofile renv/activate.R renv.lock)
+    if [ "$mode" = unpinned ]; then
+        cp /usr/local/share/renv-cache/bootstrap/bioconductor-config.yaml explicit-config.yaml
+        printf 'BIOCONDUCTOR_CONFIG_FILE=%s/explicit-config.yaml\n' "$PWD" > .Renviron
+        printf '\nstopifnot(Sys.getenv("BIOCONDUCTOR_CONFIG_FILE") == file.path(getwd(), "explicit-config.yaml"))\n' >> .Rprofile
+        bioc_inputs+=(.Renviron)
+    fi
+    sha256sum "${bioc_inputs[@]}" > input.sha256
+    check "$mode Bioconductor restore uses the baked tools and package offline" "${OFFLINE[@]}" \
+        env -u BIOCONDUCTOR_CONFIG_FILE renv-cache-restore --restore
+    check "$mode Bioconductor restore remains offline on repeat" "${OFFLINE[@]}" \
+        env -u BIOCONDUCTOR_CONFIG_FILE renv-cache-restore --restore
+    check "$mode Bioconductor keeps its exact package and scoped manager" "${OFFLINE[@]}" \
+        BIOCONDUCTOR_CONFIG_FILE=/usr/local/share/renv-cache/bootstrap/bioconductor-config.yaml Rscript -e '
+            source("/usr/local/share/renv-cache/pak.R")
+            lock <- renv::lockfile_read("renv.lock")
+            lib <- renv::paths$library()
+            pin <- lock$Packages$BiocManager$Version
+            source <- if (is.null(pin)) renv_cache_tool_paths()[["BiocManager"]] else
+                file.path(renv_cache_bioc_manager_dir(pin), "BiocManager")
+            stopifnot(getNamespaceVersion("renv") == "1.3.1",
+                      getNamespaceVersion(loadNamespace("BiocVersion", lib.loc = lib)) == "3.20.0",
+                      startsWith(normalizePath(find.package("BiocVersion", lib.loc = lib)), "/renv/cache/"),
+                      identical(normalizePath(find.package("BiocManager", lib.loc = lib)), source),
+                      is.null(pin) || packageVersion("BiocManager", lib.loc = lib) == pin,
+                      !dirname(source) %in% .libPaths(),
+                      !file.exists(file.path(lib, "renvvv")))'
+    check "$mode Bioconductor restore preserves startup and lockfile bytes" sha256sum -c input.sha256
+)
+done
+
 OLD_PIN_DIR="$TEST_PROJECT_DIR/old-pin"
 mkdir "$OLD_PIN_DIR"
 jq '.Packages |= {renv: (.renv | .Version = "1.0.3")}' "$ORIGINAL_LOCKFILE" > "$OLD_PIN_DIR/renv.lock"
@@ -202,8 +283,16 @@ check "old pin reports the required library prefix" grep -Fq 'Set RENV_PATHS_PRE
 check "ambiguous prefix stops before installing the pin" test ! -e library
 check "ambiguous prefix stops before project activation" test ! -e .Rprofile
 printf 'RENV_PATHS_PREFIX_AUTO=FALSE\n' >> .Renviron
-check "old pin restores with the original library layout" \
-    env -u RENV_PATHS_PREFIX renv-cache-restore --restore
+if env -u RENV_PATHS_PREFIX \
+    RENV_BOOTSTRAP_TARBALL=/usr/local/share/renv-cache/bootstrap/renv_1.3.1.tar.gz \
+    renv-cache-restore --restore > bad-archive.log 2>&1; then
+    echo "[ERROR] An archive for the wrong renv pin unexpectedly restored"
+    exit 1
+fi
+check "pin bootstrap diagnoses a mismatched archive" grep -Fq 'does not contain renv 1.0.3' bad-archive.log
+check "pin bootstrap rejects an archive before changing the project library" test ! -e library
+check "old profile pin restores offline with the original library layout" \
+    env -u RENV_PATHS_PREFIX "${OFFLINE[@]}" renv-cache-restore --restore
 check "fresh R uses the old pin from the unprefixed project library" env -u RENV_PATHS_PREFIX Rscript -e '
     lib <- file.path(getwd(), "library", "R-4.4", R.version$platform)
     stopifnot(as.character(getNamespaceVersion("renv")) == "1.0.3",
@@ -213,8 +302,6 @@ check "prefix handling preserves the original lockfile" cmp -s renv.lock renv.lo
 cd "$TEST_PROJECT_DIR"
 
 echo "🧪 Checking init..."
-OFFLINE=(env http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9
-    HTTPS_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9 NO_PROXY= no_proxy= R_DEFAULT_INTERNET_TIMEOUT=5)
 EMPTY_DIR=$(mktemp -d /tmp/renv-cache-init-empty.XXXXXX)
 INIT_DIR=$(mktemp -d /tmp/renv-cache-init-install.XXXXXX)
 trap 'cd /; rm -rf -- "$TEST_PROJECT_DIR" "$EMPTY_DIR" "$INIT_DIR"' EXIT
@@ -238,7 +325,7 @@ check "init records the cached version and keeps provisioning tools out of the p
         library(jsonlite)"' _ "$INIT_DIR"
 rm -rf -- "$EMPTY_DIR" "$INIT_DIR"
 
-# An older renvvv is never used: init (image renvvv) fails clearly, restore upgrades the project copy.
+# The feature bypasses an older renvvv while preserving the caller's copy.
 OLD_RENVVV="$(mktemp -d /tmp/renv-cache-old-renvvv.XXXXXX)"
 mkdir -p "$OLD_RENVVV/src/renvvv/R" "$OLD_RENVVV/lib"
 printf 'Package: renvvv\nVersion: 0.6.0\nTitle: Old\nDescription: Old renvvv stub.\nLicense: GPL-3\nAuthor: Test\nMaintainer: Test <test@example.org>\n' \
@@ -249,19 +336,19 @@ R CMD INSTALL -l "$OLD_RENVVV/lib" "$OLD_RENVVV/src/renvvv" >/dev/null 2>&1
 OLD_INIT_DIR="$(mktemp -d /tmp/renv-cache-init-old.XXXXXX)"
 printf 'answer <- 1\n' > "$OLD_INIT_DIR/answer.R"
 status=0
-R_LIBS="$OLD_RENVVV/lib" renv-cache-init --directory "$OLD_INIT_DIR" > "$OLD_RENVVV/init.log" 2>&1 || status=$?
+"${OFFLINE[@]}" R_LIBS="$OLD_RENVVV/lib" renv-cache-init --directory "$OLD_INIT_DIR" > "$OLD_RENVVV/init.log" 2>&1 || status=$?
 cat "$OLD_RENVVV/init.log"
-check "init fails clearly with an older renvvv first on the library path" bash -c \
-    'test "$1" -eq 1 && grep -Fq "renvvv 0.6.0" "$2" && grep -Fq "is older than" "$2" && ! grep -Fq "old renvvv used" "$2"' \
+check "init uses the image renvvv with an older renvvv first on the library path" bash -c \
+    'test "$1" -eq 0 && grep -Eq "renvvv [0-9.]+ init: complete" "$2" && ! grep -Fq "old renvvv used" "$2"' \
     _ "$status" "$OLD_RENVVV/init.log"
 rm -rf -- "$RENV_LIB_DIR/renvvv"
 R CMD INSTALL -l "$RENV_LIB_DIR" "$OLD_RENVVV/src/renvvv" >/dev/null 2>&1
 check "older renvvv fixture is in the project library" \
     Rscript -e "stopifnot(as.character(packageVersion('renvvv')) == '0.6.0')"
-OLD_OUTPUT="$(renv-cache-restore -r -d "$TEST_PROJECT_DIR" 2>&1)" || { status=$?; echo "$OLD_OUTPUT"; exit "$status"; }
+OLD_OUTPUT="$("${OFFLINE[@]}" renv-cache-restore -r -d "$TEST_PROJECT_DIR" 2>&1)" || { status=$?; echo "$OLD_OUTPUT"; exit "$status"; }
 echo "$OLD_OUTPUT"
-check "restore upgrades an older project renvvv before using it" bash -c \
-    'grep -Fq "[INFO] Upgrading renvvv 0.6.0" <<< "$1" && Rscript -e "stopifnot(packageVersion(\"renvvv\") >= \"0.8.0\")"' \
+check "restore uses the image tool and preserves an older project renvvv" bash -c \
+    'grep -Eq "renvvv [0-9.]+ restore: complete" <<< "$1" && Rscript -e "stopifnot(packageVersion(\"renvvv\") == \"0.6.0\")"' \
     _ "$OLD_OUTPUT"
 rm -rf -- "$OLD_RENVVV" "$OLD_INIT_DIR"
 

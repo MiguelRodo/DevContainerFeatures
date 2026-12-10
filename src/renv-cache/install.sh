@@ -211,90 +211,14 @@ run_rscript() {
     if [ "$phase" = "provision" ] && [ "$use_pak" = "false" ]; then
         echo "[INFO] Native backend selected for image provisioning."
     fi
-    # Never call an renvvv older than the feature's floor (see renv_cache_renvvv in pak.R).
     case "$r_code" in
-        *renvvv::*) load_dev="$load_dev renv_cache_require_renvvv();" ;;
+        *renvvv::*) load_dev="$load_dev renv_cache_require_renvvv(use_pak = $pak_enabled);" ;;
     esac
     su "${USERNAME}" -c "$build_paths GITHUB_PAT=\"${GITHUB_PAT}\" Rscript $startup -e \"source('/usr/local/share/renv-cache/pak.R'); $load_dev renv_cache_pak_dir(); options(repos = c(CRAN = '${CRAN_MIRROR}')); ${r_code}\""
 }
 
-install_dev_provisioning_renv() {
-    local tools_dir=/usr/local/share/renv-cache/provisioning
-    local temp_dir archive
-    temp_dir="$(mktemp -d)"
-    archive="$temp_dir/renv.tar.gz"
-    curl -fsSL https://codeload.github.com/rstudio/renv/tar.gz/f7cc5022e8d17558d9f4fa4840365e8339a11964 -o "$archive" &&
-        printf '%s  %s\n' e38b9f3848b311210163c15a8f6694247eaa7042aabd7f255fc8fa92e1cbd4af "$archive" |
-        sha256sum -c - &&
-        mkdir -p "$tools_dir" &&
-        R CMD INSTALL -l "$tools_dir" "$archive" || {
-            rm -f -- "$archive"
-            rmdir -- "$temp_dir"
-            return 1
-        }
-    rm -f -- "$archive"
-    rmdir -- "$temp_dir"
-    printf '%s\n' f7cc5022e8d17558d9f4fa4840365e8339a11964 > "$tools_dir/renv/REVISION"
-    RENV_CACHE_TOOLS="$tools_dir" Rscript --no-init-file -e '
-        lib <- Sys.getenv("RENV_CACHE_TOOLS")
-        tryCatch({
-            url <- sprintf("https://r-lib.github.io/p/pak/stable/%s/%s/%s",
-                           .Platform$pkgType, R.Version()$os, R.Version()$arch)
-            utils::install.packages("pak", lib = lib, repos = url)
-        }, error = function(e) message("[WARN] pak bootstrap failed: ", conditionMessage(e)))'
-}
-
 init_bare_renv() {
     run_rscript "renv::init(bare = TRUE, restart = FALSE)" false
-}
-
-install_gitcreds() {
-    run_rscript "
-        if (!requireNamespace('gitcreds', quietly = TRUE)) {
-            message('[INFO] Installing gitcreds for authentication...')
-            tryCatch(
-                renv::install('gitcreds'),
-                error = function(e) message('[WARN] Failed to install gitcreds: ', e\\\$message)
-            )
-        }
-    " false
-}
-
-install_renvvv_local() {
-    run_rscript "renv_cache_install_renvvv()" false
-}
-
-setup_pak() {
-    if [ "$USE_PAK" = "true" ] && [ "$DEV_PROVISIONING_RENV" = "false" ] &&
-        run_rscript "quit(status = if (renv_cache_pak_cache_supported()) 0L else 1L)" false; then
-        echo "[INFO] Installing pak package manager..."
-        for i in 1 2 3; do
-            if run_rscript "
-                if (requireNamespace('pak', quietly = TRUE) && packageVersion('pak') >= numeric_version('0.11.2')) quit(status = 0)
-                message('[INFO] Attempt $i to install pak...')
-                tryCatch(
-                    { renvvv::renvvv_install('pak'); quit(status = if (requireNamespace('pak', quietly = TRUE) && packageVersion('pak') >= numeric_version('0.11.2')) 0L else 1L) },
-                    error = function(e) { message('[WARN] Failed to install pak: ', e\\\$message); quit(status = 1L) }
-                )
-            " false; then
-                break
-            fi
-            sleep 1
-        done
-        if [ "$i" = 3 ] && ! run_rscript "quit(status = if (requireNamespace('pak', quietly = TRUE) && packageVersion('pak') >= numeric_version('0.11.2')) 0L else 1L)" false; then
-            echo "[WARN] pak installation failed after three attempts; provisioning will use native renv."
-        fi
-    fi
-}
-
-# Function to install renvvv globally (Bootstrapping phase)
-install_renvvv_global() {
-    echo "[INFO] Installing renvvv globally..."
-    run_rscript "
-        if (!requireNamespace('remotes', quietly = TRUE)) utils::install.packages('remotes')
-        if (!length(find.package('renv', quiet = TRUE))) utils::install.packages('renv')
-        renv_cache_install_renvvv()
-    " false
 }
 
 # ==============================================================================
@@ -379,10 +303,6 @@ process_lockfile_dir() {
     fi
 
     echo "Warming cache from $TARGET_DIR..."
-
-    install_gitcreds
-    install_renvvv_local
-    setup_pak
 
     # Construct the robust renvvv command based on feature options
     # Restore-only builds prewarm the cache in disposable libraries (renvvv decides staged vs standard).
@@ -528,14 +448,13 @@ clean_up() {
 # ==============================================================================
 
 mkdir -p /usr/local/share/renv-cache
-cp scripts/pak.R /usr/local/share/renv-cache/pak.R
-chmod 644 /usr/local/share/renv-cache/pak.R
+install -m 0644 scripts/pak.R scripts/bootstrap.R /usr/local/share/renv-cache/
+Rscript --vanilla /usr/local/share/renv-cache/bootstrap.R install "$DEV_PROVISIONING_RENV"
+su "$USERNAME" -c 'cd / && Rscript --vanilla /usr/local/share/renv-cache/bootstrap.R verify'
 PROVISIONING_SKIP="character()"
 if [ "$DEV_PROVISIONING_RENV" = "true" ]; then
-    install_dev_provisioning_renv
     PROVISIONING_SKIP="'renv'"
 fi
-install_renvvv_global
 bash scripts/r-lib.sh "$SET_R_LIB_PATHS"
 if [ "$SET_R_LIB_PATHS" = "true" ]; then
     BUILD_STATE="$(mktemp -d /renv/local/build.XXXXXX)"
@@ -634,7 +553,17 @@ if [ "$CREATE_UNIFIED_LOCKFILE" = "auto" ]; then
     fi
 fi
 
-# 2. Process All Cached Lockfiles (Local + Remote)
+# 2. Bake exact renv source archives, then prewarm project packages.
+pin_lockfiles=()
+for dir in "${dir_array[@]}"; do
+    for lockfile in "$dir/renv.lock" "$dir"/renv/profiles/*/renv.lock; do
+        if [ -f "$lockfile" ]; then
+            pin_lockfiles+=("$lockfile")
+        fi
+    done
+done
+Rscript --vanilla /usr/local/share/renv-cache/bootstrap.R pins "${pin_lockfiles[@]}"
+
 if [ "${#dir_array[@]}" -gt 0 ]; then
     for dir in "${dir_array[@]}"; do
         process_lockfile_dir "$dir"
@@ -649,10 +578,6 @@ if [ -n "$PKG" ]; then
 
     echo "Warming cache with explicit packages: ${PKG}..."
     init_bare_renv
-    install_gitcreds
-    install_renvvv_local
-    setup_pak
-
     run_rscript "
         pkgs <- trimws(unlist(strsplit('${PKG}', ',')))
         pkgs <- setdiff(pkgs, $PROVISIONING_SKIP)
@@ -676,10 +601,6 @@ if [ "$CREATE_UNIFIED_LOCKFILE" = "true" ]; then
     pushd "$UNIFIED_DIR" > /dev/null
     
     init_bare_renv
-    install_gitcreds
-    install_renvvv_local
-    setup_pak
-
     # 4a. Extract all dependency packages (from both lockfiles and explicit PKG) and generate _dependencies.R
     run_rscript "
         lockfiles <- if (file.exists('/tmp/renv_lockfiles_to_combine.txt')) readLines('/tmp/renv_lockfiles_to_combine.txt') else character()
