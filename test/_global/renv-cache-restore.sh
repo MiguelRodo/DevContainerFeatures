@@ -278,6 +278,40 @@ check "force-cache-version links the cached version" Rscript -e "
 check "force-cache-version keeps the lockfile" cmp -s renv.lock renv.lock.forced
 cp renv.lock.before-force renv.lock
 
+# A cached substitution must not hide a package that is at its locked version but unusable:
+# dcNeedsNew 1.0.0 installs exactly, but needs jsonlite >= 99.0 and the library has 1.8.8.
+NEEDS_REPO="$TEST_PROJECT_DIR/.needsrepo"
+NEEDS_SRC="$TEST_PROJECT_DIR/.needssrc/dcNeedsNew"
+mkdir -p "$NEEDS_REPO/src/contrib" "$NEEDS_SRC/R"
+printf '%s\n' 'Package: dcNeedsNew' 'Version: 1.0.0' 'Title: Unusable Dependency Fixture' \
+    'Description: Requires a jsonlite version that the library does not have.' 'License: GPL-3' \
+    'Author: Test' 'Maintainer: Test <test@example.org>' 'Imports: jsonlite (>= 99.0)' 'Repository: CRAN' \
+    > "$NEEDS_SRC/DESCRIPTION"
+printf 'export(needs_new)\n' > "$NEEDS_SRC/NAMESPACE"
+printf 'needs_new <- function() TRUE\n' > "$NEEDS_SRC/R/needs.R"
+R CMD build "$NEEDS_SRC" --no-build-vignettes --no-manual >/dev/null
+mv dcNeedsNew_1.0.0.tar.gz "$NEEDS_REPO/src/contrib/"
+Rscript -e "tools::write_PACKAGES('$NEEDS_REPO/src/contrib')"
+jq '.Packages.jsonlite.Version = "0.0.1" | del(.Packages.jsonlite.Hash) |
+    .Packages.dcNeedsNew = {Package: "dcNeedsNew", Version: "1.0.0", Source: "Repository",
+                            Repository: "CRAN", Requirements: ["jsonlite"]}' renv.lock.before-force > renv.lock
+cp renv.lock renv.lock.unusable
+rm -rf -- "$RENV_LIB_DIR/jsonlite"
+status=0
+UNUSABLE_OUTPUT="$("${OFFLINE[@]}" RENV_CONFIG_REPOS_OVERRIDE="file://$NEEDS_REPO" \
+    renv-cache-restore --restore --force-cache-version 2>&1)" || status=$?
+echo "$UNUSABLE_OUTPUT"
+check "force-cache-version with an unusable exact package exits 2" test "$status" -eq 2
+check "force-cache-version names the unusable package and the substitution" bash -c \
+    'grep -Eq "^\[WARN\] Partial restore; unresolved: .*dcNeedsNew=dependencies-incompatible" <<< "$1" &&
+     grep -Eq "^\[WARN\] Partial restore; unresolved: .*jsonlite=cached@1\.8\.8" <<< "$1"' _ "$UNUSABLE_OUTPUT"
+check "the unusable package was installed at its locked version" Rscript -e "
+    stopifnot(as.character(packageVersion('dcNeedsNew')) == '1.0.0',
+              as.character(packageVersion('jsonlite')) == '1.8.8')"
+check "force-cache-version keeps a lockfile with unresolved packages" cmp -s renv.lock renv.lock.unusable
+rm -rf -- "$RENV_LIB_DIR/dcNeedsNew" "$NEEDS_REPO" "$TEST_PROJECT_DIR/.needssrc"
+cp renv.lock.before-force renv.lock
+
 # Exercise both runtime backend choices against a project-pinned renv and hostile
 # inherited/project settings. The build scenario controls the independent build backend.
 printf 'RENV_CONFIG_PAK_ENABLED=TRUE\n' >> .Renviron

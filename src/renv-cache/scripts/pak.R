@@ -140,7 +140,12 @@ renv_cache_summary <- function(result, hint = FALSE, substitutions = FALSE) {
                    else paste0(row$outcome, if (length(row$reason)) paste0(" (", row$reason, ")")))
         if (!is.null(row$recovery$state)) return(row$recovery$state)
         if (!is.null(row$state)) return(row$state)
-        # Standard (non-staged) restore rows: only a lockfile match counts as exact.
+        # Standard (non-staged) restore rows: renvvv requires compatible dependencies in the
+        # final library as well as the version, so an exact but unusable package is unresolved.
+        dependencies <- row$usability$dependencies
+        if (!is.null(row$after) && length(dependencies) && !identical(dependencies, "compatible"))
+            return(paste0("dependencies-", dependencies))
+        if (identical(row$usability$loadability, "unloadable")) return("unloadable")
         if (identical(row$lockfile_match, "match")) return("exact")
         if (row$outcome %in% c("cache_hit_alternative", "cache_hit_unverified") && length(row$after$version))
             return(paste0("cached@", row$after$version))
