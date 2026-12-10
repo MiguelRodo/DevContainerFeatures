@@ -3,7 +3,7 @@
 # `minimum` is the oldest renvvv with every API the feature calls; older installs are
 # upgraded (or the run fails), never used.
 renv_cache_renvvv <- c(version = "0.7.0.9000", minimum = "0.7.0.9000",
-                       url = "https://github.com/MiguelRodo/renvvv/archive/a445bea2f1651f0b5ddad0f6c4b27c942087c21b.tar.gz")
+                       url = "https://github.com/MiguelRodo/renvvv/archive/f9fa0cf0b105e8117926672ce93dea736a4355a4.tar.gz")
 
 # Version of the renvvv that would load first, or NULL.
 renv_cache_renvvv_version <- function() {
