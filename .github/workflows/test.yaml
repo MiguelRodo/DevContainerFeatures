@@ -175,6 +175,10 @@ jobs:
             echo "::endgroup::"
           done < <(jq -r '.[]' <<< "$FILTERS_JSON")
 
+      - name: "Test retained renv workspace across rebuilds"
+        if: matrix.feature == 'renv-cache' && matrix.mode == 'full'
+        run: bash test/renv-cache-rebuild/test.sh
+
   # Keep the existing stable check name for branch protection rules.
   test-global:
     needs: [static, select-tests, feature-tests]

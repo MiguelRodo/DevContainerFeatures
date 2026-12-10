@@ -1,0 +1,2 @@
+useDynLib(dcRetained)
+export(compiled_for)

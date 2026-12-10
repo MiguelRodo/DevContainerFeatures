@@ -538,6 +538,14 @@ R, OS, Bioconductor, or renv releases:
 | --- | --- | --- | --- | --- |
 | `rocker/r-ver:4.0.0@sha256:b535e8fa40eb474914d9c7fd73263b28a5c8c239ca88b53982b839055c087be8` | Ubuntu 20.04 / amd64 | 4.0.0 / not installed | 1.15.7 | Build bootstrap: renv 1.3.1, renvvv 0.5.1. Runtime: renv 1.0.0, native package restore and cache reuse as a non-root user. |
 | `ghcr.io/rocker-org/devcontainer/r-ver:4.4@sha256:4e73f112147c9befd417b926e988a68f47128eb0827c582189e7eff1cc86d72f` | Ubuntu 24.04 / amd64 | 4.4.3 / not installed | 1.15.6 | Existing native `renv-cache-restore` scenario: renv 1.3.1, renvvv 0.5.1; runtime download and offline cache reuse. It exercises native renv, not the CLI. |
+| `ghcr.io/rocker-org/devcontainer/r-ver:4.4@sha256:4e73f112147c9befd417b926e988a68f47128eb0827c582189e7eff1cc86d72f` | Ubuntu 24.04 / amd64 | 4.4.3 / not installed | 1.16.0 to 1.17.0 | With project renv 1.0.3, ordinary R, Rscript and the exact restore CLI reuse the same compiled package after an offline rebuild with the workspace and writable cache mounted. |
+| `rocker/r-ver:4.6.2@sha256:b344cf44c8cfb787d9e091cb88a9694fbc771e7600edaa7b545030babfc05bf3` | Ubuntu 26.04 / amd64 | 4.6.2 / not installed | 1.17.0 | The same workspace activates renv 1.0.3 in a separate library. A local source restore creates an R 4.6 build and subsequent offline reuse preserves both R versions' caches. |
+
+Run the [retained-workspace regression](../../test/renv-cache-rebuild/README.md)
+with `bash test/renv-cache-rebuild/test.sh`. It uses real Docker devcontainer
+rebuilds with the runtime network disabled and keeps the mounted workspace and
+cache intact. It checks the compiled package, lockfile and startup files on both
+R versions and again after rebuilding on the original R version (#319, #321).
 
 R 4.0.0 is the oldest configuration exercised here. Ubuntu 20.04 requires
 appropriate security maintenance; this test is not a recommendation to deploy
