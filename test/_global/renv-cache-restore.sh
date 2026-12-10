@@ -413,6 +413,106 @@ check "partial update reports the failed package" bash -c \
 check "failed update keeps the installed version" \
     Rscript -e "source('renv/activate.R'); stopifnot(pakfixture::pakfixture_value() == 'installed')"
 
+(
+    startup="$TEST_PROJECT_DIR/startup"
+    export HOME="$startup/home"
+    unset R_USER R_ENVIRON_USER
+    mkdir -p "$HOME" "$startup/project/renv"
+    cp "$ORIGINAL_LOCKFILE" "$startup/project/renv.lock"
+    cp renv/activate.R "$startup/project/renv/"
+    cd "$startup/project"
+    printf '%s\n' 'source("renv/activate.R")' 'options(dcf.startup.profile = TRUE)' > .Rprofile
+    printf '\n# Project-owned activation hook\n' >> renv/activate.R
+    cat > "$startup/check.R" <<'EOF'
+library <- normalizePath(Sys.getenv("DCF_TEST_LIBRARY"), mustWork = TRUE)
+stopifnot(
+    isTRUE(getOption("dcf.startup.profile")),
+    identical(Sys.getenv("DCF_TEST_HOME"), Sys.getenv("DCF_EXPECT_HOME")),
+    identical(Sys.getenv("DCF_TEST_PROJECT"), Sys.getenv("DCF_EXPECT_PROJECT")),
+    startsWith(renv::paths$cache()[1L], paste0(Sys.getenv("DCF_EXPECT_CACHE"), "/")),
+    identical(normalizePath(.libPaths()[1L]), library),
+    identical(normalizePath(renv::paths$library()), library),
+    as.character(getNamespaceVersion("renv")) == "1.3.1",
+    identical(find.package("jsonlite"), file.path(library, "jsonlite")),
+    as.character(packageVersion("jsonlite")) == "1.8.8",
+    jsonlite::toJSON(1) == "[1]",
+    startsWith(normalizePath(file.path(library, "jsonlite")), "/renv/runtime/cache/")
+)
+EOF
+    for mode in absent unrelated masked override; do
+        echo "Checking R, Rscript and CLI startup paths with $mode startup settings"
+        export DCF_EXPECT_HOME="" DCF_EXPECT_PROJECT="" DCF_EXPECT_CACHE=/renv/runtime/cache
+        expected_library_root=/renv/runtime/library
+        case "$mode" in
+            unrelated)
+                printf 'DCF_TEST_HOME=home\n' > "$HOME/.Renviron"
+                export DCF_EXPECT_HOME=home
+                ;;
+            masked)
+                printf 'RENV_PATHS_CACHE=%s/home-cache\nRENV_PATHS_LIBRARY_ROOT=%s/home-library\n' \
+                    "$startup" "$startup" >> "$HOME/.Renviron"
+                printf 'DCF_TEST_PROJECT=project\n' > .Renviron
+                export DCF_EXPECT_PROJECT=project
+                ;;
+            override)
+                printf 'RENV_PATHS_CACHE=%s/override-cache:/renv/runtime/cache:/renv/cache\nRENV_PATHS_LIBRARY_ROOT=%s/override-library\n' \
+                    "$startup" "$startup" >> .Renviron
+                export DCF_EXPECT_PROJECT=project DCF_EXPECT_CACHE="$startup/override-cache"
+                expected_library_root="$startup/override-library"
+                ;;
+        esac
+        DCF_TEST_LIBRARY="$(Rscript --no-init-file -e 'cat(renv::paths$library())')"
+        export DCF_TEST_LIBRARY
+        case "$DCF_TEST_LIBRARY" in
+            "$expected_library_root"/*) ;;
+            *) echo "Unexpected project library: $DCF_TEST_LIBRARY" >&2; exit 1 ;;
+        esac
+        mkdir -p "$DCF_TEST_LIBRARY"
+        for package in renv renvvv cli gitcreds BiocManager; do
+            if [[ -e "$RENV_LIB_DIR/$package" && ! -e "$DCF_TEST_LIBRARY/$package" ]]; then
+                cp -a "$RENV_LIB_DIR/$package" "$DCF_TEST_LIBRARY/"
+            fi
+        done
+        rm -rf -- "$DCF_TEST_LIBRARY/jsonlite"
+        files=(renv.lock renv/activate.R .Rprofile)
+        [[ ! -e .Renviron ]] || files+=(.Renviron)
+        [[ ! -e "$HOME/.Renviron" ]] || files+=("$HOME/.Renviron")
+        sha256sum "${files[@]}" > "$startup/startup.sha"
+        "${OFFLINE[@]}" renv-cache-restore --restore
+        "${OFFLINE[@]}" R --slave -f "$startup/check.R"
+        "${OFFLINE[@]}" Rscript "$startup/check.R"
+        sha256sum -c "$startup/startup.sha"
+        if [[ $mode == absent ]]; then
+            test ! -e "$HOME/.Renviron"
+        fi
+        if [[ -z $DCF_EXPECT_PROJECT ]]; then
+            test ! -e .Renviron
+        fi
+    done
+    echo "Restoring with a custom profile that leaves renv inactive in ordinary R"
+    printf '%s\n' 'options(dcf.startup.profile = TRUE)' > .Rprofile
+    rm -rf -- "$DCF_TEST_LIBRARY/jsonlite"
+    sha256sum renv.lock renv/activate.R .Rprofile .Renviron "$HOME/.Renviron" > "$startup/startup.sha"
+    "${OFFLINE[@]}" renv-cache-restore --restore
+    "${OFFLINE[@]}" Rscript -e 'source("renv/activate.R"); source(commandArgs(TRUE)[1L])' "$startup/check.R"
+    sha256sum -c "$startup/startup.sha"
+
+    echo "Using the matching image pin with an existing profile and no project renv"
+    DCF_TEST_PIN="$(Rscript --no-init-file -e 'cat(as.character(packageVersion("renv")))')"
+    export DCF_TEST_PIN
+    jq --arg version "$DCF_TEST_PIN" '.Packages.renv.Version = $version' renv.lock > "$startup/image-pin.lock"
+    cp "$startup/image-pin.lock" renv.lock
+    mv "$DCF_TEST_LIBRARY/renv" "$startup/previous-renv"
+    rm -rf -- "$DCF_TEST_LIBRARY/jsonlite"
+    sha256sum renv.lock renv/activate.R .Rprofile .Renviron "$HOME/.Renviron" > "$startup/startup.sha"
+    "${OFFLINE[@]}" renv-cache-restore --restore
+    "${OFFLINE[@]}" Rscript -e '
+        lib <- Sys.getenv("DCF_TEST_LIBRARY")
+        stopifnot(as.character(packageVersion("renv", lib.loc = lib)) == Sys.getenv("DCF_TEST_PIN"),
+                  as.character(packageVersion("jsonlite", lib.loc = lib)) == "1.8.8")'
+    sha256sum -c "$startup/startup.sha"
+)
+
 # Clean up
 cd /
 rm -rf "$TEST_PROJECT_DIR"

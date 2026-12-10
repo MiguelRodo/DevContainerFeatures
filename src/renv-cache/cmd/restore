@@ -198,6 +198,22 @@ sync_renv_version() {
                 error = function(e) ''
             )
             if (identical(current, target)) {
+                # A matching site renv can seed an empty project library
+                # without writing or regenerating the project's startup files.
+                target_path <- file.path(lib, 'renv')
+                if (!file.exists(target_path) && !isTRUE(nzchar(Sys.readlink(target_path), keepNA = TRUE))) {
+                    stage <- tempfile('.renv-pin-', tmpdir = lib)
+                    if (!dir.create(stage)) stop('Cannot stage the project renv pin in ', lib)
+                    copied <- file.copy(find.package('renv'), stage, recursive = TRUE)
+                    published <- isTRUE(copied) && file.rename(file.path(stage, 'renv'), target_path)
+                    unlink(stage, recursive = TRUE)
+                    if (!published &&
+                        !identical(tryCatch(as.character(packageVersion('renv', lib.loc = lib)),
+                                            error = function(e) ''), target)) {
+                        stop('Cannot seed the matching renv pin in ', lib)
+                    }
+                    message('[INFO] Seeded the project library with renv ', current, '.')
+                }
                 message('[OK] renv version ', current, ' already matches target. No sync needed.')
                 quit(status = 0)
             }
@@ -219,6 +235,13 @@ sync_renv_version() {
 
 project_rscript() {
     Rscript -e "
+        if (nzchar(Sys.getenv('RENV_TARGET_VERSION')) && !isNamespaceLoaded('renv'))
+            invisible(loadNamespace('renv', lib.loc = Sys.getenv('RENV_PROJECT_LIBRARY')))
+        if (is.null(renv::project(default = NULL))) {
+            source('/usr/local/share/renv-cache/pak.R')
+            renv_cache_set_profile(getwd())
+            renv::load(project = getwd(), quiet = TRUE)
+        }
         verify_project <- function() {
             if (!requireNamespace('renv', quietly = TRUE))
                 stop('renv is not available in the project')
@@ -255,7 +278,7 @@ project_rscript() {
 # Function to install renvvv (skipping download if already available)
 install_renvvv() {
     echo "[INFO] Checking renvvv..."
-    Rscript -e "
+    project_rscript "
         options(renv.config.pak.enabled = FALSE)
         Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE')
         source('/usr/local/share/renv-cache/pak.R')
@@ -266,14 +289,25 @@ install_renvvv() {
 # Activate project
 renv_activate() {
     echo "[INFO] Activating project"
-    Rscript --no-init-file --no-site-file -e "
-        options(renv.config.pak.enabled = FALSE)
-        Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE')
-        .libPaths(c(Sys.getenv('RENV_PROJECT_LIBRARY'), .libPaths()))
-        source('/usr/local/share/renv-cache/pak.R')
-        renv_cache_set_profile(getwd())
-        renv::activate(project = getwd())
-    "
+    local startup
+    for startup in .Rprofile renv/activate.R; do
+        if [[ ( -e "$startup" || -L "$startup" ) && ! -f "$startup" ]]; then
+            echo "[ERROR] Invalid project startup file: $startup" >&2
+            return 1
+        fi
+    done
+    # A restore can load an existing project in the worker without regenerating
+    # its startup files. Create activation scaffolding only in a bare workspace.
+    if [[ ! -e .Rprofile && ! -e renv/activate.R ]]; then
+        Rscript --no-init-file --no-site-file -e "
+            options(renv.config.pak.enabled = FALSE)
+            Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE')
+            .libPaths(c(Sys.getenv('RENV_PROJECT_LIBRARY'), .libPaths()))
+            source('/usr/local/share/renv-cache/pak.R')
+            renv_cache_set_profile(getwd())
+            renv::activate(project = getwd())
+        "
+    fi
     project_rscript ""
     echo "[OK] Project activated"
     echo "---------------------------------------------"
@@ -281,13 +315,7 @@ renv_activate() {
 
 r_lib_paths() {
     echo "[INFO] R library paths:"
-    R_LIB_PATHS=$(Rscript -e 'cat(.libPaths(), sep="\n")' 2>/dev/null | tr -d '\r')
-
-    if [ $? -eq 0 ] && [ -n "$R_LIB_PATHS" ]; then
-        echo "$R_LIB_PATHS"
-    else
-        echo "[WARN] Failed to retrieve R library paths."
-    fi
+    project_rscript 'cat(.libPaths(), sep = "\n")'
 }
 
 restore_renv() {
@@ -310,7 +338,7 @@ install_pkg() {
     local repos_expr="${2:-"'https://cloud.r-project.org'"}"
 
     echo "[INFO] Installing $pkg_name"
-    PKG_TO_INSTALL="$pkg_name" Rscript -e "
+    PKG_TO_INSTALL="$pkg_name" project_rscript "
     options(renv.config.pak.enabled = FALSE)
     Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE')
     tryCatch(
@@ -341,7 +369,7 @@ install_pak_bioc() {
     if [ "$USE_PAK" = "true" ]; then
         local project_pak=FALSE
         if [ "$RESTORE" = true ] && [ "$UPDATE" = false ]; then
-            project_pak=$(Rscript -e 'cat(!is.null(renv::lockfile_read(renv::paths$lockfile())$Packages$pak))')
+            project_pak=$(project_rscript 'cat(!is.null(renv::lockfile_read(renv::paths$lockfile())$Packages$pak))')
         fi
         if [ "$project_pak" = TRUE ]; then
             echo "[INFO] pak is a locked project package; not bootstrapping it into the project."
@@ -356,7 +384,7 @@ install_gitcreds() {
     echo "[INFO] Installing gitcreds for authentication"
     
     # Check if gitcreds is already installed in the project library
-    local gitcreds_installed=$(Rscript -e "cat(isTRUE(requireNamespace('gitcreds', quietly = TRUE)))" 2>/dev/null || echo "FALSE")
+    local gitcreds_installed=$(project_rscript "cat(isTRUE(requireNamespace('gitcreds', quietly = TRUE)))" 2>/dev/null || echo "FALSE")
     
     if [ "$gitcreds_installed" = "TRUE" ]; then
         echo "[OK] gitcreds is already installed."
@@ -366,7 +394,7 @@ install_gitcreds() {
     echo "[INFO] gitcreds not found. Installing gitcreds..."
     
     # Install gitcreds - don't fail if this doesn't work
-    Rscript -e "
+    project_rscript "
     options(renv.config.pak.enabled = FALSE)
     Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE')
     tryCatch(
@@ -412,6 +440,7 @@ restore() {
         echo "[INFO] Restore requested"
         RENVVV_ACTION="restore" project_rscript "
             source('/usr/local/share/renv-cache/pak.R')
+            renv_cache_preserve_activation()
             renv_cache_require_renvvv()
             renv_cache_pak_dir()
 
@@ -435,6 +464,7 @@ restore() {
         echo "[INFO] Update requested - using renvvv_update()"
         RENVVV_ACTION="update" project_rscript "
             source('/usr/local/share/renv-cache/pak.R')
+            renv_cache_preserve_activation()
             renv_cache_require_renvvv()
             renv_cache_pak_dir()
             pkg_exclude_str <- Sys.getenv('PKG_EXCLUDE', '')
@@ -534,7 +564,6 @@ main() {
     ')
     export RENV_PROJECT_LIBRARY
     export RENV_CONFIG_SYNCHRONIZED_CHECK=false
-    r_lib_paths
     sync_renv_version
     renv_activate
     r_lib_paths

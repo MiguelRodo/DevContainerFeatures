@@ -63,6 +63,28 @@ renv_cache_set_profile <- function(project) {
         Sys.setenv(RENV_PROFILE = profile)
 }
 
+# renv can refresh activate.R as part of a successful restore. Give that
+# operation private metadata while keeping the project's lockfile and settings.
+renv_cache_preserve_activation <- function() {
+    project <- getwd()
+    metadata <- path.expand(Sys.getenv("RENV_PATHS_RENV", unset = "renv"))
+    if (!startsWith(metadata, "/")) metadata <- file.path(project, metadata)
+    if (!file.exists(file.path(metadata, "activate.R"))) return(invisible())
+
+    lockfile <- renv::paths$lockfile(project = project)
+    library <- normalizePath(renv::paths$library(project = project), mustWork = TRUE)
+    scratch <- tempfile("renv-cache-metadata-")
+    if (!dir.create(scratch, mode = "0700"))
+        stop("Cannot create private renv metadata for restore.", call. = FALSE)
+    paths <- list.files(metadata, all.files = TRUE, no.. = TRUE, full.names = TRUE)
+    paths <- paths[basename(paths) != "activate.R"]
+    if (!all(file.symlink(paths, file.path(scratch, basename(paths)))))
+        stop("Cannot make the project metadata available for restore.", call. = FALSE)
+    Sys.setenv(RENV_PATHS_RENV = scratch, RENV_PATHS_LOCKFILE = lockfile)
+    if (!identical(normalizePath(renv::paths$library(project = project), mustWork = TRUE), library))
+        stop("Private renv metadata changed the project library.", call. = FALSE)
+}
+
 renv_cache_load_dev <- function(isolate = FALSE, recover = FALSE, use_pak = FALSE) {
     tools_library <- "/usr/local/share/renv-cache/provisioning"
     revision <- "f7cc5022e8d17558d9f4fa4840365e8339a11964"
@@ -76,8 +98,10 @@ renv_cache_load_dev <- function(isolate = FALSE, recover = FALSE, use_pak = FALS
         stop("The loaded renv does not match the pinned provisioning installation.")
     renv_cache_require_renvvv()
     loadNamespace("cli")
-    if (use_pak && dir.exists(file.path(tools_library, "pak")))
+    if (use_pak && dir.exists(file.path(tools_library, "pak"))) {
+        renv_cache_pak_dir()
         loadNamespace("pak", lib.loc = tools_library)
+    }
     options(renv.config.user.profile = FALSE)
     if (isolate) {
         project <- getwd()
@@ -118,10 +142,16 @@ renv_cache_load_dev <- function(isolate = FALSE, recover = FALSE, use_pak = FALS
     message("[INFO] Isolated provisioning renv ", getNamespaceVersion("renv"), " (", revision, ")")
 }
 
-# Image storage layout: keep pak's metadata cache beside renv's state.
+# Keep package downloads and pak's persistent cache with the runtime state.
 renv_cache_pak_dir <- function() {
-    if (is.na(Sys.getenv("PKG_CACHE_DIR", unset = NA)) && nzchar(Sys.getenv("RENV_PATHS_ROOT")))
-        Sys.setenv(PKG_CACHE_DIR = renv::paths$root("pak"))
+    if (!nzchar(Sys.getenv("RENV_PATHS_ROOT"))) return(invisible())
+    cache <- Sys.getenv("PKG_CACHE_DIR", unset = NA)
+    if (is.na(cache)) {
+        cache <- renv::paths$root("pak")
+        Sys.setenv(PKG_CACHE_DIR = cache)
+    }
+    if (all(is.na(Sys.getenv(c("R_PKG_CACHE_DIR", "R_USER_CACHE_DIR", "XDG_CACHE_HOME"), unset = NA))))
+        Sys.setenv(R_PKG_CACHE_DIR = cache)
 }
 
 # Report a renvvv details result in the feature's CLI format; TRUE only when complete.
