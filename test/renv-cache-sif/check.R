@@ -17,7 +17,7 @@ if (command == "create") {
         Packages = packages
     ), "renv.lock")
     # Use the locked release's stock activation script without preinstalling it.
-    archive <- file.path(Sys.getenv("RENV_BOOTSTRAP_TARBALL"), paste0("renv_", versions[["renv"]], ".tar.gz"))
+    archive <- file.path("/usr/local/share/renv-cache/bootstrap", paste0("renv_", versions[["renv"]], ".tar.gz"))
     member <- "renv/inst/resources/activate.R"
     utils::untar(archive, files = member, exdir = tempdir())
     activate <- readLines(file.path(tempdir(), member))

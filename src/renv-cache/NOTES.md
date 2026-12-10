@@ -17,7 +17,7 @@ At build time, the feature adds a marked block to `file.path(R.home(), "etc", "R
 
 Build provisioning uses `/renv/cache` and temporary state under `/renv/local`, independently of R startup files. It works with a staging copy of each input lockfile, not the input project's startup files. It installs the provisioner and CLI in the image and copies or generates cached lockfiles there. It does not prewarm project directories on the host. After provisioning, the baked cache is readable but not writable by non-root users.
 
-At normal startup, `R` and `Rscript` read the site file and select a user environment file. `R_ENVIRON_USER` takes precedence, followed by the working directory's `.Renviron` and then the home `.Renviron`. Assignments in the selected file can override launcher and site settings. The feature defaults `RENV_CONFIG_USER_ENVIRON` to `FALSE` so renv respects R's selection of the home user file during activation. renv still reads its root and project environment files. Set `RENV_CONFIG_USER_ENVIRON=TRUE` to have renv read the home user environment file during activation as well. `--vanilla` bypasses R's startup files. `setRLibPaths=false` removes the inherited feature-owned block and retains administrator settings and existing data.
+At normal startup, `R` and `Rscript` read the site file and select a user environment file. `R_ENVIRON_USER` takes precedence, followed by the working directory's `.Renviron` and then the home `.Renviron`. Assignments in the selected file can override launcher and site settings. The feature defaults `RENV_CONFIG_USER_ENVIRON` to `FALSE` so renv respects R's selection of the home user file during activation. renv still reads its root and project environment files. Set `RENV_CONFIG_USER_ENVIRON=TRUE` to have renv read the home user environment file during activation as well. `--vanilla` bypasses R's startup files. `setRLibPaths=false` removes the inherited feature-owned site blocks and retains administrator settings and existing data.
 
 Docker's default runtime directory belongs to the image's configured development user and lasts for the life of that container. To persist it across rebuilds, change the runtime UID, or use a read-only image, mount storage writable by the actual user at `/renv/runtime`. Do not mount over `/renv/cache`. Alternatively, configure the four `RENV_PATHS_*` values above with absolute paths to visible storage, retaining `:/renv/cache` in the cache list to use the build cache. Configure this once in devcontainer settings or the launcher's environment; no home or project file is required. A direct `RENV_PATHS_LIBRARY` overrides the library root.
 
@@ -163,21 +163,30 @@ project copy of renvvv stays installed while the feature uses its image copy.
 
 Supplied lockfiles and their local profiles contribute exact CRAN renv source
 archives to `/usr/local/share/renv-cache/bootstrap`. The build stores each
-version once and gives `RENV_BOOTSTRAP_TARBALL` that directory as its site
-default. The project's ordinary activation script can load its exact pin
-offline using that archive and writable project state. An explicit environment
-setting and existing administrator configuration take precedence.
-`setRLibPaths=false` removes the site default, so launch ordinary R with
-`RENV_BOOTSTRAP_TARBALL=/usr/local/share/renv-cache/bootstrap` when needed.
+version once. A managed block in the image's `Rprofile.site` checks the
+effective project's pin before ordinary activation. For a recognized CRAN
+source it copies the matching archive to a private session directory and
+points `RENV_BOOTSTRAP_TARBALL` there. Stock renv can consume that copy while
+activating offline and the image archive stays available for subsequent
+sessions. The source check resolves repository labels to URLs, including a
+repository named `CRAN`. The lookup runs in a separate process to keep tool
+namespaces out of the project session.
+
+An explicit `RENV_BOOTSTRAP_TARBALL` setting and existing administrator
+configuration take precedence. `--no-site-file` and `--vanilla` bypass the
+site hook, and `setRLibPaths=false` removes it. If needed, select a disposable
+copy of the exact archive using `RENV_BOOTSTRAP_TARBALL` when bypassing the
+hook.
 
 If a CRAN pin was absent from the build, the CLI copies a matching site
 installation into the project library or retrieves the exact version online.
 For a non-CRAN pin, restore requires a matching installation already in the
 project library. The stock renv autoloader chooses a tarball by version alone,
 so set `RENV_BOOTSTRAP_TARBALL` to an exact project-supplied archive before
-using ordinary R for that pin. For an unavailable CRAN pin, supply an exact
-archive or rebuild with the relevant lockfile. The build reports unsupported
-or unavailable archives by version.
+using ordinary R for that pin. The site hook leaves those sources to the
+project. For an unavailable CRAN pin, supply an exact archive or rebuild with
+the relevant lockfile. The build reports unsupported or unavailable archives
+by version.
 
 renv requires BiocManager in the active library when activating a locked
 Bioconductor release. For supplied Bioconductor lockfiles, the build saves

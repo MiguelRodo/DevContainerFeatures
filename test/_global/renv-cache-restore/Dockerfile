@@ -19,6 +19,12 @@ RUN Rscript --vanilla -e ' \
     private_lock$R$Repositories <- list(private = "https://example.invalid/r-packages"); \
     private_lock$Packages$renv$Repository <- "private"; \
     renv::lockfile_write(private_lock, file.path(private, "renv.lock")); \
+    private_cran <- file.path(dir, "renv/profiles/private-cran"); \
+    dir.create(private_cran); \
+    private_lock$Packages$renv$Version <- "1.0.2"; \
+    private_lock$Packages$renv$Repository <- "CRAN"; \
+    private_lock$R$Repositories <- list(CRAN = "https://example.invalid/r-packages"); \
+    renv::lockfile_write(private_lock, file.path(private_cran, "renv.lock")); \
     bioc <- file.path(dirname(dir), "bioconductor"); \
     dir.create(bioc); \
     lock$Packages$renv <- record("renv", "1.3.1"); \

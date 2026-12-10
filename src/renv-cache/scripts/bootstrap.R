@@ -188,9 +188,33 @@ bake_pins <- function(lockfiles) {
     bake_bioc_bootstrap(Filter(renv_cache_bioc, locks), dest)
 }
 
+stage_renv_pin <- function(project, destination) {
+    renv_cache_load_tool("renv")
+    renv_cache_set_profile(project)
+    lockfile <- renv::paths$lockfile(project = project)
+    if (!file.exists(lockfile)) return(invisible(NULL))
+    lock <- renv::lockfile_read(lockfile)
+    record <- lock$Packages$renv
+    if (!renv_cache_cran_record(record, lock$R$Repositories)) return(invisible(NULL))
+    name <- paste0("renv_", record$Version, ".tar.gz")
+    archive <- file.path(renv_cache_share, "bootstrap", name)
+    if (!file.exists(archive)) return(invisible(NULL))
+    installed <- file.path(renv::paths$library(project = project), "renv", "DESCRIPTION")
+    if (file.exists(installed) && renv_cache_renv_pin_matches(as.list(read.dcf(installed)[1L, ]),
+                                                              record, lock$R$Repositories, cran = TRUE))
+        return(invisible(NULL))
+
+    if (!dir.create(destination, mode = "0700") ||
+        !file.copy(archive, file.path(destination, name))) {
+        unlink(destination, recursive = TRUE)
+        stop("Unable to stage the baked renv archive.", call. = FALSE)
+    }
+}
+
 args <- commandArgs(TRUE)
 switch(args[[1L]],
        install = install_tools(identical(args[[2L]], "true")),
        verify = verify_tools(),
        pins = bake_pins(args[-1L]),
+       stage = stage_renv_pin(args[[2L]], args[[3L]]),
        stop("Unknown image bootstrap action."))

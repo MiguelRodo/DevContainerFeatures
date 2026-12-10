@@ -448,7 +448,7 @@ clean_up() {
 # ==============================================================================
 
 mkdir -p /usr/local/share/renv-cache
-install -m 0644 scripts/pak.R scripts/bootstrap.R /usr/local/share/renv-cache/
+install -m 0644 scripts/pak.R scripts/bootstrap.R scripts/site-bootstrap.R /usr/local/share/renv-cache/
 Rscript --vanilla /usr/local/share/renv-cache/bootstrap.R install "$DEV_PROVISIONING_RENV"
 su "$USERNAME" -c 'cd / && Rscript --vanilla /usr/local/share/renv-cache/bootstrap.R verify'
 PROVISIONING_SKIP="character()"

@@ -70,6 +70,18 @@ renv_cache_repository_url <- function(repository, repositories) {
         repository
 }
 
+renv_cache_cran_repository <- function(repository, repositories) {
+    if (identical(repository, "CRAN") && !"CRAN" %in% names(repositories)) return(TRUE)
+    url <- renv_cache_repository_url(repository, repositories)
+    if (!is.character(url) || length(url) != 1L || is.na(url)) return(FALSE)
+    if (grepl(paste0("^https?://((cloud|cran)\\.r-project\\.org(/|$)|",
+        "cran\\.rstudio\\.com(/|$)|(p3m\\.dev|(public\\.)?packagemanager\\.(posit\\.co|rstudio\\.com))/cran(/|$))"), url))
+        return(TRUE)
+
+    normalize <- function(x) sub("^https?://", "", sub("/+$", "", x))
+    normalize(url) %in% normalize(utils::getCRANmirrors(local.only = TRUE)$URL)
+}
+
 # Recognize a CRAN record even when its public mirror has a different name.
 # A private repository or Git commit cannot be substituted by version alone.
 renv_cache_cran_record <- function(record, repositories) {
@@ -80,23 +92,23 @@ renv_cache_cran_record <- function(record, repositories) {
         !(is.null(record$RemoteSha) || identical(record$RemoteSha, pin)) ||
         !is.null(record$RemoteUrl)) return(FALSE)
 
-    repository <- record$RemoteRepos
-    if (is.null(repository)) repository <- record$Repository
-    if (is.null(repository) || identical(repository, "CRAN")) return(TRUE)
-    url <- renv_cache_repository_url(repository, repositories)
-    length(url) == 1L && grepl(paste0("^https?://((cloud|cran)\\.r-project\\.org(/|$)|",
-        "cran\\.rstudio\\.com(/|$)|(p3m\\.dev|(public\\.)?packagemanager\\.(posit\\.co|rstudio\\.com))/cran(/|$))"), url)
+    repository <- record$Repository
+    if (is.null(repository)) repository <- "CRAN"
+    renv_cache_cran_repository(repository, repositories) &&
+        (is.null(record$RemoteRepos) || renv_cache_cran_repository(record$RemoteRepos, repositories))
 }
 
 renv_cache_renv_pin_matches <- function(installed, record, repositories, cran) {
     if (!identical(installed$Version, record$Version)) return(FALSE)
-    if (cran) return(renv_cache_cran_record(installed, repositories))
+    if (cran) return(renv_cache_cran_record(installed, NULL))
     if (!is.null(record$RemoteSha) && !identical(record$RemoteSha, record$Version))
         return(identical(installed$RemoteSha, record$RemoteSha))
     if ((!is.null(record$Source) && !identical(record$Source, "Repository")) ||
         !is.null(record$RemoteUrl)) return(FALSE)
-    repository <- record$RemoteRepos
-    if (is.null(repository)) repository <- renv_cache_repository_url(record$Repository, repositories)
+    repository <- renv_cache_repository_url(record$Repository, repositories)
+    if (!is.null(record$RemoteRepos) &&
+        (is.null(repository) || identical(repository, record$Repository) && !grepl("://", repository)))
+        repository <- record$RemoteRepos
     origin <- installed$RemoteRepos
     if (is.null(origin)) origin <- installed$Repository
     length(repository) == 1L && identical(sub("/+$", "", origin), sub("/+$", "", repository))

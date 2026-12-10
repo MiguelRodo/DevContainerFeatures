@@ -309,6 +309,8 @@ cd "$TEST_PROJECT_DIR"
     archive=/usr/local/share/renv-cache/bootstrap/renv_1.0.3.tar.gz
     check "a private profile did not bake a public archive" \
         test ! -e /usr/local/share/renv-cache/bootstrap/renv_1.0.1.tar.gz
+    check "a private URL named CRAN did not bake a public archive" \
+        test ! -e /usr/local/share/renv-cache/bootstrap/renv_1.0.2.tar.gz
     jq '.Packages.renv.Repository = "private" |
         .R.Repositories = [{Name: "private", URL: "https://example.invalid/r-packages"}]' \
         "$OLD_PIN_DIR/renv.lock" > renv.lock
@@ -339,6 +341,88 @@ cd "$TEST_PROJECT_DIR"
                   desc$Repository == "private", desc$RemoteRepos == "https://example.invalid/r-packages",
                   dirname(find.package("renv")) == renv::paths$library())'
     check "private restore preserves the input lockfile" sha256sum -c input.sha256
+)
+
+(
+    archive=/usr/local/share/renv-cache/bootstrap/renv_1.0.3.tar.gz
+    archive_hash="$(md5sum "$archive" | cut -d ' ' -f 1)"
+    sha256sum "$archive" > baked-archive.sha256
+    mkdir stock-bootstrap
+    tar -xzf "$archive" -C stock-bootstrap renv/inst/resources/activate.R
+    sed -e 's/\.\.version\.\./"1.0.3"/g' -e 's/\.\.sha\.\./NULL/g' \
+        stock-bootstrap/renv/inst/resources/activate.R > stock-activate.R
+
+    setup_startup() {
+        mkdir -p "$1/renv"
+        cp stock-activate.R "$1/renv/activate.R"
+        cp "$OLD_PIN_DIR/renv.lock" "$1/renv.lock"
+        printf 'RENV_PATHS_PREFIX_AUTO=FALSE\nRENV_PATHS_LIBRARY=%s/%s/library\nRENV_PATHS_ROOT=%s/%s/state\n' \
+            "$PWD" "$1" "$PWD" "$1" > "$1/.Renviron"
+        cat > "$1/.Rprofile" <<'EOF'
+local({
+    archive <- Sys.getenv("RENV_BOOTSTRAP_TARBALL")
+    if (dir.exists(archive)) archive <- file.path(archive, "renv_1.0.3.tar.gz")
+    writeLines(archive, "bootstrap.selected")
+    if (file.exists(archive)) writeLines(unname(tools::md5sum(archive)), "bootstrap.md5")
+})
+source("renv/activate.R")
+EOF
+    }
+
+    for program in R Rscript; do
+        setup_startup "public-$program"
+        (
+            cd "public-$program"
+            sha256sum .Renviron .Rprofile renv/activate.R renv.lock > startup.sha256
+            check "$program activates the stock pin from a private temporary copy offline" \
+                "${OFFLINE[@]}" "$program" --slave -e '
+                    stopifnot(getNamespaceVersion("renv") == "1.0.3",
+                              startsWith(normalizePath(find.package("renv")), file.path(getwd(), "library/")))'
+            check "$program used the baked bytes from a temporary path" bash -c '
+                selected=$(cat bootstrap.selected)
+                test -n "$selected" && test "$selected" != "$1" && test "$(cat bootstrap.md5)" = "$2"
+            ' _ "$archive" "$archive_hash"
+            check "$program kept the public project startup files and lockfile unchanged" sha256sum -c startup.sha256
+        )
+        check "the baked archive survives a fresh offline $program start" sha256sum -c baked-archive.sha256
+
+        setup_startup "private-$program"
+        (
+            cd "private-$program"
+            jq '.Packages.renv.Repository = "CRAN" |
+                .R.Repositories = [{Name: "CRAN", URL: "https://example.invalid/r-packages"}]' \
+                renv.lock > private.lock
+            mv private.lock renv.lock
+            sha256sum .Renviron .Rprofile renv/activate.R renv.lock > startup.sha256
+            if "${OFFLINE[@]}" renv-cache-restore --restore > cli.log 2>&1; then
+                echo "[ERROR] A private URL named CRAN unexpectedly restored the public pin"
+                exit 1
+            fi
+            check "CLI checks the resolved CRAN URL" grep -Fq 'non-CRAN pin' cli.log
+            "${OFFLINE[@]}" "$program" --slave -e 'stopifnot(!isNamespaceLoaded("renv"))' > ordinary.log 2>&1 || true
+            check "$program did not select a baked archive for the private CRAN URL" bash -c '
+                test -f bootstrap.selected && test -z "$(cat bootstrap.selected)" &&
+                { test ! -d library || test -z "$(find library -type d -name renv -print -quit)"; }
+            '
+            check "$program kept the private project startup files and lockfile unchanged" sha256sum -c startup.sha256
+        )
+    done
+
+    cd private-Rscript
+    mkdir explicit-source
+    tar -xzf "$archive" -C explicit-source
+    rm -f explicit-source/renv/MD5
+    printf 'RemoteRepos: https://example.invalid/r-packages\n' >> explicit-source/renv/DESCRIPTION
+    tar -czf explicit-renv.tar.gz -C explicit-source renv
+    printf 'RENV_BOOTSTRAP_TARBALL=%s/explicit-renv.tar.gz\n' "$PWD" >> .Renviron
+    check "an explicit project bootstrap override supplies the private pin offline" \
+        "${OFFLINE[@]}" Rscript -e '
+            stopifnot(getNamespaceVersion("renv") == "1.0.3",
+                      packageDescription("renv")$RemoteRepos == "https://example.invalid/r-packages",
+                      identical(readLines("bootstrap.selected"), file.path(getwd(), "explicit-renv.tar.gz")))'
+    check "CLI reuses the verified installed private pin behind CRAN" \
+        "${OFFLINE[@]}" renv-cache-restore --restore
+    check "the explicit override leaves the baked archive unchanged" sha256sum -c ../baked-archive.sha256
 )
 
 echo "🧪 Checking init..."
