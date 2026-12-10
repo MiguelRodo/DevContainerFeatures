@@ -366,6 +366,9 @@ printf 'stop("intentional update failure")\n' > "$FIXTURE_DIR/R/value.R"
 R CMD build "$FIXTURE_DIR" --no-build-vignettes --no-manual >/dev/null
 mv pakfixture_0.2.0.tar.gz "$LOCAL_REPO/src/contrib/"
 Rscript -e "tools::write_PACKAGES('$LOCAL_REPO/src/contrib')"
+# Updates query getOption("repos"); the restore-only override would hide the fixture repository.
+sed -i '/^RENV_CONFIG_REPOS_OVERRIDE=/d' .Renviron
+printf '\noptions(repos = c(fixture = "file://%s", getOption("repos")))\n' "$LOCAL_REPO" >> .Rprofile
 status=0
 UPDATE_OUTPUT="$(renv-cache-restore -u -d "$TEST_PROJECT_DIR" 2>&1)" || status=$?
 echo "$UPDATE_OUTPUT"

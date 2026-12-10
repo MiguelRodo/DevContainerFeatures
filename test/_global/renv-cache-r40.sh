@@ -160,7 +160,7 @@ cp original.lock renv.lock
 mkdir -p /tmp/renvvv-failure/R
 cat > /tmp/renvvv-failure/DESCRIPTION <<'DESCRIPTION'
 Package: renvvv
-Version: 0.0.1
+Version: 99.0.0
 Title: Restore Failure Test Stub
 Description: Deliberately fails restore to exercise lockfile rollback.
 License: GPL-3
@@ -181,6 +181,7 @@ renvvv_update <- function(...) {
     stopifnot(file.rename(pkg, paste0(pkg, "-original")))
     dir.create(pkg)
     writeLines(c("Package: renv", "Version: 99.0.0"), file.path(pkg, "DESCRIPTION"))
+    list(operation = "update", status = "complete", packages = list(), versions = list(renv = "99.0.0"))
 }
 R
 R CMD INSTALL --no-test-load --library="$lib" /tmp/renvvv-failure
