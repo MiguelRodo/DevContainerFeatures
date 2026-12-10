@@ -22,7 +22,8 @@ trap cleanup EXIT
 export APPTAINER_CACHEDIR="$work/apptainer-cache"
 unset APPTAINER_BIND APPTAINER_BINDPATH SINGULARITY_BIND SINGULARITY_BINDPATH
 for name in RENV_PATHS_{CACHE,ROOT,LIBRARY,LIBRARY_ROOT,SANDBOX,PREFIX,PREFIX_AUTO,SOURCE,BINARY} \
-    RENV_CONFIG_{USER_ENVIRON,USER_PROFILE,PAK_ENABLED} PKG_CACHE_DIR R_ENVIRON_USER R_PROFILE_USER R_USER; do
+    RENV_CONFIG_{USER_ENVIRON,USER_PROFILE,PAK_ENABLED} PKG_CACHE_DIR R_PKG_CACHE_DIR \
+    R_USER_CACHE_DIR XDG_CACHE_HOME R_ENVIRON_USER R_PROFILE_USER R_USER; do
     unset "$name" "APPTAINERENV_$name" "SINGULARITYENV_$name"
 done
 
@@ -171,15 +172,23 @@ for storage in mount direct; do
         flags=("${configured_flags[@]}" --env "RENV_PATHS_CACHE=$root/cache:/renv/cache")
     fi
 
-    run online Rscript check.R add-miss
+    miss_repository=
+    if [[ $storage == direct ]]; then miss_repository=${RENV_SIF_MISS_REPOSITORY:-}; fi
+    run online Rscript check.R add-miss "$miss_repository"
     sha256sum "$project"/{renv.lock,.Rprofile,renv/activate.R} > "$work/project.sha"
     if [[ -f "$project/.Renviron" ]]; then sha256sum "$project/.Renviron" >> "$work/project.sha"; fi
     run offline Rscript -e 'stopifnot(!file.exists(file.path(.libPaths()[1L], "assertthat")))'
+    before_miss_flags=("${flags[@]}")
+    if [[ -n $miss_repository ]]; then flags+=(--env RENV_PATHS_LOCKFILE=/mnt/sif-online-miss.lock); fi
     run online "${restore[@]}" 2>&1 | tee "$work/$storage-miss.log"
-    if [[ $storage == direct ]]; then grep -F 'Installed assertthat 0.2.1' "$work/$storage-miss.log"; fi
+    flags=("${before_miss_flags[@]}")
+    if [[ $storage == direct ]]; then
+        grep -F 'Installed assertthat 0.2.1' "$work/$storage-miss.log"
+        test -n "$(find "$work/scratch/state/pak" -name 'assertthat_0.2.1.tar.gz' -print -quit)"
+    fi
     run offline Rscript check.R miss "$root/library/" "$root/cache/"
 
-    flags+=(--env "RENV_PATHS_LIBRARY=$root/fresh,RENV_PATHS_SOURCE=$root/empty-source,RENV_PATHS_BINARY=$root/empty-binary,PKG_CACHE_DIR=$root/empty-pak")
+    flags+=(--env "RENV_PATHS_LIBRARY=$root/fresh,RENV_PATHS_SOURCE=$root/empty-source,RENV_PATHS_BINARY=$root/empty-binary,PKG_CACHE_DIR=$root/empty-pak,R_PKG_CACHE_DIR=$root/empty-pkgcache")
     seed_library "$original_library" "${bootstrap_packages[@]}"
     run offline Rscript -e 'stopifnot(!file.exists(file.path(.libPaths()[1L], "assertthat")))'
     run offline "${restore[@]}"

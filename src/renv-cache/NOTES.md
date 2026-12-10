@@ -21,7 +21,7 @@ At normal startup, `R` and `Rscript` read the site file and select a user enviro
 
 Docker's default runtime directory belongs to the image's configured development user and lasts for the life of that container. To persist it across rebuilds, change the runtime UID, or use a read-only image, mount storage writable by the actual user at `/renv/runtime`. Do not mount over `/renv/cache`. Alternatively, configure the four `RENV_PATHS_*` values above with absolute paths to visible storage, retaining `:/renv/cache` in the cache list to use the build cache. Configure this once in devcontainer settings or the launcher's environment; no home or project file is required. A direct `RENV_PATHS_LIBRARY` overrides the library root.
 
-Explicit provisioning writes package entries and locks to the cache, downloads/bootstrap state under the root, the sandbox, project libraries and staging, and tempfiles under R's temporary directory. When the CLI selects pak and no `PKG_CACHE_DIR` is set, its download cache lives under the configured renv state. Restore preserves existing startup files and loads inactive projects inside its R process. It creates activation scaffolding in a workspace with neither a project profile nor an activation script. An explicit `renv-cache-init` may create or update project activation files and snapshot the lockfile. For restore/init, preflight reports renv's resolved paths (including the selected profile's lockfile and library), errors on inaccessible required state or library locations, and warns if the first installed-package cache is not writable.
+Explicit provisioning writes package entries and locks to the cache, downloads/bootstrap state under the root, the sandbox, project libraries and staging, and tempfiles under R's temporary directory. The CLI defaults `PKG_CACHE_DIR` to the pak directory under the configured renv state. pak's persistent metadata and download cache uses that directory as well when `R_PKG_CACHE_DIR`, `R_USER_CACHE_DIR` and `XDG_CACHE_HOME` are unset. Restore preserves existing startup files and loads inactive projects inside its R process. It creates activation scaffolding in a workspace with neither a project profile nor an activation script. An explicit `renv-cache-init` may create or update project activation files and snapshot the lockfile. For restore/init, preflight reports renv's resolved paths (including the selected profile's lockfile and library), errors on inaccessible required state or library locations, and warns if the first installed-package cache is not writable.
 
 Older workspaces are not migrated or deleted. To continue using an existing project library, keep its old `RENV_PATHS_LIBRARY_ROOT` and make its existing cache targets visible at the same paths. For ordinary R packages, retain the old library via `R_LIBS` or `R_LIBS_USER` if needed. Otherwise restore from the unchanged lockfile into a fresh library before retiring the old one. Use separate writable directories for incompatible images; keep mount paths stable across executions so package symlinks still resolve. If a custom renv cache layout is not present in the image, omit `/renv/cache` from that project's cache list.
 
@@ -61,6 +61,23 @@ TMPDIR="$SCRATCH" bash test/renv-cache-sif/test.sh "$SCRATCH/renv-cache-fixture.
 ```
 
 A successful run ends with `Immutable SIF image hits and persistent runtime cache reuse verified.`
+
+When the compute node’s public repository access is limited, the scratch pak lane can fetch the miss from a local HTTP repository. Prepare the fixture on a host with access to CRAN, then make it available on the compute host.
+
+```bash
+repo=$(mktemp -d "$SCRATCH/renv-sif-repo.XXXXXX")
+mkdir -p "$repo/src/contrib"
+curl -fL https://cloud.r-project.org/src/contrib/assertthat_0.2.1.tar.gz \
+  -o "$repo/src/contrib/assertthat_0.2.1.tar.gz"
+printf '%s  %s\n' 85cf7fcc4753a8c86da9a6f454e46c2a58ffc70c4f47cac4d3e3bcefda2a9e9f \
+  "$repo/src/contrib/assertthat_0.2.1.tar.gz" | sha256sum -c -
+Rscript --vanilla -e 'tools::write_PACKAGES(commandArgs(TRUE)[1L], type = "source")' "$repo/src/contrib"
+python3 -m http.server 18080 --bind 127.0.0.1 --directory "$repo" &
+server=$!
+trap 'kill "$server"' EXIT
+TMPDIR="$SCRATCH" RENV_SIF_MISS_REPOSITORY=http://127.0.0.1:18080 \
+  bash test/renv-cache-sif/test.sh "$SCRATCH/renv-cache-fixture.sif"
+```
 
 ### The `renv-cache-restore` CLI
 

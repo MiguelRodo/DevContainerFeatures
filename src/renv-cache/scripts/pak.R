@@ -67,7 +67,7 @@ renv_cache_set_profile <- function(project) {
 # operation private metadata while keeping the project's lockfile and settings.
 renv_cache_preserve_activation <- function() {
     project <- getwd()
-    metadata <- Sys.getenv("RENV_PATHS_RENV", unset = "renv")
+    metadata <- path.expand(Sys.getenv("RENV_PATHS_RENV", unset = "renv"))
     if (!startsWith(metadata, "/")) metadata <- file.path(project, metadata)
     if (!file.exists(file.path(metadata, "activate.R"))) return(invisible())
 
@@ -98,8 +98,10 @@ renv_cache_load_dev <- function(isolate = FALSE, recover = FALSE, use_pak = FALS
         stop("The loaded renv does not match the pinned provisioning installation.")
     renv_cache_require_renvvv()
     loadNamespace("cli")
-    if (use_pak && dir.exists(file.path(tools_library, "pak")))
+    if (use_pak && dir.exists(file.path(tools_library, "pak"))) {
+        renv_cache_pak_dir()
         loadNamespace("pak", lib.loc = tools_library)
+    }
     options(renv.config.user.profile = FALSE)
     if (isolate) {
         project <- getwd()
@@ -140,10 +142,16 @@ renv_cache_load_dev <- function(isolate = FALSE, recover = FALSE, use_pak = FALS
     message("[INFO] Isolated provisioning renv ", getNamespaceVersion("renv"), " (", revision, ")")
 }
 
-# Image storage layout: keep pak's metadata cache beside renv's state.
+# Keep package downloads and pak's persistent cache with the runtime state.
 renv_cache_pak_dir <- function() {
-    if (is.na(Sys.getenv("PKG_CACHE_DIR", unset = NA)) && nzchar(Sys.getenv("RENV_PATHS_ROOT")))
-        Sys.setenv(PKG_CACHE_DIR = renv::paths$root("pak"))
+    if (!nzchar(Sys.getenv("RENV_PATHS_ROOT"))) return(invisible())
+    cache <- Sys.getenv("PKG_CACHE_DIR", unset = NA)
+    if (is.na(cache)) {
+        cache <- renv::paths$root("pak")
+        Sys.setenv(PKG_CACHE_DIR = cache)
+    }
+    if (all(is.na(Sys.getenv(c("R_PKG_CACHE_DIR", "R_USER_CACHE_DIR", "XDG_CACHE_HOME"), unset = NA))))
+        Sys.setenv(R_PKG_CACHE_DIR = cache)
 }
 
 # Report a renvvv details result in the feature's CLI format; TRUE only when complete.

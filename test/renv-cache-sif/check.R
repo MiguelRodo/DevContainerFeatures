@@ -20,6 +20,16 @@ if (command == "create") {
 } else if (command == "add-miss") {
     lock <- renv::lockfile_read("renv.lock")
     lock$Packages$assertthat <- record("assertthat", "0.2.1")
+    if (length(args) > 1L && nzchar(args[2L])) {
+        lock$R$Repositories <- c(lock$R$Repositories, Fixture = args[2L])
+        lock$Packages$assertthat$Repository <- "Fixture"
+        # Resolve the miss against only this repository. The fresh offline
+        # restore still verifies the complete lockfile and both cache origins.
+        miss <- lock
+        miss$R$Repositories <- c(Fixture = args[2L])
+        miss$Packages <- lock$Packages["assertthat"]
+        renv::lockfile_write(miss, "sif-online-miss.lock")
+    }
     renv::lockfile_write(lock, "renv.lock")
 } else if (command == "startup") {
     cache <- renv::paths$cache()
