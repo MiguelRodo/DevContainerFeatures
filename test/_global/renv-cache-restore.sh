@@ -271,7 +271,9 @@ done
 
 OLD_PIN_DIR="$TEST_PROJECT_DIR/old-pin"
 mkdir "$OLD_PIN_DIR"
-jq '.Packages |= {renv: (.renv | .Version = "1.0.3")}' "$ORIGINAL_LOCKFILE" > "$OLD_PIN_DIR/renv.lock"
+jq '.Packages |= {renv: (.renv | .Version = "1.0.3" | .Repository = "posit")} |
+    .R.Repositories += [{Name: "posit", URL: "https://packagemanager.posit.co/cran/latest"}]' \
+    "$ORIGINAL_LOCKFILE" > "$OLD_PIN_DIR/renv.lock"
 cp "$OLD_PIN_DIR/renv.lock" "$OLD_PIN_DIR/renv.lock.before"
 printf 'RENV_PATHS_ROOT=%s/root\nRENV_PATHS_LIBRARY=%s/library\n' "$OLD_PIN_DIR" "$OLD_PIN_DIR" > "$OLD_PIN_DIR/.Renviron"
 cd "$OLD_PIN_DIR"
@@ -291,7 +293,7 @@ if env -u RENV_PATHS_PREFIX \
 fi
 check "pin bootstrap diagnoses a mismatched archive" grep -Fq 'does not contain renv 1.0.3' bad-archive.log
 check "pin bootstrap rejects an archive before changing the project library" test ! -e library
-check "old profile pin restores offline with the original library layout" \
+check "old profile pin with a public mirror name restores offline in the original library" \
     env -u RENV_PATHS_PREFIX "${OFFLINE[@]}" renv-cache-restore --restore
 check "fresh R uses the old pin from the unprefixed project library" env -u RENV_PATHS_PREFIX Rscript -e '
     lib <- file.path(getwd(), "library", "R-4.4", R.version$platform)
@@ -300,6 +302,44 @@ check "fresh R uses the old pin from the unprefixed project library" env -u RENV
               normalizePath(getNamespaceInfo("renv", "path")) == normalizePath(file.path(lib, "renv")))'
 check "prefix handling preserves the original lockfile" cmp -s renv.lock renv.lock.before
 cd "$TEST_PROJECT_DIR"
+
+(
+    mkdir private-pin
+    cd private-pin
+    archive=/usr/local/share/renv-cache/bootstrap/renv_1.0.3.tar.gz
+    check "a private profile did not bake a public archive" \
+        test ! -e /usr/local/share/renv-cache/bootstrap/renv_1.0.1.tar.gz
+    jq '.Packages.renv.Repository = "private" |
+        .R.Repositories = [{Name: "private", URL: "https://example.invalid/r-packages"}]' \
+        "$OLD_PIN_DIR/renv.lock" > renv.lock
+    export RENV_PATHS_PREFIX_AUTO=FALSE RENV_PATHS_LIBRARY="$PWD/library"
+    sha256sum renv.lock > input.sha256
+    if "${OFFLINE[@]}" renv-cache-restore --restore > wrong-source.log 2>&1; then
+        echo "[ERROR] A private renv pin unexpectedly restored from CRAN"
+        exit 1
+    fi
+    check "same-version public archive is refused for a private pin" grep -Fq 'non-CRAN pin' wrong-source.log
+    check "private pin rejection leaves the project library and startup absent" \
+        bash -c 'test ! -e library && test ! -e .Rprofile'
+
+    mkdir bootstrap-source
+    tar -xzf "$archive" -C bootstrap-source
+    rm -f bootstrap-source/renv/MD5
+    sed -i 's/^Repository: CRAN$/Repository: private/' bootstrap-source/renv/DESCRIPTION
+    printf 'RemoteRepos: https://example.invalid/r-packages\n' >> bootstrap-source/renv/DESCRIPTION
+    Rscript --no-init-file -e '
+        lib <- renv::paths$library()
+        dir.create(lib, recursive = TRUE)
+        utils::install.packages("bootstrap-source/renv", lib = lib, repos = NULL, type = "source")
+    '
+    check "the matching installed private pin is reused offline" "${OFFLINE[@]}" renv-cache-restore --restore
+    check "the private pin still loads from the project library" Rscript -e '
+        desc <- packageDescription("renv")
+        stopifnot(getNamespaceVersion("renv") == "1.0.3",
+                  desc$Repository == "private", desc$RemoteRepos == "https://example.invalid/r-packages",
+                  dirname(find.package("renv")) == renv::paths$library())'
+    check "private restore preserves the input lockfile" sha256sum -c input.sha256
+)
 
 echo "🧪 Checking init..."
 EMPTY_DIR=$(mktemp -d /tmp/renv-cache-init-empty.XXXXXX)

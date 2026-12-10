@@ -8,7 +8,15 @@ RUN Rscript --vanilla -e ' \
                  Packages = list(renv = record("renv", "1.3.1"), assertthat = record("assertthat", "0.2.1"))); \
     renv::lockfile_write(lock, file.path(dir, "renv.lock")); \
     lock$Packages <- list(renv = record("renv", "1.0.3")); \
+    lock$R$Repositories$posit <- "https://packagemanager.posit.co/cran/latest"; \
+    lock$Packages$renv$Repository <- "posit"; \
     renv::lockfile_write(lock, file.path(profile, "renv.lock")); \
+    private <- file.path(dir, "renv/profiles/private"); \
+    dir.create(private); \
+    lock$Packages$renv$Version <- "1.0.1"; \
+    lock$R$Repositories$private <- "https://example.invalid/r-packages"; \
+    lock$Packages$renv$Repository <- "private"; \
+    renv::lockfile_write(lock, file.path(private, "renv.lock")); \
     bioc <- file.path(dirname(dir), "bioconductor"); \
     dir.create(bioc); \
     lock$Packages$renv <- record("renv", "1.3.1"); \

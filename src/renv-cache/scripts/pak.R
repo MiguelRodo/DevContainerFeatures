@@ -63,18 +63,59 @@ renv_cache_check_pin_archive <- function(archive, version, package = "renv") {
         stop("Bootstrap archive ", archive, " does not contain ", package, " ", version, ".", call. = FALSE)
 }
 
-renv_cache_sync_pin <- function(lib, target, record) {
+renv_cache_repository_url <- function(repository, repositories) {
+    if (length(repository) == 1L && repository %in% names(repositories))
+        repositories[[repository]]
+    else
+        repository
+}
+
+# Recognize a CRAN record even when its public mirror has a different name.
+# A private repository or Git commit cannot be substituted by version alone.
+renv_cache_cran_record <- function(record, repositories) {
+    pin <- record$Version
+    if (!is.character(pin) || length(pin) != 1L || is.na(pin) || !grepl("^[0-9]+(\\.[0-9]+)+$", pin) ||
+        !(is.null(record$Source) || identical(record$Source, "Repository")) ||
+        !(is.null(record$RemoteType) || identical(record$RemoteType, "standard") || identical(record$RemoteType, "cran")) ||
+        !(is.null(record$RemoteSha) || identical(record$RemoteSha, pin)) ||
+        !is.null(record$RemoteUrl)) return(FALSE)
+
+    repository <- record$RemoteRepos
+    if (is.null(repository)) repository <- record$Repository
+    if (is.null(repository) || identical(repository, "CRAN")) return(TRUE)
+    url <- renv_cache_repository_url(repository, repositories)
+    length(url) == 1L && grepl(paste0("^https?://((cloud|cran)\\.r-project\\.org(/|$)|",
+        "cran\\.rstudio\\.com(/|$)|(p3m\\.dev|(public\\.)?packagemanager\\.(posit\\.co|rstudio\\.com))/cran(/|$))"), url)
+}
+
+renv_cache_renv_pin_matches <- function(installed, record, repositories, cran) {
+    if (!identical(installed$Version, record$Version)) return(FALSE)
+    if (cran) return(renv_cache_cran_record(installed, repositories))
+    if (!is.null(record$RemoteSha) && !identical(record$RemoteSha, record$Version))
+        return(identical(installed$RemoteSha, record$RemoteSha))
+    if ((!is.null(record$Source) && !identical(record$Source, "Repository")) ||
+        !is.null(record$RemoteUrl)) return(FALSE)
+    repository <- record$RemoteRepos
+    if (is.null(repository)) repository <- renv_cache_repository_url(record$Repository, repositories)
+    origin <- installed$RemoteRepos
+    if (is.null(origin)) origin <- installed$Repository
+    length(repository) == 1L && identical(sub("/+$", "", origin), sub("/+$", "", repository))
+}
+
+renv_cache_sync_pin <- function(lib, target, lock) {
     paths <- renv_cache_tool_paths()
     renv_cache_load_tool("renv", paths)
+    record <- lock$Packages$renv
+    record$Version <- target
+    repositories <- lock$R$Repositories
+    cran <- renv_cache_cran_record(record, repositories)
     path <- file.path(lib, "renv")
-    description <- if (file.exists(file.path(path, "DESCRIPTION")))
-        read.dcf(file.path(path, "DESCRIPTION"))[1L, ]
-    if (identical(unname(description["Version"]), target) &&
-        (is.null(record$RemoteSha) || identical(unname(description["RemoteSha"]), record$RemoteSha))) {
+    if (file.exists(file.path(path, "DESCRIPTION")) && renv_cache_renv_pin_matches(
+        as.list(read.dcf(file.path(path, "DESCRIPTION"))[1L, ]), record, repositories, cran)) {
         message("[OK] Project renv ", target, " already matches target.")
         return(invisible(NULL))
     }
-    if ((!is.null(record$Source) && record$Source != "Repository") || !is.null(record$RemoteSha))
+    if (!cran)
         stop("Project renv ", target, " has a non-CRAN pin. Install the exact pin into ", lib,
              " with the project's activation script before restoring.", call. = FALSE)
 
@@ -88,8 +129,9 @@ renv_cache_sync_pin <- function(lib, target, record) {
     if (has_archive) {
         message("[INFO] Installing pinned renv ", target, " from ", archive, ".")
         utils::install.packages(archive, lib = lib, repos = NULL, type = "source")
-    } else if (identical(bootstrap, baked) && utils::packageVersion("renv", lib.loc = dirname(paths[["renv"]])) == target &&
-               !file.exists(path) && is.na(Sys.readlink(path))) {
+    } else if (identical(bootstrap, baked) && !file.exists(path) && is.na(Sys.readlink(path)) &&
+               renv_cache_renv_pin_matches(as.list(read.dcf(file.path(paths[["renv"]], "DESCRIPTION"))[1L, ]),
+                                          record, repositories, cran)) {
         stage <- tempfile(".renv-pin-", tmpdir = lib)
         if (!dir.create(stage)) stop("Cannot stage pinned renv in ", lib, ".", call. = FALSE)
         on.exit(unlink(stage, recursive = TRUE), add = TRUE)
@@ -115,18 +157,6 @@ renv_cache_bioc <- function(lock) {
     is.character(version) && length(version) == 1L && !is.na(version) && nzchar(version)
 }
 
-# A version alone must never stand in for a Git commit or a private build.
-renv_cache_cran_manager <- function(record) {
-    pin <- record$Version
-    is.character(pin) && length(pin) == 1L && !is.na(pin) && grepl("^[0-9]+(\\.[0-9]+)+$", pin) &&
-        (is.null(record$Source) || identical(record$Source, "Repository")) &&
-        (is.null(record$Repository) || identical(record$Repository, "CRAN")) &&
-        (is.null(record$RemoteType) || identical(record$RemoteType, "standard") ||
-         identical(record$RemoteType, "cran")) &&
-        (is.null(record$RemoteSha) || identical(record$RemoteSha, pin)) &&
-        is.null(record$RemoteUrl)
-}
-
 renv_cache_bioc_manager_dir <- function(pin) {
     file.path(renv_cache_share, "bootstrap", "BiocManager", pin)
 }
@@ -142,7 +172,7 @@ renv_cache_seed_bioc <- function(lock, lib) {
         stop("Existing BiocManager path is incomplete: ", path, ". Repair the project package first.", call. = FALSE)
     paths <- renv_cache_tool_paths()
     record <- lock$Packages$BiocManager
-    if (!is.null(record) && !renv_cache_cran_manager(record))
+    if (!is.null(record) && !renv_cache_cran_record(record, lock$R$Repositories))
         stop("Install the project's exact non-CRAN BiocManager pin into ", lib,
              " before activating the Bioconductor project.", call. = FALSE)
     pin <- record$Version

@@ -124,7 +124,7 @@ does not fall back to the latest version. Runtime restores do not write
 snapshots into the image's build-time lockfile directory.
 Pin synchronization installs into the intended project library, never replacing
 a shared or system renv installation. If the project library is empty and the
-image already has the exact stable renv, the CLI can link it from the image.
+image already has the exact stable renv, the CLI copies it from the image.
 Activation uses an existing `.Rprofile` as written and creates activation files
 for a lockfile-only project. Activation errors are fatal. Each
 restore/update process checks the loaded renv namespace, active project and
@@ -172,10 +172,12 @@ setting and existing administrator configuration take precedence.
 
 If a CRAN pin was absent from the build, the CLI copies a matching site
 installation into the project library or retrieves the exact version online.
-For other sources or offline workspaces with an unavailable pin,
-use the project's normal activation with an exact archive supplied through
-`RENV_BOOTSTRAP_TARBALL`, or rebuild with the relevant CRAN pin supplied.
-The build reports unsupported or unavailable archives by version.
+For a non-CRAN pin, restore requires a matching installation already in the
+project library. The stock renv autoloader chooses a tarball by version alone,
+so set `RENV_BOOTSTRAP_TARBALL` to an exact project-supplied archive before
+using ordinary R for that pin. For an unavailable CRAN pin, supply an exact
+archive or rebuild with the relevant lockfile. The build reports unsupported
+or unavailable archives by version.
 
 renv requires BiocManager in the active library when activating a locked
 Bioconductor release. For supplied Bioconductor lockfiles, the build saves
@@ -451,7 +453,7 @@ configuration and bootstrap errors should not be treated as package failures.
 | Build, explicit `pkg` | `renvvv_install`; the surrounding `try()` currently also suppresses unexpected errors. Explicit packages are not filtered by the lockfile exclusion step. |
 | Build, unified project | Each lockfile uses `renvvv_restore` (renv never cleans by default), explicit packages use `renvvv_install`, optional update uses `renvvv_update`, and `renv::snapshot` writes the unified snapshots. `purgePostUnification` uses `renvvv_cache_purge()` with the selected unified lockfiles, keeping the provisioning tools. Explicit-install errors are currently wrapped in `try()`. |
 | Post-create/start | No lifecycle hook writes R configuration or provisions packages. |
-| renvvv version | Every run that calls renvvv first checks that the renvvv it loads is at least the floor in `pak.R` (`renv_cache_renvvv[["minimum"]]`, 0.8.0). Installers upgrade an older renvvv to the pinned version; elsewhere an older renvvv is an error. |
+| renvvv version | Every run that calls renvvv checks the floor in `pak.R` (`renv_cache_renvvv[["minimum"]]`, 0.8.1). Provisioning uses the image copy when the project only has an older version. |
 | `renv-cache-restore` | The ordinary path verifies activation and the project renv pin before and after provisioning. It loads the preinstalled tools and can bootstrap exact project pins from baked archives. The opt-in `--dev-renv` path uses the separate provisioning renv and a scratch lockfile. Activation and uncaught provisioning errors are fatal. |
 | `renv-cache-init` | `renvvv_init(details = TRUE)` from outside the project session. Exit status 0 when renvvv reports `complete`, 2 when package installation or the requested snapshot did not fully succeed (`partial`/`failed`), 1 for errors. |
 | `renv-cache-copy-lockfile` | Copies a selected build snapshot; it does not provision packages. |

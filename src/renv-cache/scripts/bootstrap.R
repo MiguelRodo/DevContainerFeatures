@@ -103,12 +103,12 @@ fetch_cran_archive <- function(package, pin, path) {
     stop("source archive was unavailable")
 }
 
-bake_renv_pins <- function(records, dest) {
-    for (record in unique(Filter(Negate(is.null), records))) {
+bake_renv_pins <- function(locks, dest) {
+    for (lock in locks) {
+        record <- lock$Packages$renv
+        if (is.null(record)) next
         pin <- record$Version
-        if (length(pin) != 1L || !grepl("^[0-9]+(\\.[0-9]+){1,2}$", pin) ||
-            !(is.null(record$Source) || identical(record$Source, "Repository")) ||
-            !is.null(record$RemoteSha)) {
+        if (!renv_cache_cran_record(record, lock$R$Repositories)) {
             warning("Cannot bake non-CRAN renv pin ", paste(pin, collapse = ", "),
                     ". Provide its exact bootstrap archive through RENV_BOOTSTRAP_TARBALL.", call. = FALSE)
             next
@@ -149,9 +149,10 @@ bake_bioc_bootstrap <- function(locks, dest) {
                 ". Offline activation needs BIOCONDUCTOR_CONFIG_FILE.", call. = FALSE)
     }, finally = unlink(staged_config))
 
-    records <- lapply(locks, function(lock) lock$Packages$BiocManager)
-    records <- unique(Filter(Negate(is.null), records))
-    pins <- unique(vapply(Filter(renv_cache_cran_manager, records), function(record) record$Version, ""))
+    pins <- unique(unlist(lapply(locks, function(lock) {
+        record <- lock$Packages$BiocManager
+        if (renv_cache_cran_record(record, lock$R$Repositories)) record$Version
+    })))
     for (pin in pins) {
         lib <- renv_cache_bioc_manager_dir(pin)
         if (file.exists(file.path(lib, "BiocManager", "DESCRIPTION"))) next
@@ -183,7 +184,7 @@ bake_pins <- function(lockfiles) {
             NULL
         })
     })
-    bake_renv_pins(lapply(locks, function(lock) lock$Packages$renv), dest)
+    bake_renv_pins(locks, dest)
     bake_bioc_bootstrap(Filter(renv_cache_bioc, locks), dest)
 }
 

@@ -189,7 +189,7 @@ prepare_project_tools() {
         lib <- Sys.getenv("RENV_PROJECT_LIBRARY")
         target <- Sys.getenv("RENV_TARGET_VERSION")
         lock <- renv::lockfile_read(Sys.getenv("RENV_PROJECT_LOCKFILE"))
-        if (nzchar(target)) renv_cache_sync_pin(lib, target, lock$Packages$renv)
+        if (nzchar(target)) renv_cache_sync_pin(lib, target, lock)
         renv_cache_seed_bioc(lock, lib)
     '
 }
