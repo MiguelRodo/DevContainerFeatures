@@ -68,8 +68,9 @@ The build prewarms `/renv/cache` from selected lockfiles or packages; non-root u
 | `RENV_PATHS_ROOT` | `/renv/runtime/state` |
 | `RENV_PATHS_LIBRARY_ROOT` | `/renv/runtime/library` |
 | `RENV_PATHS_SANDBOX` | `/renv/runtime/sandbox` |
+| `RENV_CONFIG_USER_ENVIRON` | `FALSE` |
 
-Ordinary `R` and `Rscript` honor site settings and launch exports, then read one user environment file: `R_ENVIRON_USER` if configured, otherwise the current directory's `.Renviron` before `~/.Renviron`. That file may intentionally override cache settings. No home file is required, and the feature does not edit home or project startup files or set `R_LIBS*`. `--vanilla` skips startup files; `setRLibPaths=false` skips the feature's site defaults and storage setup.
+Ordinary `R` and `Rscript` honor site settings and launch exports, then select one user environment file. `R_ENVIRON_USER` takes precedence, followed by the project `.Renviron` and then `~/.Renviron`. The selected file may override the cache and library paths. The feature defaults renv to respect R's selection of the home user file during activation and restores. Set `RENV_CONFIG_USER_ENVIRON=TRUE` to have renv also read the home user environment file during activation. `--vanilla` skips startup files. `setRLibPaths=false` skips the feature's site defaults and storage setup.
 
 For persistence across container rebuilds, a different runtime UID, or a read-only image, mount user-writable storage at `/renv/runtime` (not `/renv/cache`). Alternatively, set the four variables once in the devcontainer or launch environment using visible absolute paths and keep `:/renv/cache` as the cache fallback. The default Docker runtime storage is private to the image's development user. To reuse an older project library, explicitly keep its old library root and preserve its cache link targets; otherwise restore from the same lockfile into a fresh library. No old libraries are moved or deleted.
 

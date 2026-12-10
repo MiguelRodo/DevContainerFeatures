@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ $# != 1 || $(id -u) == 0 ]]; then
-    echo "Usage (as a non-root user): bash $0 FEATURE_OCI_IMAGE:TAG" >&2
+    echo "Usage (as a non-root user): bash $0 FEATURE_OCI_IMAGE:TAG|FEATURE_IMAGE.sif" >&2
     exit 2
 fi
 
@@ -21,9 +21,20 @@ cleanup() {
 trap cleanup EXIT
 export APPTAINER_CACHEDIR="$work/apptainer-cache"
 unset APPTAINER_BIND APPTAINER_BINDPATH SINGULARITY_BIND SINGULARITY_BINDPATH
-for name in RENV_PATHS_{CACHE,ROOT,LIBRARY,LIBRARY_ROOT,SANDBOX,PREFIX,PREFIX_AUTO} R_ENVIRON_USER R_PROFILE_USER R_USER; do
+for name in RENV_PATHS_{CACHE,ROOT,LIBRARY,LIBRARY_ROOT,SANDBOX,PREFIX,PREFIX_AUTO,SOURCE,BINARY} \
+    RENV_CONFIG_{USER_ENVIRON,USER_PROFILE,PAK_ENABLED} PKG_CACHE_DIR R_ENVIRON_USER R_PROFILE_USER R_USER; do
     unset "$name" "APPTAINERENV_$name" "SINGULARITYENV_$name"
 done
+
+"$apptainer" version
+unshare --user --map-current-user --net true
+if [[ -f $1 ]]; then
+    image=$(realpath -- "$1")
+else
+    image="$work/image.sif"
+    "$apptainer" build --mksquashfs-args '-processors 2' "$image" "docker-daemon:$1"
+fi
+sha256sum "$image" > "$work/image.sha"
 
 run() {
     local network=$1
@@ -32,25 +43,51 @@ run() {
     if [[ $network == offline ]]; then
         runner=(unshare --user --map-current-user --net)
     fi
-    "${runner[@]}" "$apptainer" exec --userns "${flags[@]}" "$work/image.sif" "$@"
+    "${runner[@]}" "$apptainer" exec --userns "${flags[@]}" "$image" "$@"
 }
 
-seed_pin() {
+seed_library() {
     run offline Rscript --no-init-file --no-site-file -e '
+        args <- commandArgs(TRUE)
+        sources <- file.path(args[1L], args[-1L])
         library <- renv::paths$library(project = getwd())
         stopifnot(dir.create(library, recursive = TRUE),
-                  file.symlink(commandArgs(TRUE)[1L], file.path(library, "renv")))
-    ' "$1"
+                  all(file.exists(sources)),
+                  all(file.symlink(sources, file.path(library, basename(sources)))))
+    ' "$@"
 }
 
-"$apptainer" version
-unshare --user --map-current-user --net true
-"$apptainer" build --mksquashfs-args '-processors 2' "$work/image.sif" "docker-daemon:$1"
-sha256sum "$work/image.sif" > "$work/image.sha"
+check_startup() {
+    local cache=$1 home_value=$2 project_value=$3 file output
+    local -a args=(startup "$cache" "$root" "$home_value" "$project_value")
+    local -a startup_files=("$project"/{renv.lock,.Rprofile,renv/activate.R} "$work/home/.Rprofile")
+    for file in "$work/home/.Renviron" "$project/.Renviron"; do
+        if [[ -f $file ]]; then startup_files+=("$file"); fi
+    done
+    sha256sum "${startup_files[@]}" > "$work/startup.sha"
+    run offline R --slave -f check.R --args "${args[@]}"
+    run offline Rscript check.R "${args[@]}"
+    if ! output=$(run offline "${restore[@]}" 2>&1); then
+        printf '%s\n' "$output" >&2
+        return 1
+    fi
+    grep -F "root=$root/state; library=$root/library/" <<< "$output" |
+        grep -F "cache=$cache/" | grep -F ':/renv/cache/'
+    sha256sum -c "$work/startup.sha"
+    if [[ -z $home_value && -z $project_value ]]; then test ! -e "$work/home/.Renviron"; fi
+    [[ -n $project_value || ! -e "$project/.Renviron" ]]
+}
 
 mkdir "$work/project" "$work/runtime" "$work/scratch" "$work/home"
 flags=(--containall --cleanenv --bind "$work/project:/mnt" --pwd /mnt)
-run offline sh -ec 'test "$(id -u)" -ne 0; test ! -w /renv/cache; test ! -w /renv/runtime'
+run offline sh -ec '
+    test "$(id -u)" = "$1"; test ! -w /renv/cache; test ! -w /renv/runtime
+    if probe=$(mktemp /renv/cache/.write-probe.XXXXXX 2>/dev/null); then
+        rm -- "$probe"
+        echo "The baked cache unexpectedly accepted a write" >&2
+        exit 1
+    fi
+' sh "$(id -u)"
 run offline sh -ec 'sha256sum -c /opt/renv-input.sha; test ! -e /opt/renv-test-redirect'
 run offline sh -ec 'test -z "$(find /renv/cache -type d -name assertthat -print -quit)"'
 run offline Rscript -e 'stopifnot(Sys.getenv("RENV_PATHS_CACHE") == "/renv/runtime/cache:/renv/cache")'
@@ -69,45 +106,64 @@ for storage in mount direct; do
     mkdir "$project"
     cp "$fixture/check.R" "$project/check.R"
     base_flags=(--bind "$project:/mnt" --pwd /mnt --env RENV_PATHS_PREFIX_AUTO=TRUE)
-    restore=(renv-cache-restore --restore --dev-renv)
+    restore=(renv-cache-restore --restore)
+    bootstrap_packages=(renv)
     if [[ $storage == mount ]]; then
         flags=(--containall --cleanenv "${base_flags[@]}" --bind "$work/runtime:/renv/runtime")
         root=/renv/runtime
     else
         flags=(--contain "${base_flags[@]}" --home "$work/home:/home/renv-sif" --bind "$work/scratch:/srv")
         root=/srv
-        restore+=(--pak)
+        restore+=(--dev-renv --pak)
         export RENV_PATHS_CACHE=/srv/cache:/renv/cache RENV_PATHS_ROOT=/srv/state
         export RENV_PATHS_LIBRARY_ROOT=/srv/library RENV_PATHS_SANDBOX=/srv/sandbox
-        printf 'RENV_SIF_HOME=home\nRENV_PATHS_CACHE=/srv/home-cache:/renv/cache\n' > "$work/home/.Renviron"
         printf 'options(renv.sif.home = TRUE)\n' > "$work/home/.Rprofile"
-        sha256sum "$work/home"/.R{environ,profile} > "$work/home.sha"
-        run offline R --slave -e 'stopifnot(Sys.getenv("RENV_SIF_HOME") == "home",
-            isTRUE(getOption("renv.sif.home")),
-            startsWith(renv::paths$cache()[1L], "/srv/home-cache/"),
-            renv::paths$root() == "/srv/state")'
+        run offline R --slave -e 'stopifnot(isTRUE(getOption("renv.sif.home")))'
     fi
 
     run online Rscript --no-init-file check.R create
     run online Rscript -e 'renv::restore(packages = "renv", prompt = FALSE, library = .libPaths()[1L])'
-    pin=$(run offline Rscript --no-init-file --no-site-file -e '
-        cat(normalizePath(file.path(renv::paths$library(project = getwd()), "renv"), mustWork = TRUE))
+    if [[ $storage == mount ]]; then
+        # Pre-#335 native CLI bootstrap uses tools in the project library.
+        run online Rscript -e '
+            lib <- .libPaths()[1L]
+            source("/usr/local/share/renv-cache/pak.R")
+            tools <- c("cli", "gitcreds", "BiocManager")
+            utils::install.packages(tools, lib = lib, repos = "https://cloud.r-project.org")
+            renv_cache_install_renvvv(keep_existing = TRUE)
+            stopifnot(all(file.exists(file.path(lib, c(tools, "renvvv"), "DESCRIPTION"))))
+        '
+        bootstrap_packages+=(renvvv cli gitcreds BiocManager)
+        printf '\n# Custom project activation fixture\n' >> "$project/renv/activate.R"
+    fi
+    original_library=$(run offline Rscript --no-init-file --no-site-file -e '
+        cat(normalizePath(renv::paths$library(project = getwd()), mustWork = TRUE))
     ')
     test ! -e "$project/.Renviron"
     sha256sum "$project"/{renv.lock,.Rprofile,renv/activate.R} > "$work/project.sha"
-    run offline "${restore[@]}"
+    if [[ $storage == direct ]]; then
+        check_startup "$root/cache" '' ''
+        printf 'RENV_SIF_HOME=home\n' > "$work/home/.Renviron"
+        sha256sum "$work/home"/.R{environ,profile} > "$work/home.sha"
+        check_startup "$root/cache" home ''
+        printf 'RENV_SIF_PROJECT=project\n' > "$project/.Renviron"
+        check_startup "$root/cache" '' project
+        RENV_CONFIG_USER_ENVIRON=TRUE run offline Rscript check.R startup "$root/cache" "$root" home project
+        printf 'RENV_PATHS_CACHE=/srv/project-cache:/renv/cache\n' >> "$project/.Renviron"
+        check_startup "$root/project-cache" '' project
+        printf 'RENV_SIF_PROJECT=project\n' > "$project/.Renviron"
+    else
+        run offline "${restore[@]}"
+        test ! -e "$project/.Renviron"
+    fi
     run offline R --slave -f check.R --args image "$root/library/"
     sha256sum -c "$work/project.sha"
-    test ! -e "$project/.Renviron"
 
     if [[ $storage == direct ]]; then
-        printf 'RENV_SIF_PROJECT=project\nRENV_CONFIG_USER_ENVIRON=FALSE\n' > "$project/.Renviron"
-        run offline Rscript -e 'stopifnot(Sys.getenv("RENV_SIF_PROJECT") == "project",
-            !nzchar(Sys.getenv("RENV_SIF_HOME")), startsWith(renv::paths$cache()[1L], "/srv/cache/"))'
         flags+=(--cleanenv --env "RENV_PATHS_ROOT=$root/state,RENV_PATHS_LIBRARY_ROOT=$root/library,RENV_PATHS_SANDBOX=$root/sandbox")
         configured_flags=("${flags[@]}")
         flags+=(--env "RENV_PATHS_CACHE=/renv/cache,RENV_PATHS_LIBRARY=$root/read-only")
-        seed_pin "$pin"
+        seed_library "$original_library" "${bootstrap_packages[@]}"
         run offline "${restore[@]}" > "$work/read-only.log" 2>&1 || { cat "$work/read-only.log"; exit 1; }
         grep -F 'The first renv cache is not writable' "$work/read-only.log"
         run offline Rscript --no-site-file check.R image "$root/read-only/"
@@ -124,7 +180,7 @@ for storage in mount direct; do
     run offline Rscript check.R miss "$root/library/" "$root/cache/"
 
     flags+=(--env "RENV_PATHS_LIBRARY=$root/fresh,RENV_PATHS_SOURCE=$root/empty-source,RENV_PATHS_BINARY=$root/empty-binary,PKG_CACHE_DIR=$root/empty-pak")
-    seed_pin "$pin"
+    seed_library "$original_library" "${bootstrap_packages[@]}"
     run offline Rscript -e 'stopifnot(!file.exists(file.path(.libPaths()[1L], "assertthat")))'
     run offline "${restore[@]}"
     run offline Rscript check.R miss "$root/fresh/" "$root/cache/"

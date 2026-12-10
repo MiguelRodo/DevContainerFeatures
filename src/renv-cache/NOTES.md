@@ -13,14 +13,15 @@ At build time, the feature adds a marked block to `file.path(R.home(), "etc", "R
 | `RENV_PATHS_ROOT` | `/renv/runtime/state` |
 | `RENV_PATHS_LIBRARY_ROOT` | `/renv/runtime/library` |
 | `RENV_PATHS_SANDBOX` | `/renv/runtime/sandbox` |
+| `RENV_CONFIG_USER_ENVIRON` | `FALSE` |
 
 Build provisioning uses `/renv/cache` and temporary state under `/renv/local`, independently of R startup files. It works with a staging copy of each input lockfile, not the input project's startup files. It installs the provisioner and CLI in the image and copies or generates cached lockfiles there. It does not prewarm project directories on the host. After provisioning, the baked cache is readable but not writable by non-root users.
 
-At normal R startup, `R` and `Rscript` read the site file and then **one** user environment file: `R_ENVIRON_USER` if set, otherwise the current directory's `.Renviron` before the home `.Renviron`. The selected file can override site or launch settings; an unrelated project file does not hide settings exported by the launcher. renv activation can additionally reread environment files, including the home file unless `RENV_CONFIG_USER_ENVIRON=FALSE`. `--vanilla` bypasses R's startup files. The feature does not set `R_LIBS*` or rewrite startup files at runtime. `setRLibPaths=false` removes any inherited feature-owned site block and skips feature-owned cache and state configuration; it does not delete inherited data or administrator settings.
+At normal startup, `R` and `Rscript` read the site file and select a user environment file. `R_ENVIRON_USER` takes precedence, followed by the working directory's `.Renviron` and then the home `.Renviron`. Assignments in the selected file can override launcher and site settings. The feature defaults `RENV_CONFIG_USER_ENVIRON` to `FALSE` so renv respects R's selection of the home user file during activation. renv still reads its root and project environment files. Set `RENV_CONFIG_USER_ENVIRON=TRUE` to have renv read the home user environment file during activation as well. `--vanilla` bypasses R's startup files. `setRLibPaths=false` removes the inherited feature-owned block and retains administrator settings and existing data.
 
 Docker's default runtime directory belongs to the image's configured development user and lasts for the life of that container. To persist it across rebuilds, change the runtime UID, or use a read-only image, mount storage writable by the actual user at `/renv/runtime`. Do not mount over `/renv/cache`. Alternatively, configure the four `RENV_PATHS_*` values above with absolute paths to visible storage, retaining `:/renv/cache` in the cache list to use the build cache. Configure this once in devcontainer settings or the launcher's environment; no home or project file is required. A direct `RENV_PATHS_LIBRARY` overrides the library root.
 
-Explicit provisioning writes package entries and locks to the cache, downloads/bootstrap state under the root, the sandbox, project libraries and staging, and tempfiles under R's temporary directory. When the CLI selects pak and no `PKG_CACHE_DIR` is set, its download cache lives under the configured renv state. An explicit `renv-cache-init` may create or update project activation files and snapshot the lockfile; that is separate from startup configuration. For restore/init, preflight reports renv's resolved paths (including the selected profile's lockfile and library), errors on inaccessible required state or library locations, and warns if the first installed-package cache is not writable.
+Explicit provisioning writes package entries and locks to the cache, downloads/bootstrap state under the root, the sandbox, project libraries and staging, and tempfiles under R's temporary directory. When the CLI selects pak and no `PKG_CACHE_DIR` is set, its download cache lives under the configured renv state. Restore preserves existing startup files and loads inactive projects inside its R process. It creates activation scaffolding in a workspace with neither a project profile nor an activation script. An explicit `renv-cache-init` may create or update project activation files and snapshot the lockfile. For restore/init, preflight reports renv's resolved paths (including the selected profile's lockfile and library), errors on inaccessible required state or library locations, and warns if the first installed-package cache is not writable.
 
 Older workspaces are not migrated or deleted. To continue using an existing project library, keep its old `RENV_PATHS_LIBRARY_ROOT` and make its existing cache targets visible at the same paths. For ordinary R packages, retain the old library via `R_LIBS` or `R_LIBS_USER` if needed. Otherwise restore from the unchanged lockfile into a fresh library before retiring the old one. Use separate writable directories for incompatible images; keep mount paths stable across executions so package symlinks still resolve. If a custom renv cache layout is not present in the image, omit `/renv/cache` from that project's cache list.
 
@@ -48,7 +49,18 @@ devcontainer build --workspace-folder "$fixture" --image-name local/renv-sif-tes
 bash test/renv-cache-sif/test.sh local/renv-sif-test:latest
 ```
 
-The runner converts that exact Docker image. It verifies that build prewarming ignores conflicting startup files, then tests both storage patterns outside `/workspaces`: a contained home with native provisioning, and a bound home with actual cache-aware pak provisioning. Offline executions use their own network namespace. The checks load compiled `digest` and the `R.utils` dependency chain from the image, then install `assertthat` and restore it offline from persistent storage in a fresh library with only the project's renv pin seeded. The runner checks cache links, the project pin and file hashes, and the SIF checksum. This is separate from the standard hosted Docker scenarios; a passing Docker lane does not establish SIF support.
+The runner converts the exact Docker image, then exercises native provisioning with a contained home and cache-aware pak with a bound home on visible scratch. Offline executions use their own network namespace. The checks load compiled `digest` and the `R.utils` dependency chain from the baked cache, install `assertthat` into writable storage online, and restore it offline from that storage into a fresh library. The fixture seeds the exact renv pin and the native CLI's provisioning tools before each offline bootstrap. The scratch lane checks startup-file precedence in R, Rscript and the CLI. The runner checks cache links, the exact renv pin, startup and lockfile hashes, and the SIF checksum. GitHub's standard hosted scenarios exercise Docker.
+
+For a compute host with Apptainer, convert the fixture image on the Docker build host and transfer the SIF. Run from the same repository revision on the compute host with writable scratch and permission to create user and network namespaces.
+
+```bash
+# Docker build host
+apptainer build renv-cache-fixture.sif docker-daemon:local/renv-sif-test:latest
+# Compute host after copying the SIF to scratch
+TMPDIR="$SCRATCH" bash test/renv-cache-sif/test.sh "$SCRATCH/renv-cache-fixture.sif"
+```
+
+A successful run ends with `Immutable SIF image hits and persistent runtime cache reuse verified.`
 
 ### The `renv-cache-restore` CLI
 
