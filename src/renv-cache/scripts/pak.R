@@ -138,7 +138,7 @@ renv_cache_summary <- function(result, hint = FALSE, substitutions = FALSE) {
         if (by_outcome)
             return(if (row$outcome %in% c("installed", "updated", "already_satisfied", "already_current",
                                           "cache_hit_exact", "cache_hit_alternative", "cache_hit_unverified")) "exact"
-                   else row$outcome)
+                   else paste0(row$outcome, if (length(row$reason)) paste0(" (", row$reason, ")")))
         if (!is.null(row$recovery$state)) return(row$recovery$state)
         if (!is.null(row$state)) return(row$state)
         # Standard (non-staged) restore rows: only a lockfile match counts as exact.

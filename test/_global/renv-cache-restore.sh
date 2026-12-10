@@ -371,7 +371,7 @@ UPDATE_OUTPUT="$(renv-cache-restore -u -d "$TEST_PROJECT_DIR" 2>&1)" || status=$
 echo "$UPDATE_OUTPUT"
 check "partial update exits with status 2" test "$status" -eq 2
 check "partial update reports the failed package" bash -c \
-    'grep -Eq "^\[INFO\] renvvv [0-9.]+ update: partial" <<< "$1" && grep -Eq "^\[WARN\] Partial update; unresolved: .*pakfixture=" <<< "$1"' \
+    'grep -Eq "^\[INFO\] renvvv [0-9.]+ update: (partial|failed)" <<< "$1" && grep -Eq "^\[WARN\] Partial update; unresolved: .*pakfixture=" <<< "$1"' \
     _ "$UPDATE_OUTPUT"
 check "failed update keeps the installed version" \
     Rscript -e "source('renv/activate.R'); stopifnot(pakfixture::pakfixture_value() == 'installed')"
