@@ -16,7 +16,15 @@ if (command == "create") {
         R = list(Version = as.character(getRversion()), Repositories = c(CRAN = "https://cloud.r-project.org")),
         Packages = packages
     ), "renv.lock")
-    renv::activate()
+    # Use the locked release's stock activation script without preinstalling it.
+    archive <- file.path(Sys.getenv("RENV_BOOTSTRAP_TARBALL"), paste0("renv_", versions[["renv"]], ".tar.gz"))
+    member <- "renv/inst/resources/activate.R"
+    utils::untar(archive, files = member, exdir = tempdir())
+    activate <- readLines(file.path(tempdir(), member))
+    activate <- sub("..version..", deparse(versions[["renv"]]), activate, fixed = TRUE)
+    dir.create("renv")
+    writeLines(sub("..sha..", "NULL", activate, fixed = TRUE), "renv/activate.R")
+    writeLines('source("renv/activate.R")', ".Rprofile")
 } else if (command == "add-miss") {
     lock <- renv::lockfile_read("renv.lock")
     lock$Packages$assertthat <- record("assertthat", "0.2.1")
