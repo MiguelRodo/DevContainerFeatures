@@ -141,7 +141,10 @@ renv_cache_summary <- function(result, hint = FALSE) {
         if (!is.null(row$recovery$state)) return(row$recovery$state)
         if (!is.null(row$state)) return(row$state)
         # Standard (non-staged) restore rows: only a lockfile match counts as exact.
-        if (identical(row$lockfile_match, "match")) "exact" else paste0(row$outcome, "/", row$lockfile_match)
+        if (identical(row$lockfile_match, "match")) return("exact")
+        if (row$outcome %in% c("cache_hit_alternative", "cache_hit_unverified") && length(row$after$version))
+            return(paste0("cached@", row$after$version))
+        paste0(row$outcome, "/", row$lockfile_match)
     }, "")
     names(states) <- vapply(rows, function(row) row$package, "")
     selected <- result$selected_backend
@@ -162,6 +165,7 @@ renv_cache_summary <- function(result, hint = FALSE) {
     complete <- identical(result$status, "complete")
     if (length(unresolved) || !complete) {
         message("[WARN] ", if (identical(result$operation, "prewarm")) "Cache deviations: "
+                else if (complete) "Not at the locked versions: "
                 else paste0("Partial ", result$operation, "; unresolved: "),
                 paste(names(unresolved), unresolved, sep = "=", collapse = "; "))
         if (hint && !complete)

@@ -28,7 +28,7 @@ usage() {
     echo "                                   and existing packages are unchanged; skipped candidates are reported."
     echo "      --recover-split-depth N      With --recover, allow N split rounds per unresolved branch (0-3; default 3)."
     echo "  -c, --force-cache-version        If the locked version of a package is not in the cache, install its newest cached"
-    echo "                                   version instead of downloading (renvvv prefer_cache; needs renv >= 1.2.4)."
+    echo "                                   version instead of downloading (renvvv prefer_cache)."
     echo "  --debug-renv                     Enable verbose mode for renv."
     echo "  -h, --help                       Display this help message."
     exit "${1:-0}"
@@ -421,10 +421,6 @@ restore() {
                 skip_packages <- union(skip_packages, 'renv')
             if (length(skip_packages) > 0) message('Skipping packages: ', paste(skip_packages, collapse = ', '))
             force <- Sys.getenv('FORCE_CACHE_VERSION') == 'true'
-            if (force && packageVersion('renv') < '1.2.4') {
-                message('[WARN] --force-cache-version needs renv >= 1.2.4 in the project; restoring the locked versions.')
-                force <- FALSE
-            }
             result <- tryCatch(
                 renvvv::renvvv_restore(skip = skip_packages, prefer_binaries = FALSE, backend = '${BACKEND}',
                                        prefer_cache = force, details = TRUE),

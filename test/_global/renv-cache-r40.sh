@@ -69,13 +69,14 @@ test -L "$lib/jsonlite"
 case "$(readlink -f "$lib/jsonlite")" in "$storage"/cache/*/jsonlite) ;; *) exit 1 ;; esac
 cmp -s renv.lock original.lock
 
-# Cache-version substitution needs renv >= 1.2.4; with this pin it must not rewrite the lockfile.
+# Cache-version substitution works with this old renv pin and does not rewrite the lockfile.
 Rscript -e 'lock <- renv::lockfile_read("renv.lock"); lock$Packages$jsonlite$Version <- "0.0.1"; renv::lockfile_write(lock, "renv.lock")'
 cp renv.lock forcecache-original.lock
 status=0
 renv-cache-restore --restore --force-cache-version > forcecache.log 2>&1 || status=$?
 cat forcecache.log
-test "$status" -eq 0 || test "$status" -eq 2
+test "$status" -eq 0
+Rscript -e 'stopifnot(as.character(packageVersion("jsonlite")) == "1.8.8")'
 cmp -s renv.lock forcecache-original.lock
 cp original.lock renv.lock
 

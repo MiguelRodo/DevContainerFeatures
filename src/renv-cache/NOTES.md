@@ -139,8 +139,9 @@ renv-cache-restore --restore --force-cache-version
 in the cache is restored normally (linked from the cache); otherwise the newest
 cached version of that package is installed; otherwise the package is restored
 normally. The lockfile is not modified; substitutions are reported. Run
-`renv::snapshot()` to record the results deliberately. Cache substitution
-requires renv >= 1.2.4 in the project; with an older renv the CLI warns and restores the locked versions.
+`renv::snapshot()` to record the results deliberately. This works with the
+project's renv whatever its version (renvvv installs cached versions with
+`renv::install("pkg@version")`).
 
 **Other useful options:**
 * `-u, --update`: Run `renvvv_update()` alongside or instead of a standard restore.
