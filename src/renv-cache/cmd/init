@@ -46,7 +46,7 @@ PROJECT_NAME=$(basename "$PROJECT_DIR")
 echo "[INFO] Processing initialization for project: $PROJECT_NAME"
 
 trap 'cd "$ORIG_DIR"' EXIT
-CDPATH= cd -- "$PROJECT_DIR"
+CDPATH='' cd -- "$PROJECT_DIR"
 
 Rscript --no-init-file --no-site-file /usr/local/share/renv-cache/check-paths.R init
 

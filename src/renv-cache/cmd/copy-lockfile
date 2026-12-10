@@ -116,7 +116,7 @@ fi
 # ==========================================
 if [ "$ACTION" = "copy" ]; then
     if [ -z "$TARGET_PATH" ]; then
-        TARGET_PATH="$(CDPATH= cd -- "${PROJECT_DIR:-.}" &&
+        TARGET_PATH="$(CDPATH='' cd -- "${PROJECT_DIR:-.}" &&
             Rscript --no-init-file --no-site-file /usr/local/share/renv-cache/check-paths.R lockfile)"
         if [ -z "$TARGET_PATH" ]; then
             echo "[ERROR] Could not resolve the project's lockfile path." >&2
