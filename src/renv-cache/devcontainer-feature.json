@@ -1,7 +1,7 @@
 {
     "name": "renv cache",
     "id": "renv-cache",
-    "version": "1.17.0",
+    "version": "1.18.0",
     "description": "Configure R with renv cache",
     "options": {
         "repositories": {
@@ -36,7 +36,7 @@
                 "true",
                 "false"
             ],
-            "description": "Whether to create a single unified `renv.lock` file combining dependencies. 'auto' creates it only if multiple lockfiles or explicit packages are provided. 'true' always creates it. 'false' skips creation.",
+            "description": "Whether to create a unified `renv.lock` with renvvv. The last input lockfile takes precedence when packages conflict. 'auto' creates it if multiple lockfiles or explicit packages are provided. 'true' always creates it. 'false' skips creation.",
             "default": "auto"
         },
         "purgePostUnification": {
@@ -46,7 +46,7 @@
                 "keep-one",
                 "keep-both"
             ],
-            "description": "Determines which package versions to keep when purging the global cache to save disk space (if a unified lockfile is created). 'none' disables purging. 'keep-one' retains the update-based lockfile packages if `update` is true and the restore-based lockfile otherwise. 'keep-both' retains both. If no unified lockfile is create, this option is ignored.",
+            "description": "Determines which package versions to keep when purging the global cache to save disk space (if a unified lockfile is created). 'none' disables purging. 'keep-one' retains the update-based lockfile packages if `update` is true and the restore-based lockfile otherwise. 'keep-both' retains both. This option is ignored when no unified lockfile is created.",
             "default": "none"
         },
         "setRLibPaths": {

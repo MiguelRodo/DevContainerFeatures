@@ -422,6 +422,10 @@ By default, the feature intelligently decides whether to create a single, master
 
 If disabled, the `renv-cache-copy-lockfile` CLI tool will automatically default to serving the lockfile of your single cached project.
 
+The combined build calls `renvvv::renvvv_unify()`. Input subdirectories are processed in sorted order, and the last lockfile takes precedence when the same package is requested in several inputs. Explicit `pkg` entries add packages that the inputs do not already request. Combined updates and explicit installs use repositories from the input locks, with `cranMirror` as the fallback when none are recorded. The restore snapshot records the usable combined library before updates. With `update: true`, the feature writes a separate updated snapshot and attempts eligible packages across every input and explicit extra. The two snapshots can be exported with `renv-cache-copy-lockfile`, using `--update` to select the updated one.
+
+Unification keeps the original input lockfiles and their renv pins. As with individual prewarming, `pkgExclude` strips excluded packages and their dependents from the image's copied input lockfiles. The combined build reports package failures, and stops if it cannot write a requested snapshot. Python sections, project-relative package sources and conflicting recorded Bioconductor releases are unsupported in unification. Set `createUnifiedLockfile: "false"` to keep individual provisioning for those inputs.
+
 ### Cache Size Optimization (Purging)
 
 When combining multiple projects with conflicting package versions, or heavily using the `pkgExclude` option to strip out certain dependencies, the global `renv` cache inside the Docker image can become bloated with unused package versions.
@@ -459,8 +463,8 @@ configuration and bootstrap errors should not be treated as package failures.
 | --- | --- |
 | Build bootstrap | Global and build-local bootstrap install the released renvvv 0.8.0 archive (`renv_cache_renvvv` in `scripts/pak.R`). The build fails if that version cannot be loaded. Runtime bootstrap preserves an existing project provisioner. |
 | Build, per lockfile | `renvvv_prewarm` (restore only), `renvvv_update` or `renvvv_restore_and_update`, all with `backend`; an uncaught R error stops the build. Exclusions are recursively removed from the copied lockfile first. |
-| Build, explicit `pkg` | `renvvv_install`; the surrounding `try()` currently also suppresses unexpected errors. Explicit packages are not filtered by the lockfile exclusion step. |
-| Build, unified project | Each lockfile uses `renvvv_restore` (renv never cleans by default), explicit packages use `renvvv_install`, optional update uses `renvvv_update`, and `renv::snapshot` writes the unified snapshots. `purgePostUnification` uses `renvvv_cache_purge()` with the selected unified lockfiles, keeping the provisioning tools. Explicit-install errors are currently wrapped in `try()`. |
+| Build, explicit `pkg` without unification | `renvvv_install`; the surrounding `try()` currently also suppresses unexpected errors. Explicit packages are not filtered by the lockfile exclusion step. |
+| Build, unified project | `renvvv_unify` handles the ordered inputs and explicit packages, and optionally writes a separate updated snapshot. `purgePostUnification` uses `renvvv_cache_purge()` with the selected unified snapshots, keeping the provisioning tools. |
 | Post-create/start | No lifecycle hook writes R configuration or provisions packages. |
 | renvvv version | Every run that calls renvvv checks the floor in `pak.R` (`renv_cache_renvvv[["minimum"]]`, 0.8.1). Provisioning uses the image copy when the project only has an older version. |
 | `renv-cache-restore` | The ordinary path verifies activation and the project renv pin before and after provisioning. It loads the preinstalled tools and can bootstrap exact project pins from baked archives. The opt-in `--dev-renv` path uses the separate provisioning renv and a scratch lockfile. Activation and uncaught provisioning errors are fatal. |

@@ -252,10 +252,6 @@ process_lockfile_dir() {
     pushd "$project_dir" > /dev/null
     chown -hR "${USERNAME}:${USERNAME}" .
     
-    if [ "$CREATE_UNIFIED_LOCKFILE" = "true" ]; then
-        echo "$TARGET_DIR/$LOCK_PATH" >> /tmp/renv_lockfiles_to_combine.txt
-    fi
-
     if [ "${INSTALL_SYSREQS}" = "true" ]; then
         if command -v apt-get >/dev/null 2>&1; then
             echo "Resolving system requirements..."
@@ -538,24 +534,19 @@ fi
 dir_array=()
 if [ -n "$LOCKFILE_DIR" ] && [ -d "$LOCKFILE_DIR" ]; then
     mapfile -t dir_array < <(find "$LOCKFILE_DIR" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -u)
-    N_LOCKFILE=${#dir_array[@]} 
     echo "Found ${#dir_array[@]} directories."
 else
-    N_LOCKFILE=0
     echo "[INFO] No valid local lockfile directory specified or found at $LOCKFILE_DIR. Skipping local lockfile processing."
-fi
-
-if [ "$CREATE_UNIFIED_LOCKFILE" = "auto" ]; then
-    if [ "$N_LOCKFILE" -gt 1 ] || [ -n "$PKG" ]; then
-        CREATE_UNIFIED_LOCKFILE=true
-    else
-        CREATE_UNIFIED_LOCKFILE=false
-    fi
 fi
 
 # 2. Bake exact renv source archives, then prewarm project packages.
 pin_lockfiles=()
+unify_lockfiles=()
 for dir in "${dir_array[@]}"; do
+    if [ "${dir##*/}" = "_unified" ]; then continue; fi
+    if [ -f "$dir/renv.lock" ]; then
+        unify_lockfiles+=("$dir/renv.lock")
+    fi
     for lockfile in "$dir/renv.lock" "$dir"/renv/profiles/*/renv.lock; do
         if [ -f "$lockfile" ]; then
             pin_lockfiles+=("$lockfile")
@@ -564,14 +555,20 @@ for dir in "${dir_array[@]}"; do
 done
 Rscript --vanilla /usr/local/share/renv-cache/bootstrap.R pins "${pin_lockfiles[@]}"
 
-if [ "${#dir_array[@]}" -gt 0 ]; then
-    for dir in "${dir_array[@]}"; do
-        process_lockfile_dir "$dir"
-    done
+if [ "$CREATE_UNIFIED_LOCKFILE" = "auto" ]; then
+    if [ "${#unify_lockfiles[@]}" -gt 1 ] || [ -n "$PKG" ]; then
+        CREATE_UNIFIED_LOCKFILE=true
+    else
+        CREATE_UNIFIED_LOCKFILE=false
+    fi
 fi
 
-# 3. Process Explicit Packages (No Lockfile)
-if [ -n "$PKG" ]; then
+for lockfile in "${unify_lockfiles[@]}"; do
+    process_lockfile_dir "${lockfile%/*}"
+done
+
+# 3. Process explicit packages when they are not part of a unified build.
+if [ -n "$PKG" ] && [ "$CREATE_UNIFIED_LOCKFILE" = "false" ]; then
     TMP_PKG_DIR=$(mktemp -d "${BUILD_STATE:-${TMPDIR:-/tmp}}/project.XXXXXX")
     chown "${USERNAME}:${USERNAME}" "$TMP_PKG_DIR"
     pushd "$TMP_PKG_DIR" > /dev/null
@@ -588,120 +585,71 @@ if [ -n "$PKG" ]; then
     rm -rf "$TMP_PKG_DIR"
 fi
 
-# 4. Generate Single Unified Lockfile
+# 4. Build and export the unified snapshots.
 if [ "$CREATE_UNIFIED_LOCKFILE" = "true" ]; then
-    echo "=========================================================="
     echo "[INFO] Building unified renv.lock file..."
-    UNIFIED_DIR="/usr/local/share/renv-cache/unified_project"
-    if [ -n "$BUILD_STATE" ]; then
-        UNIFIED_DIR="$(mktemp -d "$BUILD_STATE/unified.XXXXXX")"
-    fi
-    mkdir -p "$UNIFIED_DIR"
-    chown -R "${USERNAME}:${USERNAME}" "$UNIFIED_DIR"
+    UNIFIED_DIR="$(mktemp -d "${BUILD_STATE:-${TMPDIR:-/tmp}}/unified.XXXXXX")"
+    chown "$USERNAME" "$UNIFIED_DIR"
     pushd "$UNIFIED_DIR" > /dev/null
-    
-    init_bare_renv
-    # 4a. Extract all dependency packages (from both lockfiles and explicit PKG) and generate _dependencies.R
-    run_rscript "
-        lockfiles <- if (file.exists('/tmp/renv_lockfiles_to_combine.txt')) readLines('/tmp/renv_lockfiles_to_combine.txt') else character()
-        all_pkgs <- character()
-        
-        for (lf in lockfiles) {
-            tryCatch({
-                json_data <- renv::lockfile_read(lf)
-                if (!is.null(json_data\\\$Packages)) {
-                    all_pkgs <- c(all_pkgs, names(json_data\\\$Packages))
-                }
-            }, error = function(e) message('[WARN] Could not read package names from ', lf))
-        }
-        
-        pkg_env <- '${PKG}'
-        if (nchar(pkg_env) > 0) {
-            explicit_pkgs <- trimws(unlist(strsplit(pkg_env, ',')))
-            explicit_pkgs <- sub('^.*/', '', sub('[@#].*$', '', sub('/+$', '', explicit_pkgs)))
-            explicit_pkgs <- explicit_pkgs[nzchar(explicit_pkgs)]
-            all_pkgs <- c(all_pkgs, explicit_pkgs)
-        }
 
-        all_pkgs <- unique(all_pkgs[nzchar(all_pkgs)])
-        if (length(all_pkgs) > 0) {
-            writeLines(paste0('library(', all_pkgs, ')'), '_dependencies.R')
-        }
-    "
-
-    # 4b. Accumulate each lockfile into the unified library (restores never clean by default)
-    if [ -f /tmp/renv_lockfiles_to_combine.txt ]; then
-        while IFS= read -r lf; do
-            if [ -f "$lf" ]; then
-                echo "[INFO] Accumulating dependencies from $lf..."
-                cp "$lf" renv.lock
-                chown "${USERNAME}:${USERNAME}" renv.lock
-                run_rscript "renvvv::renvvv_restore(skip = $PROVISIONING_SKIP, backend = '$PREWARM_BACKEND',
-                                                    split_depth = $PAK_RECOVERY_SPLIT_DEPTH)" "$USE_PAK" provision
-            fi
-        done < /tmp/renv_lockfiles_to_combine.txt
-    fi
-
-    # 4c. Install explicit packages into the unified project
-    if [ -n "$PKG" ]; then
-        echo "[INFO] Accumulating explicit packages ($PKG) into unified project..."
+    if [ "${#unify_lockfiles[@]}" -eq 0 ] && [ -z "$PKG" ]; then
+        # An explicitly requested snapshot with no package sources is a bare project.
+        init_bare_renv
         run_rscript "
-            pkgs <- trimws(unlist(strsplit('${PKG}', ',')))
-            pkgs <- setdiff(pkgs, $PROVISIONING_SKIP)
-            try(renvvv::renvvv_install(pkgs, prefer_binaries = FALSE, backend = '$BACKEND'))
+            renv::snapshot(lockfile = 'restore.lock', type = 'all', force = TRUE, prompt = FALSE)
+            if ('$UPDATE' == 'true') stopifnot(file.copy('restore.lock', 'update.lock'))
+        "
+    else
+        : > inputs
+        if [ "${#unify_lockfiles[@]}" -gt 0 ]; then
+            printf '%s\n' "${unify_lockfiles[@]}" > inputs
+        fi
+        printf '%s\n' "$PKG" > packages
+        printf '%s\n' "$PKG_EXCLUDE" > exclusions
+        run_rscript "
+            package_specs <- function(file) {
+                specs <- trimws(unlist(strsplit(readLines(file), ',', fixed = TRUE), use.names = FALSE))
+                specs[nzchar(specs)]
+            }
+            update <- '$UPDATE' == 'true'
+            result <- renvvv::renvvv_unify(
+                lockfiles = readLines('inputs'), lockfile = 'restore.lock',
+                packages = package_specs('packages'), exclude = package_specs('exclusions'),
+                update_lockfile = if (update) 'update.lock',
+                backend = '$BACKEND', restore_backend = '$PREWARM_BACKEND',
+                split_depth = $PAK_RECOVERY_SPLIT_DEPTH
+            )
+            message('[INFO] Unified restore: ', result[['restore']][['status']])
+            if (update) message('[INFO] Unified update: ', result[['update']][['status']])
         " "$USE_PAK" provision
     fi
 
-    # 4d. Take snapshot of unified original restores
-    echo "[INFO] Taking unified RESTORE snapshot..."
-    DIR_UNIFIED_LOCKFILE_RESTORE="/usr/local/share/renv-cache/lockfiles/_unified/restore"
-    mkdir -p "$DIR_UNIFIED_LOCKFILE_RESTORE"
-    chown -R "${USERNAME}:${USERNAME}" "$DIR_UNIFIED_LOCKFILE_RESTORE"
-    run_rscript "renv::snapshot(lockfile = '${DIR_UNIFIED_LOCKFILE_RESTORE}/renv.lock', type = 'all', force = TRUE, prompt = FALSE)"
-    
-    # Revert ownership to root and set file to read-only for non-root users
-    chown -R root:root "$DIR_UNIFIED_LOCKFILE_RESTORE"
-    chmod 755 "$DIR_UNIFIED_LOCKFILE_RESTORE"
-    chmod 644 "$DIR_UNIFIED_LOCKFILE_RESTORE/renv.lock"
-
-    # 4e. Apply updates and take updated snapshot
+    export_dir="/usr/local/share/renv-cache/lockfiles/_unified"
+    install -D -m 0644 restore.lock "$export_dir/restore/renv.lock"
     if [ "$UPDATE" = "true" ]; then
-        echo "[INFO] Updating unified project..."
-        run_rscript "renvvv::renvvv_update(skip = $PROVISIONING_SKIP, backend = '$BACKEND')" "$USE_PAK" provision
-        
-        echo "[INFO] Taking unified UPDATE snapshot..."
-        DIR_UNIFIED_LOCKFILE_UPDATE="/usr/local/share/renv-cache/lockfiles/_unified/update"
-        mkdir -p "$DIR_UNIFIED_LOCKFILE_UPDATE"
-        chown -R "${USERNAME}:${USERNAME}" "${DIR_UNIFIED_LOCKFILE_UPDATE}"
-        run_rscript "renv::snapshot(lockfile = '${DIR_UNIFIED_LOCKFILE_UPDATE}/renv.lock', type = 'all', force = TRUE, prompt = FALSE)"
-        
-        # Revert ownership to root and set file to read-only for non-root users
-        chown -R root:root "$DIR_UNIFIED_LOCKFILE_UPDATE"
-        chmod 755 "$DIR_UNIFIED_LOCKFILE_UPDATE"
-        chmod 644 "$DIR_UNIFIED_LOCKFILE_UPDATE/renv.lock"
+        install -D -m 0644 update.lock "$export_dir/update/renv.lock"
+    else
+        rm -f "$export_dir/update/renv.lock"
     fi
 
-    # 4f. Purge orphaned packages and old versions from the global cache
     if [ "$PURGE_POST_UNIFICATION" != "none" ]; then
         echo "[INFO] Purging global cache using strategy: ${PURGE_POST_UNIFICATION}..."
         run_rscript "
-            dir <- '/usr/local/share/renv-cache/lockfiles/_unified'
-            update <- '${UPDATE}' == 'true'
+            update <- '$UPDATE' == 'true'
             keep <- if (!update) 'restore' else if ('${PURGE_POST_UNIFICATION}' == 'keep-both') c('restore', 'update') else 'update'
             message('[INFO] Purging cache entries not in the unified ', paste(keep, collapse = ' and '), ' lockfile(s).')
             # The provisioning tools are not recorded in the unified lockfiles.
-            result <- renvvv::renvvv_cache_purge(file.path(dir, keep, 'renv.lock'), prompt = FALSE,
+            result <- renvvv::renvvv_cache_purge(paste0(keep, '.lock'), prompt = FALSE,
                                                  keep = c('renv', 'renvvv', 'remotes', 'cli', 'jsonlite', 'yaml', 'pak'))
-            counts <- table(factor(result\\\$status, c('kept', 'purged', 'failed')))
+            counts <- table(factor(result[['status']], c('kept', 'purged', 'failed')))
             message('[INFO] Cache purge: ', paste(names(counts), counts, sep = '=', collapse = ', '))
-            for (i in which(result\\\$status == 'failed'))
-                message('[WARN] Failed to purge ', result\\\$package[i], '@', result\\\$version[i], ': ', result\\\$error[i])
-        "
+            for (i in which(result[['status']] == 'failed'))
+                message('[WARN] Failed to purge ', result[['package']][i], '@', result[['version']][i], ': ', result[['error']][i])
+        " "$USE_PAK" provision
     fi
 
     popd > /dev/null
-    rm -rf "$UNIFIED_DIR"
-    echo "=========================================================="
+    rm -rf -- "$UNIFIED_DIR"
 else
     echo "[INFO] createUnifiedLockfile is false; skipping unified lockfile generation."
 fi
@@ -720,10 +668,6 @@ if [ -n "$PKG_EXCLUDE" ]; then
             }
         }
     "
-fi
-
-if [ -f /tmp/renv_lockfiles_to_combine.txt ]; then
-    rm -f /tmp/renv_lockfiles_to_combine.txt
 fi
 
 if [ "$SET_R_LIB_PATHS" = "true" ]; then
