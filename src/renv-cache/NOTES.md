@@ -358,12 +358,12 @@ configuration and bootstrap errors should not be treated as package failures.
 
 | Path | Backend and error policy |
 | --- | --- |
-| Build bootstrap | Global and build-local bootstrap use the pinned renvvv archive (`renv_cache_renvvv` in `scripts/pak.R`). The build fails if that version cannot be loaded. Runtime bootstrap preserves an existing project provisioner. |
+| Build bootstrap | Global and build-local bootstrap install the released renvvv 0.8.0 archive (`renv_cache_renvvv` in `scripts/pak.R`). The build fails if that version cannot be loaded. Runtime bootstrap preserves an existing project provisioner. |
 | Build, per lockfile | `renvvv_prewarm` (restore only), `renvvv_update` or `renvvv_restore_and_update`, all with `backend`; an uncaught R error stops the build. Exclusions are recursively removed from the copied lockfile first. |
 | Build, explicit `pkg` | `renvvv_install`; the surrounding `try()` currently also suppresses unexpected errors. Explicit packages are not filtered by the lockfile exclusion step. |
 | Build, unified project | Each lockfile uses `renvvv_restore` (renv never cleans by default), explicit packages use `renvvv_install`, optional update uses `renvvv_update`, and `renv::snapshot` writes the unified snapshots. `purgePostUnification` uses `renvvv_cache_purge()` with the selected unified lockfiles, keeping the provisioning tools. Explicit-install errors are currently wrapped in `try()`. |
 | Post-create/start | No lifecycle hook writes R configuration or provisions packages. |
-| renvvv version | Every run that calls renvvv first checks that the renvvv it loads is at least the floor in `pak.R` (`renv_cache_renvvv[["minimum"]]`). Installers upgrade an older renvvv to the pinned version; elsewhere an older renvvv is an error. |
+| renvvv version | Every run that calls renvvv first checks that the renvvv it loads is at least the floor in `pak.R` (`renv_cache_renvvv[["minimum"]]`, 0.8.0). Installers upgrade an older renvvv to the pinned version; elsewhere an older renvvv is an error. |
 | `renv-cache-restore` | The ordinary path verifies activation and the project renv pin before and after provisioning, and installs the same published archive if renvvv is missing. The opt-in `--dev-renv` path uses the separate provisioning renv and a scratch lockfile. Activation and uncaught provisioning errors are fatal; auxiliary package installation can still warn. No runtime snapshots are written. |
 | `renv-cache-init` | `renvvv_init(details = TRUE)` from outside the project session. Exit status 0 when renvvv reports `complete`, 2 when package installation or the requested snapshot did not fully succeed (`partial`/`failed`), 1 for errors. |
 | `renv-cache-copy-lockfile` | Copies a selected build snapshot; it does not provision packages. |

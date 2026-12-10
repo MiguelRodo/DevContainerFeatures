@@ -1,9 +1,8 @@
-# The renvvv provisioner baked into the image. TEMPORARY development pin (see the
-# draft PR): replace with the renvvv release that contains the consolidated APIs.
-# `minimum` is the oldest renvvv with every API the feature calls; older installs are
-# upgraded (or the run fails), never used.
-renv_cache_renvvv <- c(version = "0.7.0.9000", minimum = "0.7.0.9000",
-                       url = "https://github.com/MiguelRodo/renvvv/archive/f9fa0cf0b105e8117926672ce93dea736a4355a4.tar.gz")
+# The renvvv provisioner baked into the image (released archive). `minimum` is the
+# oldest renvvv with every API the feature calls; older installs are upgraded (or
+# the run fails), never used.
+renv_cache_renvvv <- c(version = "0.8.0", minimum = "0.8.0",
+                       url = "https://github.com/MiguelRodo/renvvv/releases/download/v0.8.0/renvvv_0.8.0.tar.gz")
 
 # Version of the renvvv that would load first, or NULL.
 renv_cache_renvvv_version <- function() {
@@ -39,7 +38,7 @@ renv_cache_install_renvvv <- function(keep_existing = FALSE) {
         utils::install.packages("cli", repos = "https://cloud.r-project.org")
     utils::install.packages(pin[["url"]], repos = NULL, type = "source")
     if (!identical(renv_cache_renvvv_version(), package_version(pin[["version"]])))
-        stop("Unable to install the pinned renvvv ", pin[["version"]], " provisioner.", call. = FALSE)
+        stop("Unable to install the released renvvv ", pin[["version"]], " provisioner.", call. = FALSE)
     invisible(renv_cache_require_renvvv())
 }
 

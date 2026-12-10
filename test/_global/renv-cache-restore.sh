@@ -261,7 +261,7 @@ check "older renvvv fixture is in the project library" \
 OLD_OUTPUT="$(renv-cache-restore -r -d "$TEST_PROJECT_DIR" 2>&1)" || { status=$?; echo "$OLD_OUTPUT"; exit "$status"; }
 echo "$OLD_OUTPUT"
 check "restore upgrades an older project renvvv before using it" bash -c \
-    'grep -Fq "[INFO] Upgrading renvvv 0.6.0" <<< "$1" && Rscript -e "stopifnot(packageVersion(\"renvvv\") >= \"0.7.0.9000\")"' \
+    'grep -Fq "[INFO] Upgrading renvvv 0.6.0" <<< "$1" && Rscript -e "stopifnot(packageVersion(\"renvvv\") >= \"0.8.0\")"' \
     _ "$OLD_OUTPUT"
 rm -rf -- "$OLD_RENVVV" "$OLD_INIT_DIR"
 
