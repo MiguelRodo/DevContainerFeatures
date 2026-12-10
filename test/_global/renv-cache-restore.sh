@@ -212,110 +212,44 @@ check "fresh R uses the old pin from the unprefixed project library" env -u RENV
 check "prefix handling preserves the original lockfile" cmp -s renv.lock renv.lock.before
 cd "$TEST_PROJECT_DIR"
 
-echo "🧪 Checking init error handling..."
-DISCOVERY_DIR=$(mktemp -d /tmp/renv-cache-init-discovery.XXXXXX)
-DISCOVERY_TMPDIR=$(mktemp -d /tmp/renv-cache-init-discovery-tmp.XXXXXX)
-cp "$ORIGINAL_LOCKFILE" "$DISCOVERY_DIR/renv.lock"
-cp "$DISCOVERY_DIR/renv.lock" "$DISCOVERY_DIR/renv.lock.before"
-printf 'if (TRUE {\n' > "$DISCOVERY_DIR/malformed.R"
-printf 'preserve this sentinel\n' > "$DISCOVERY_DIR/.renv_init_targets"
-cp "$DISCOVERY_DIR/.renv_init_targets" "$DISCOVERY_DIR/.renv_init_targets.before"
-trap 'cd /; rm -rf -- "$TEST_PROJECT_DIR" "$DISCOVERY_DIR" "$DISCOVERY_TMPDIR" "$EMPTY_DIR" "$EMPTY_TMPDIR" "$INSTALL_DIR" "$INSTALL_TMPDIR" "$BOOTSTRAP_DIR" "$BOOTSTRAP_TMPDIR"' EXIT
-if env TMPDIR="$DISCOVERY_TMPDIR" \
-    renv-cache-init --directory "$DISCOVERY_DIR" > "$DISCOVERY_DIR/init-output" 2>&1; then
-    echo "[ERROR] init unexpectedly succeeded with malformed R"
-    cat "$DISCOVERY_DIR/init-output"
-    exit 1
-fi
-check "malformed R discovery reports parse diagnostic" grep -Eiq "parse|unexpected|fatal|error" "$DISCOVERY_DIR/init-output"
-check "malformed R reaches discovery phase" grep -Fq "Phase 2: Scanning dependencies" "$DISCOVERY_DIR/init-output"
-check "malformed R stops before provisioning" bash -c \
-    '! grep -Eq "Phase (3|4|5):" "$1"' _ "$DISCOVERY_DIR/init-output"
-check "malformed R preserves existing lockfile" cmp -s "$DISCOVERY_DIR/renv.lock" "$DISCOVERY_DIR/renv.lock.before"
-check "malformed R leaves no private target state" bash -c \
-    '! find "$1" -name "renv-cache-init-targets.*" -print -quit | grep -q .' _ "$DISCOVERY_TMPDIR"
-check "malformed R preserves old sentinel" cmp -s "$DISCOVERY_DIR/.renv_init_targets" "$DISCOVERY_DIR/.renv_init_targets.before"
-
+echo "🧪 Checking init..."
+OFFLINE=(env http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9
+    HTTPS_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9 NO_PROXY= no_proxy= R_DEFAULT_INTERNET_TIMEOUT=5)
 EMPTY_DIR=$(mktemp -d /tmp/renv-cache-init-empty.XXXXXX)
-EMPTY_TMPDIR=$(mktemp -d /tmp/renv-cache-init-empty-tmp.XXXXXX)
-cp "$ORIGINAL_LOCKFILE" "$EMPTY_DIR/renv.lock"
-cp "$EMPTY_DIR/renv.lock" "$EMPTY_DIR/renv.lock.before"
+INIT_DIR=$(mktemp -d /tmp/renv-cache-init-install.XXXXXX)
+trap 'cd /; rm -rf -- "$TEST_PROJECT_DIR" "$EMPTY_DIR" "$INIT_DIR"' EXIT
 printf 'answer <- 1 + 1\n' > "$EMPTY_DIR/empty.R"
-check "valid no-dependency project initializes" env TMPDIR="$EMPTY_TMPDIR" \
-    renv-cache-init --directory "$EMPTY_DIR" > "$EMPTY_DIR/init-output" 2>&1
-check "no-dependency project creates lockfile" test -f "$EMPTY_DIR/renv.lock"
-check "no-dependency project leaves no private target state" bash -c \
-    '! find "$1" -name "renv-cache-init-targets.*" -print -quit | grep -q .' _ "$EMPTY_TMPDIR"
-check "no-dependency project lockfile remains valid JSON" Rscript -e \
-    "jsonlite::fromJSON('$EMPTY_DIR/renv.lock')"
+check "valid no-dependency project initializes offline" "${OFFLINE[@]}" \
+    renv-cache-init --directory "$EMPTY_DIR"
+check "no-dependency project lockfile is valid" bash -c \
+    'cd "$1" && Rscript --no-init-file -e "stopifnot(!is.null(renv::lockfile_read(\"renv.lock\")\$Packages\$renv))"' _ "$EMPTY_DIR"
 
-INSTALL_DIR=$(mktemp -d /tmp/renv-cache-init-install.XXXXXX)
-INSTALL_TMPDIR=$(mktemp -d /tmp/renv-cache-init-install-tmp.XXXXXX)
-cp "$ORIGINAL_LOCKFILE" "$INSTALL_DIR/renv.lock"
-cp "$INSTALL_DIR/renv.lock" "$INSTALL_DIR/renv.lock.before"
-printf 'library(jsonlite)\n' > "$INSTALL_DIR/fixture.R"
-printf 'preserve this sentinel\n' > "$INSTALL_DIR/.renv_init_targets"
-cp "$INSTALL_DIR/.renv_init_targets" "$INSTALL_DIR/.renv_init_targets.before"
-mkdir -p "$INSTALL_DIR/renv"
-cat > "$INSTALL_DIR/renv/activate.R" <<'EOF'
-if (requireNamespace("renvvv", quietly = TRUE)) {
-  trace("renvvv_install", where = asNamespace("renvvv"),
-        tracer = quote(stop("injected provisioning failure")), print = FALSE)
-} else {
-  stop("test setup: renvvv is not visible")
-}
-EOF
-check "provisioning fixture has renvvv visible after activation" bash -c \
-    'cd "$1" && Rscript -e "source(\"renv/activate.R\"); if (!requireNamespace(\"renvvv\", quietly = TRUE)) quit(status=1)"' _ "$INSTALL_DIR"
-if env TMPDIR="$INSTALL_TMPDIR" \
-    renv-cache-init --directory "$INSTALL_DIR" > "$INSTALL_DIR/init-output" 2>&1; then
-    echo "[ERROR] init unexpectedly succeeded after provisioning failure"
-    cat "$INSTALL_DIR/init-output"
-    exit 1
-fi
-check "provisioning fixture activation reaches renvvv" grep -Fq "renvvv" "$INSTALL_DIR/init-output"
-check "provisioning failure reports intended phase" grep -Fq "injected provisioning failure" "$INSTALL_DIR/init-output"
-check "provisioning failure stops before snapshot" bash -c \
-    '! grep -q "Phase 5: Snapshotting" "$1"' _ "$INSTALL_DIR/init-output"
-check "provisioning failure leaves no private target state" bash -c \
-    '! find "$1" -name "renv-cache-init-targets.*" -print -quit | grep -q .' _ "$INSTALL_TMPDIR"
-check "provisioning failure preserves existing lockfile" cmp -s "$INSTALL_DIR/renv.lock" "$INSTALL_DIR/renv.lock.before"
-check "provisioning fixture preserves old sentinel" bash -c \
-    'cmp -s "$1/.renv_init_targets" "$1/.renv_init_targets.before"' _ "$INSTALL_DIR"
+# A new project using jsonlite is initialised offline from the cached version.
+printf 'library(jsonlite)\n' > "$INIT_DIR/fixture.R"
+check "init installs a cached dependency offline" "${OFFLINE[@]}" \
+    renv-cache-init --directory "$INIT_DIR"
+check "init records the cached version and keeps provisioning tools out of the project" bash -c '
+    cd "$1" && Rscript -e "
+        lock <- renv::lockfile_read(\"renv.lock\")
+        lib <- renv::paths\$library()
+        stopifnot(lock\$Packages\$jsonlite\$Version == \"1.8.8\", is.null(lock\$Packages\$renvvv),
+                  !file.exists(file.path(lib, \"renvvv\")),
+                  startsWith(normalizePath(file.path(lib, \"jsonlite\")), \"/renv/runtime/cache/\"))
+        library(jsonlite)"' _ "$INIT_DIR"
+rm -rf -- "$EMPTY_DIR" "$INIT_DIR"
 
-BOOTSTRAP_DIR=$(mktemp -d /tmp/renv-cache-init-bootstrap.XXXXXX)
-BOOTSTRAP_TMPDIR=$(mktemp -d /tmp/renv-cache-init-bootstrap-tmp.XXXXXX)
-cp "$ORIGINAL_LOCKFILE" "$BOOTSTRAP_DIR/renv.lock"
-cp "$BOOTSTRAP_DIR/renv.lock" "$BOOTSTRAP_DIR/renv.lock.before"
-printf 'library(jsonlite)\n' > "$BOOTSTRAP_DIR/fixture.R"
-mkdir -p "$BOOTSTRAP_DIR/renv"
-cat > "$BOOTSTRAP_DIR/renv/activate.R" <<'EOF'
-requireNamespace <- function(package, ..., quietly = FALSE) {
-  if (identical(package, "renvvv")) FALSE else base::requireNamespace(package, quietly = quietly)
-}
-trace("install", where = asNamespace("renv"),
-      tracer = quote(stop("injected renv bootstrap failure")), print = FALSE)
-if (requireNamespace("remotes", quietly = TRUE)) {
-  trace("install_github", where = asNamespace("remotes"),
-        tracer = quote(stop("injected remotes bootstrap failure")), print = FALSE)
-}
-install.packages <- function(...) stop("injected package download failure")
-EOF
-if env TMPDIR="$BOOTSTRAP_TMPDIR" \
-    renv-cache-init --directory "$BOOTSTRAP_DIR" > "$BOOTSTRAP_DIR/init-output" 2>&1; then
-    echo "[ERROR] init unexpectedly succeeded after bootstrap failure"
-    cat "$BOOTSTRAP_DIR/init-output"
-    exit 1
-fi
-check "bootstrap fixture reports intended failure" grep -Eiq "injected (renv bootstrap|remotes bootstrap|package download) failure" "$BOOTSTRAP_DIR/init-output"
-check "bootstrap failure stops before provisioning" bash -c \
-    '! grep -Eq "Phase (4|5):" "$1"' _ "$BOOTSTRAP_DIR/init-output"
-check "bootstrap failure leaves no private target state" bash -c \
-    '! find "$1" -name "renv-cache-init-targets.*" -print -quit | grep -q .' _ "$BOOTSTRAP_TMPDIR"
-check "bootstrap failure preserves existing lockfile" cmp -s "$BOOTSTRAP_DIR/renv.lock" "$BOOTSTRAP_DIR/renv.lock.before"
-
-rm -rf -- "$DISCOVERY_DIR" "$DISCOVERY_TMPDIR" "$EMPTY_DIR" "$EMPTY_TMPDIR" \
-    "$INSTALL_DIR" "$INSTALL_TMPDIR" "$BOOTSTRAP_DIR" "$BOOTSTRAP_TMPDIR"
+# --force-cache-version installs the cached version of an uncached pin without changing the lockfile.
+cp renv.lock renv.lock.before-force
+jq '.Packages.jsonlite.Version = "0.0.1" | del(.Packages.jsonlite.Hash)' renv.lock.before-force > renv.lock
+cp renv.lock renv.lock.forced
+rm -rf -- "$RENV_LIB_DIR/jsonlite"
+check "force-cache-version restores offline from the cache" "${OFFLINE[@]}" \
+    renv-cache-restore --restore --force-cache-version
+check "force-cache-version links the cached version" Rscript -e "
+    stopifnot(as.character(packageVersion('jsonlite')) == '1.8.8',
+              startsWith(normalizePath(find.package('jsonlite')), '/renv/runtime/cache/'))"
+check "force-cache-version keeps the lockfile" cmp -s renv.lock renv.lock.forced
+cp renv.lock.before-force renv.lock
 
 # Exercise both runtime backend choices against a project-pinned renv and hostile
 # inherited/project settings. The build scenario controls the independent build backend.
@@ -387,8 +321,8 @@ PAK_OUTPUT="$(RENV_CONFIG_PAK_ENABLED=FALSE renv-cache-restore -r --pak -d "$TES
     exit "$status"
 }
 echo "$PAK_OUTPUT"
-check "released renv reports why pak fell back to native" \
-    grep -Fq "lacks pak cache population and cache-first restore" <<< "$PAK_OUTPUT"
+check "pak request reports why renvvv selected native renv" \
+    grep -Fq "restore: complete; backend native (" <<< "$PAK_OUTPUT"
 check "unsupported renv does not invoke pak" \
     bash -c '! grep -Fq "[TEST] pak::pkg_install invoked" <<< "$1"' _ "$PAK_OUTPUT"
 check "native fallback installs the uncached locked package" \

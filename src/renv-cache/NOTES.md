@@ -54,74 +54,35 @@ The runner converts that exact Docker image. It verifies that build prewarming i
 
 ### Cache coverage, exact restore and relaxed restore
 
-| Operation | What counts as success |
-| --- | --- |
-| Image prewarming | A requested identity is built, loaded in a disposable library, and linked to the global cache. Different libraries can verify opposing dependency versions. Substitutes are reported separately. |
-| `renv-cache-restore --restore` | Restore the locked records using the selected backend (native by default). A missing pin or an incompatible project is not a successful exact restore. |
-| `renv-cache-restore --restore --relaxed` | Prefer usable same-repository cache entries, exact first. Keep existing installations; try changed dependency versions in isolation, then publish only absent packages. Installed but incompatible packages are reported, not counted as usable. Requires an image with `devProvisioningRenv` and compatible pak. |
-| `... --relaxed --skip-incompatible` | Same builds, cache entries and compatible substitutions, but an absent cached package is not linked if its transitive hard dependencies fail in the final library. Pre-existing packages are never removed. Skipped candidates are reported separately from missing identities. |
+Package provisioning is done by [renvvv](https://github.com/MiguelRodo/renvvv)'s
+public APIs; the feature supplies the container lifecycle (image build, storage
+layout, isolated build state, tool installation, tokens and CLI wrappers). The
+staged restore, pak batch/partition/bisection with native fallback, relaxed
+substitution, `skip_incompatible` publication policy, verification (version,
+repository origin, dependency compatibility and provenance, namespace
+loadability) and reporting are renvvv's; see `?renvvv::renvvv_restore`,
+`?renvvv::renvvv_prewarm` and `?renvvv::provisioning_results`.
 
-The final report for `--recover`/`--relaxed` inspects the project library, not a
-staging library. It keeps four measures apart: same-origin cache entries (not
-verified builds), installed versions, dependency compatibility (`Depends`,
-`Imports`, `LinkingTo`, transitively, against what is actually installed) and
-namespace loadability. A `LinkingTo` mismatch can still load. Load probes run
-only when the package and every resolved non-base dependency come from the
-locked origin; otherwise loadability is `unverified`, not `unloadable`.
-Dependency provenance is reported separately (`dependency-origins`), so a
-known version conflict cannot mask an unverified dependency origin.
+| Operation | renvvv call | What counts as success |
+| --- | --- | --- |
+| Image prewarming (`restore: true`, `update: false`) | `renvvv_prewarm(lockfile, backend, split_depth)` | Each locked identity is built in a disposable library, loaded and linked to the cache. Opposing dependency versions can both be cached; substitutes are reported. No library is published. |
+| `renv-cache-restore --restore` | `renvvv_restore(backend, details = TRUE)` | Every non-skipped record is exact in the project library. Non-exact installed packages are replaced (with backup and rollback). |
+| `... --relaxed` | `renvvv_restore(relaxed = TRUE, backend = "pak")` | Usable same-repository alternatives are accepted and reported, never counted as exact; existing packages are never replaced. |
+| `... --relaxed --skip-incompatible` | `skip_incompatible = TRUE` | Same builds and cache entries; absent cached candidates whose hard dependencies fail in the final library are not linked. |
 
-`renv-cache-restore --restore --pak --dev-renv --recover` tries a full
-cache-aware pak restore. After a solver failure it checks pak's public
-repository metadata for hard requirements that contradict a pin, then retries
-the unaffected requests together. If metadata is unavailable or inconclusive,
-it bisects the unresolved package list instead.
-Every batch includes the full locked dependency closure of its requests;
-packages can retry separately even if they share a dependency. Each branch
-can split up to three times (at most eight leaf batches). Remaining packages
-fall back to native renv. Set
-`--recover-split-depth` at runtime or `pakRecoverySplitDepth` at build time to
-lower the limit; `0` goes straight from the full batch to native fallback.
-The feature checks recorded repository
-URLs, locked versions, and hard dependency version constraints (including
-`LinkingTo`), then loads staged packages in fresh R sessions. It publishes
-only absent packages, dependencies first, and rolls back additions from an
-attempt if a move or link fails. It does not change the original lockfile
-or analysis project's renv pin. Status 2 means the project is partial;
-unexpected provisioning errors fail rather than trigger more retries.
-A locked `pak` is a project package, not a request to replace the provisioning
-tool. Native renv restores that record and its consumers separately; unrelated
-pak batches still use the provisioner's pak.
+Exit status: 0 when renvvv reports `complete`, 2 when it is `partial` or
+`failed`, 1 for configuration or provisioning errors. The CLI prints a summary,
+the cache and target-library totals and the non-exact packages as `pkg=state`.
+Lockfiles outside renvvv's staged scope (for example GitHub or Bioconductor
+records) use renvvv's standard restore; `--relaxed` then fails. Neither mode
+rewrites the workspace lockfile or migrates its renv pin.
 
-For cache-enabled, single-repository lockfiles with compatible renv, image
-prewarming uses the selected backend automatically. One inconsistent lock can
-warm both sides. After exact attempts, pak can propose a different closure for
-an unresolved root. An equality constraint can name an archive in the **same**
-repository. Native-only builds try a bounded candidate from that repository's
-index, not a second solver. The requested root version is preferred; a substitute
-gets its own real cache identity, never the original hash. The unified snapshot
-describes one library, not the cache inventory. `pakRecovery: true` **requires**
-the cache-aware pak path instead of allowing legacy provisioning.
-
-Relaxed runtime restore uses the same disposable attempts, with native fallback.
-A failed pak request can retry after native warms a previously missing planned
-variant. Verified cache entries are linked without replacing working packages.
-Exit 0 still means exact and usable; exit 2 includes substitutions, incompatible
-installs, and missing identities. A lock may therefore reach 100% installed and
-still exit 2. Neither mode rewrites the workspace lockfile or migrates its renv.
-
-Relaxation is restricted to repository records from one named origin and their
-locked package identities. It does not opt remote sources, exclusions, cache
-purging or updates into a new policy. Legacy complex-source builds, explicit
-`pkg` installs and older renv without the required public APIs retain their
-previous installer. For explicit `pkg`, the installer uses `cranMirror` as
-configured rather than silently replacing it with a binary repository. To
-use a binary repository, specify that same origin in the lockfile and feature.
-Update/restore-and-update are a separate phase with
-[MiguelRodo/renvvv#65](https://github.com/MiguelRodo/renvvv/issues/65) and
-[MiguelRodo/renvvv#66](https://github.com/MiguelRodo/renvvv/issues/66);
-`--relaxed --update` is rejected. See the [comparison](../../test/renv-cache/README.md)
-for the upstream reporting and isolated-launcher boundary.
+Backends: `usePak` (build) and `--pak` (runtime) select renvvv `backend = "auto"`:
+pak only when the loaded renv keeps the renv cache under pak and pak >= 0.11.2,
+otherwise native renv with the reason reported. An explicit project or user
+opt-out (`RENV_CONFIG_PAK_ENABLED=FALSE`) is honoured. `pakRecovery` and
+`--recover` select `backend = "pak"`, which fails instead of falling back.
+`pakRecoverySplitDepth` and `--recover-split-depth` are renvvv's `split_depth`.
 
 This feature also installs a built-in CLI tool, `renv-cache-restore`, which serves as a robust wrapper around `renvvv::renvvv_restore()`. It handles environment activation, ensures the correct version of `renv` is synced, and provides advanced cache-targeting capabilities.
 
@@ -145,8 +106,6 @@ The post-provisioning checks report unexpected pin drift as an error; they
 do not undo changes to installed packages.
 Runtime commands do not snapshot or modify `_dependencies.R`; build-time
 lockfile exports remain available through `renv-cache-copy-lockfile`.
-Forced-cache restores use a unique checked lockfile backup and restore it on R
-errors; abrupt process or container termination cannot guarantee cleanup.
 
 On R 4.4 or later, if the bootstrap and pinned renv versions are on opposite
 sides of renv 1.1.0, ordinary restore requires an explicit `RENV_PATHS_PREFIX`
@@ -175,21 +134,20 @@ renv-cache-restore -r -c
 renv-cache-restore --restore --force-cache-version
 ```
 
-**How it works:** The CLI checks the global cache for eligible packages whose
-exact version is missing. It backs up `renv.lock` before temporarily substituting
-the highest available cached version and hash. It never substitutes renv itself.
-The original lockfile is restored on normal completion or a catchable R error.
-Run `renv::snapshot()` to record the results deliberately.
-
-*(Note: This forced cache override ignores GitHub, Git, and Local package sources).*
+**How it works:** renvvv's `renvvv_restore(prefer_cache = TRUE)`: a locked version that is
+in the cache is restored normally (linked from the cache); otherwise the newest
+cached version of that package is installed; otherwise the package is restored
+normally. The lockfile is not modified; substitutions are reported. Run
+`renv::snapshot()` to record the results deliberately. Cache substitution
+requires renv >= 1.2.4 in the project; with an older renv the CLI warns and restores the locked versions.
 
 **Other useful options:**
 * `-u, --update`: Run `renvvv_update()` alongside or instead of a standard restore.
 * `-e, --exclude <pkg1,pkg2>`: Temporarily skip specific packages during the restoration process.
-* `-p, --pak`: Request pak for this restore/update. The command falls back to
-  native renv if the selected renv lacks installed-package cache support for
-  pak (including release 1.3.1), or if a compatible pak is unavailable. It
-  does not rehash the shared cache, which can break other projects' links.
+* `-p, --pak`: Request pak for this restore/update (renvvv `backend = "auto"`).
+  renvvv uses native renv, and reports why, if the loaded renv lacks
+  installed-package cache support for pak (including release 1.3.1), pak
+  0.11.2 or later is unavailable, or pak is disabled for the project.
 * `--dev-renv`: Use the experimental provisioning renv installed by the
   `devProvisioningRenv` feature option for exact R package restores. It uses
   a copy of the lockfile and skips the project's renv package. Ordinary R
@@ -233,14 +191,14 @@ renv-cache-init
 renv-cache-init -d ./my-new-project
 ```
 
-**How it works:**
-Instead of blindly downloading the latest packages from CRAN, this script acts as a "Cache-First Bootstrapper":
-
-1. **Scaffolds Infrastructure:** It automatically sets up the basic `renv` infrastructure (`renv/activate.R`, `.Rprofile`) if it isn't already present.
-2. **Scans Dependencies:** It uses `renv::dependencies()` to discover exactly which packages your project depends on.
-3. **Cross-References the Cache:** It matches the list of discovered packages against the container's global package cache.
-4. **Prioritizes Cached Versions:** If a required package is found inside the cache, it explicitly installs that specific cached version to save time and bandwidth. If a package is completely missing from the cache, it gracefully falls back to downloading and installing the latest available version from CRAN or Bioconductor.
-5. **Locks the Environment:** Once the local project library is fully populated, it triggers a fresh `renv::snapshot()` to generate an up-to-date `renv.lock` file for your workspace.
+**How it works:** the command runs `renvvv::renvvv_init()` for the project,
+without running the project's startup files, so the image's renvvv is used
+without being added to the project. renvvv sets up a bare renv project if
+there is no lockfile or `renv/activate.R` (copying the image's renv rather than
+downloading one), installs the packages found by `renv::dependencies()` into
+the project library (preferring the newest cached version of each, downloading
+only on a cache miss) and snapshots the lockfile. Installation is best-effort:
+check the warnings and the lockfile.
 
 ### The `renv-cache-copy-lockfile` CLI
 
@@ -379,6 +337,10 @@ To minimize the size of your final Docker image, you can enable post-unification
 > * `"keep-one"`: Retains only the updated package versions (if `update` is `true`) or the originally restored versions (if `update` is `false`).
 > * `"keep-both"`: Safely retains both the original and updated versions of the packages in the cache. 
 > * `"none"`: Disables purging entirely. The default.
+>
+> Purging uses `renvvv::renvvv_cache_purge()`: every cache entry whose
+> `package@version` is not in the selected unified lockfile(s) is removed, except
+> the provisioning tools (renv, renvvv, remotes, cli, jsonlite, yaml, pak).
 
 
 
@@ -390,24 +352,19 @@ configuration and bootstrap errors should not be treated as package failures.
 
 | Path | Backend and error policy |
 | --- | --- |
-| Build bootstrap | Global and build-local bootstrap use the published renvvv 0.7.0 archive. The build fails if that version cannot be loaded. Runtime bootstrap preserves an existing project provisioner. |
-| Build, per lockfile | `renvvv_restore`, `renvvv_update`, or `renvvv_restore_and_update`; an uncaught R error stops the build. Exclusions are recursively removed from the copied lockfile first. |
+| Build bootstrap | Global and build-local bootstrap use the pinned renvvv archive (`renv_cache_renvvv` in `scripts/pak.R`). The build fails if that version cannot be loaded. Runtime bootstrap preserves an existing project provisioner. |
+| Build, per lockfile | `renvvv_prewarm` (restore only), `renvvv_update` or `renvvv_restore_and_update`, all with `backend`; an uncaught R error stops the build. Exclusions are recursively removed from the copied lockfile first. |
 | Build, explicit `pkg` | `renvvv_install`; the surrounding `try()` currently also suppresses unexpected errors. Explicit packages are not filtered by the lockfile exclusion step. |
-| Build, unified project | Each lockfile uses `renvvv_restore(clean = FALSE)`, explicit packages use `renvvv_install`, optional update uses `renvvv_update`, and `renv::snapshot` writes the unified snapshots. Explicit-install errors are currently wrapped in `try()`. |
+| Build, unified project | Each lockfile uses `renvvv_restore` (renv never cleans by default), explicit packages use `renvvv_install`, optional update uses `renvvv_update`, and `renv::snapshot` writes the unified snapshots. `purgePostUnification` uses `renvvv_cache_purge()` with the selected unified lockfiles, keeping the provisioning tools. Explicit-install errors are currently wrapped in `try()`. |
 | Post-create/start | No lifecycle hook writes R configuration or provisions packages. |
 | `renv-cache-restore` | The ordinary path verifies activation and the project renv pin before and after provisioning, and installs the same published archive if renvvv is missing. The opt-in `--dev-renv` path uses the separate provisioning renv and a scratch lockfile. Activation and uncaught provisioning errors are fatal; auxiliary package installation can still warn. No runtime snapshots are written. |
-| `renv-cache-init` | Uses `renv::init`, fatal `renv::dependencies(progress = FALSE, errors = "fatal")`, cache-version scanning, `renvvv_install`, then `renv::snapshot`. Dependency-discovery and provisioning errors stop the command; individual package failures are handled by renvvv. A snapshot of a partial environment is not proof of reproducibility. |
+| `renv-cache-init` | `renvvv_init()` from outside the project session. Individual package failures are handled by renvvv. A snapshot of a partial environment is not proof of reproducibility. |
 | `renv-cache-copy-lockfile` | Copies a selected build snapshot; it does not provision packages. |
 
-Ordinary restore uses renvvv's independent retries and its 0.7.0 `details=TRUE`
-report when available. It checks the actual target library, not just the
-reported status. Unpinned install fallback is confined to a disposable
-library. A project's older renvvv can still run without the details argument.
-For exact restoration, use the project's pinned renv and `renv::restore()`
-with the unchanged lockfile, then verify the installed versions and status.
-CLI restore preserves the lockfile repositories rather than preferring a
-binary mirror. Pak behavior and broader older-R compatibility are tracked in
-#320 and #321.
+Ordinary restore delegates the exact-restore checks to renvvv and derives its
+exit status from renvvv's `status`. CLI restore preserves the lockfile
+repositories rather than preferring a binary mirror. Pak behavior and broader
+older-R compatibility are tracked in #320 and #321.
 
 In the earlier 0.5.1 compatibility run on R 4.4.3, root and `rstudio` both saw global renv 1.3.1
 and renvvv 0.5.1. After a fresh non-root project activation, renv 1.3.1 was
@@ -415,17 +372,9 @@ loaded from the project library and global renvvv was not visible. This does
 not establish visibility or compatibility on older R, other images, or
 retained project libraries.
 
-The feature duplicates cache selection in `renv-cache-init` and
-`--force-cache-version`. The latter keeps an exact cached version when found,
-otherwise selects the newest cached version for repository packages only; it
-does not override GitHub, Git, or local sources. It temporarily rewrites the
-workspace lockfile and therefore is not safe to treat as an exact restore or
-interruption-safe. Cache misses use the usual installation path. Migration to
-an upstream cache-preference API is deferred until
-[renvvv#62](https://github.com/MiguelRodo/renvvv/pull/62) is merged and
-released; its proposed source and version semantics differ. See also
-[renvvv#53](https://github.com/MiguelRodo/renvvv/issues/53) and
-[DevContainerFeatures#62](https://github.com/MiguelRodo/DevContainerFeatures/issues/62).
+Cache selection for `renv-cache-init` and `--force-cache-version` is renvvv's
+(`prefer_cache`); the feature no longer scans the cache or rewrites lockfiles
+itself.
 
 ## GitHub Token Management
 

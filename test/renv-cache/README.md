@@ -1,13 +1,14 @@
 # renv-cache conflict benchmark (#328)
 
-Run on Linux with R, a C compiler and the feature's provisioning packages:
-
-```sh
-R_LIBS=/path/to/provisioning Rscript --vanilla test/renv-cache/conflict-benchmark.R
-R_LIBS=/path/to/provisioning Rscript --vanilla test/renv-cache/conflict-benchmark.R --objectives
-R_LIBS=/path/to/provisioning Rscript --vanilla test/renv-cache/conflict-benchmark.R --cran-warm
-devcontainer features test --global-scenarios-only . --filter renv-cache-recovery
-```
+> **Historical record.** The recovery engine measured here moved to renvvv
+> ([MiguelRodo/renvvv#76](https://github.com/MiguelRodo/renvvv/pull/76)), whose
+> tests carry the fixtures and parity cases. The benchmark harness
+> (`conflict-benchmark.R`) was removed from this repository with the engine; see
+> git history before the renvvv delegation. The feature-level scenario remains:
+>
+> ```sh
+> devcontainer features test --global-scenarios-only . --filter renv-cache-recovery
+> ```
 
 The first command creates local source archives and fresh project libraries and caches. It checks lockfile bytes, executes installed packages in fresh processes (including compiled code), traces `renv::restore()` and `pak::pkg_install()`, and inventories the installed-package cache. `--staged-only` runs the core recovery cases. The question is **which compatible packages pak can provision after a failed solve**, not which installer is fastest.
 
@@ -88,7 +89,7 @@ A dated 53-record lock omits `R.utils` and `testthat` from a shared 51-record ba
 
 [MiguelRodo/renvvv#69](https://github.com/MiguelRodo/renvvv/pull/69) supplies per-package matches and ordered attempts, not verified namespace loadability. The released 0.6.0 control predates that API. A separate experiment used merged upstream `fe207f94` (including [MiguelRodo/renvvv#70](https://github.com/MiguelRodo/renvvv/pull/70) and [MiguelRodo/renvvv#71](https://github.com/MiguelRodo/renvvv/pull/71)): `renvvv_provisioner()` selected and reused the pinned renv offline; `renvvv_provision(..., details=TRUE)` ran in a separate worker without changing the lock. On the local-repository fixture the structured result said **failed**, with 10 attempts, 11 unverified lockfile matches, four missing, and an extra row without a lock record. The independent target-library check found 11 usable packages. Neither version numbers nor a top-level result are substitutes for the other evidence. The benchmark saves the raw structured result when available; shipping images do not install unreleased renvvv.
 
-The feature now bootstraps released **renvvv 0.7.0**. Earlier timed controls above used 0.6.0; they are not timings for the new release. Ordinary restore consumes 0.7.0's structured results and checks the target independently. Project `pak` and its consumers are restored as locked records in native stages; the provisioning tool is not counted as a project package. Automatic image prewarming uses the same scope check as explicit recovery, falling back to the legacy installer for valid unsupported locks.
+The feature now delegates prewarming, staged/relaxed restore and backend selection to renvvv's public APIs and derives its exit status from renvvv's structured result. Earlier timed controls above used the feature's own engine and renvvv 0.6.0.
 
 The ordinary runtime policy does not request relaxed versions. The explicit relaxed policy never overwrites existing package entries. Generic recovery and updates belong in [MiguelRodo/renvvv#65](https://github.com/MiguelRodo/renvvv/issues/65); preinstalled tooling is [#335](https://github.com/MiguelRodo/DevContainerFeatures/issues/335), and the future `renv3` CLI is [MiguelRodo/renvvv#74](https://github.com/MiguelRodo/renvvv/issues/74). None is implemented here.
 

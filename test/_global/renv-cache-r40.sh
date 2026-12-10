@@ -5,8 +5,9 @@ source dev-container-features-test-lib
 
 check "R 4.0.0 is available" Rscript -e 'stopifnot(as.character(getRversion()) == "4.0.0")'
 check "renv and renvvv are available" Rscript -e 'stopifnot(requireNamespace("renv", quietly = TRUE), requireNamespace("renvvv", quietly = TRUE))'
-check "image provides the released structured reporter" Rscript -e '
-    stopifnot(packageVersion("renvvv") == "0.7.0", "details" %in% names(formals(renvvv::renvvv_restore)))'
+check "image provides the pinned renvvv provisioner" Rscript -e '
+    source("/usr/local/share/renv-cache/pak.R")
+    stopifnot(packageVersion("renvvv") == renv_cache_renvvv[["version"]], "backend" %in% names(formals(renvvv::renvvv_restore)))'
 
 # Expose the image's provisioner without exposing its newer renv.
 mkdir /tmp/renv-test-tools
@@ -68,11 +69,14 @@ test -L "$lib/jsonlite"
 case "$(readlink -f "$lib/jsonlite")" in "$storage"/cache/*/jsonlite) ;; *) exit 1 ;; esac
 cmp -s renv.lock original.lock
 
+# Cache-version substitution needs renv >= 1.2.4; with this pin it must not rewrite the lockfile.
 Rscript -e 'lock <- renv::lockfile_read("renv.lock"); lock$Packages$jsonlite$Version <- "0.0.1"; renv::lockfile_write(lock, "renv.lock")'
 cp renv.lock forcecache-original.lock
-renv-cache-restore --restore --force-cache-version
+status=0
+renv-cache-restore --restore --force-cache-version > forcecache.log 2>&1 || status=$?
+cat forcecache.log
+test "$status" -eq 0 || test "$status" -eq 2
 cmp -s renv.lock forcecache-original.lock
-test ! -e renv.lock.forcecache.bak
 cp original.lock renv.lock
 
 for mode in restore update combined; do
@@ -112,8 +116,7 @@ for mode in restore update combined; do
 done
 
 Rscript - <<'R'
-stopifnot(getRversion() == "4.0.0", getNamespaceVersion("renv") == "1.0.0",
-          getNamespaceVersion("renvvv") == "0.7.0")
+stopifnot(getRversion() == "4.0.0", getNamespaceVersion("renv") == "1.0.0")
 repo <- file.path(path.expand("~"), "partial-repo")
 contrib <- file.path(repo, "src", "contrib")
 dir.create(contrib, recursive = TRUE)
@@ -146,8 +149,8 @@ status=0
 RENV_CONFIG_REPOS_OVERRIDE="file://$HOME/partial-repo" renv-cache-restore --restore > partial.log 2>&1 || status=$?
 cat partial.log
 test "$status" -eq 2
-grep -Fq 'renvvv 0.7.0:' partial.log
-grep -Fxq '[WARN] Not verified at the locked records: dcABroken' partial.log
+grep -Eq '^\[INFO\] renvvv [0-9.]+ restore: partial' partial.log
+grep -Eq '^\[WARN\] Partial restore; unresolved: dcABroken=' partial.log
 Rscript -e 'stopifnot(dcZGood::answer() == 42L, !file.exists(file.path(.libPaths()[1L], "dcABroken")))'
 assert_pinned_renv
 cmp -s renv.lock partial-original.lock
@@ -169,8 +172,7 @@ export(renvvv_update)
 NAMESPACE
 cat > /tmp/renvvv-failure/R/restore.R <<'R'
 renvvv_restore <- function(...) {
-    stopifnot(renv::lockfile_read("renv.lock")$Packages$jsonlite$Version != "0.0.1")
-    stop("synthetic forced-cache restore failure")
+    stop("synthetic restore failure")
 }
 
 renvvv_update <- function(...) {
@@ -181,17 +183,12 @@ renvvv_update <- function(...) {
 }
 R
 R CMD INSTALL --no-test-load --library="$lib" /tmp/renvvv-failure
-Rscript -e 'lock <- renv::lockfile_read("renv.lock"); lock$Packages$jsonlite$Version <- "0.0.1"; renv::lockfile_write(lock, "renv.lock")'
-cp renv.lock forced-failure-original.lock
-printf 'pre-existing recovery sentinel\n' > renv.lock.forcecache.bak
-if renv-cache-restore --restore --force-cache-version > forced-failure-output 2>&1; then
+if renv-cache-restore --restore > failure-output 2>&1; then
     echo "Restore unexpectedly succeeded with failing renvvv stub" >&2
     exit 1
 fi
-grep -q 'synthetic forced-cache restore failure' forced-failure-output
-cmp -s renv.lock forced-failure-original.lock
-test "$(cat renv.lock.forcecache.bak)" = "pre-existing recovery sentinel"
-test -z "$(find . -maxdepth 1 -name 'renv.lock.forcecache.bak.*' -print -quit)"
+grep -q 'synthetic restore failure' failure-output
+cmp -s renv.lock original.lock
 
 cp original.lock renv.lock
 if renv-cache-restore --update > pin-drift-output 2>&1; then
