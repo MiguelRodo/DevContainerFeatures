@@ -122,6 +122,37 @@ check "copy-lockfile help works" bash -c "/usr/local/bin/renv-cache-copy-lockfil
 check "build snapshot can be exported" renv-cache-copy-lockfile /tmp/renv-build.lock
 check "exported build snapshot is valid" Rscript -e 'lock <- renv::lockfile_read("/tmp/renv-build.lock"); stopifnot(length(lock$Packages) > 0)'
 
+(
+    fixture="$(mktemp -d /tmp/renv-cache-copy.XXXXXX)"
+    trap 'cd /; rm -rf -- "$fixture"' EXIT
+    destination="$fixture/profile workspace"
+    lockfile="$destination/renv/profiles/analysis/renv.lock"
+    mkdir -p "$destination" "$fixture/decoy"
+    printf 'RENV_PROFILE=analysis\nDCF_UNRELATED=retained\n' > "$destination/.Renviron"
+    cd "$fixture/decoy"
+    printf 'unrelated lockfile\n' > renv.lock
+    source_lock=/usr/local/share/renv-cache/lockfiles/_unified/restore/renv.lock
+    sha256sum renv.lock "$destination/.Renviron" "$source_lock" > input.sha256
+    check "copy selects the requested build snapshot for another project's active profile" \
+        renv-cache-copy-lockfile --project renv-cache-unified --directory "$destination"
+    check "copy writes exact snapshot bytes to the profile" cmp -s "$source_lock" "$lockfile"
+    check "copy leaves a profile project's root lockfile and startup absent" bash -c \
+        'test ! -e "$1/renv.lock" && test ! -e "$1/.Rprofile"' _ "$destination"
+
+    printf 'existing profile lockfile\n' > "$lockfile"
+    cp "$lockfile" before.lock
+    if renv-cache-copy-lockfile --directory "$destination" > copy-again.log 2>&1; then
+        echo "[ERROR] Snapshot copy overwrote an existing profile lockfile"
+        exit 1
+    fi
+    check "copy points to the explicit overwrite flag" grep -Fq 'Use --overwrite' copy-again.log
+    check "copy preserves existing profile lockfile bytes" cmp -s before.lock "$lockfile"
+    check "explicit overwrite writes the selected snapshot to the profile" \
+        renv-cache-copy-lockfile --directory "$destination" --overwrite
+    check "overwrite copies exact snapshot bytes" cmp -s "$source_lock" "$lockfile"
+    check "copy preserves the source snapshot, decoy lockfile and user settings" sha256sum -c input.sha256
+)
+
 project_dir="$(mktemp -d)"
 cat > "$project_dir/renv.lock" <<'EOF'
 {"R":{"Version":"4.4.0","Repositories":[{"Name":"CRAN","URL":"https://cloud.r-project.org"}]},"Packages":{"renv":{"Package":"renv","Version":"999.0.0","Source":"Repository","Repository":"CRAN"}}}

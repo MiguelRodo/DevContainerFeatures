@@ -8,7 +8,7 @@ usage() {
     echo "  Usage: $(basename "$0") [OPTIONS]"
     echo ""
     echo "Description:"
-    echo "  Initializes a new renv project end-to-end by scanning for dependencies"
+    echo "  Initializes a project without a lockfile for its active renv profile by scanning for dependencies"
     echo "  and preferentially installing versions already present in the global cache."
     echo "  Package installation is best-effort; review warnings and verify the resulting lockfile."
     echo "Options:"
@@ -46,9 +46,9 @@ PROJECT_NAME=$(basename "$PROJECT_DIR")
 echo "[INFO] Processing initialization for project: $PROJECT_NAME"
 
 trap 'cd "$ORIG_DIR"' EXIT
-cd "$PROJECT_DIR"
+CDPATH= cd -- "$PROJECT_DIR"
 
-Rscript --no-init-file --no-site-file /usr/local/share/renv-cache/check-paths.R
+Rscript --no-init-file --no-site-file /usr/local/share/renv-cache/check-paths.R init
 
 # renvvv sets up a bare project if needed, installs the discovered dependencies
 # (preferring cached versions) into the project library and snapshots. The

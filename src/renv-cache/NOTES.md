@@ -95,7 +95,7 @@ loadability) and reporting are renvvv's; see `?renvvv::renvvv_restore`,
 | Operation | renvvv call | What counts as success |
 | --- | --- | --- |
 | Image prewarming (`restore: true`, `update: false`) | `renvvv_prewarm(lockfile, backend, split_depth)` | Each locked identity is built in a disposable library, loaded and linked to the cache. Opposing dependency versions can both be cached; substitutes are reported. No library is published. |
-| `renv-cache-restore --restore` | `renvvv_restore(backend, details = TRUE)` | Every non-skipped record is exact in the project library. Non-exact installed packages are replaced (with backup and rollback). |
+| `renv-cache-restore` (or `--restore`) | `renvvv_restore(backend, details = TRUE)` | Every non-skipped record is exact in the project library. Non-exact installed packages are replaced (with backup and rollback). |
 | `... --relaxed` | `renvvv_restore(relaxed = TRUE, backend = "pak")` | Usable same-repository alternatives are accepted and reported, never counted as exact; existing packages are never replaced. |
 | `... --relaxed --skip-incompatible` | `skip_incompatible = TRUE` | Same builds and cache entries; absent cached candidates whose hard dependencies fail in the final library are not linked. |
 
@@ -220,11 +220,20 @@ CLI stops before attempting pin installation or activation.
 
 ```bash
 # Restore the project in the current directory
-renv-cache-restore --restore
+renv-cache-restore
 
-# Restore a project in a specific directory
-renv-cache-restore --restore -d ./my-project
+# Restore the analysis profile of a specific project
+RENV_PROFILE=analysis renv-cache-restore --directory './my project'
+
+# Update only, or restore and then update
+renv-cache-restore --update
+renv-cache-restore --restore --update
 ```
+
+Exact restore uses native renv by default and can run offline when the pinned
+renv and all required packages are available locally. If the active profile
+has no lockfile, restore prints a warning and exits successfully without
+changing the project. Use `renv-cache-init` to initialise that profile.
 
 #### Forced Cache Usage
 
@@ -282,7 +291,9 @@ pinned-version policy.
 
 ### The `renv-cache-init` CLI
 
-If you are starting a brand new project, or migrating an existing project that doesn't have an `renv.lock` file yet, you can use the `renv-cache-init` tool to bootstrap your environment end-to-end.
+Use `renv-cache-init` to initialise a project with no lockfile for its active
+profile. If the profile already has a lockfile, init exits with an error and
+points to `renv-cache-restore`.
 
 **Basic usage:**
 
@@ -290,8 +301,8 @@ If you are starting a brand new project, or migrating an existing project that d
 # Initialize the project in the current directory
 renv-cache-init
 
-# Initialize a project in a specific directory
-renv-cache-init -d ./my-new-project
+# Initialise the analysis profile of another project
+RENV_PROFILE=analysis renv-cache-init --directory './new project'
 ```
 
 **How it works:** the command runs `renvvv::renvvv_init()` for the project,
@@ -307,13 +318,18 @@ check the warnings and the lockfile.
 
 This feature installs a built-in CLI tool, `renv-cache-copy-lockfile`, which allows you to easily copy the cached `renv.lock` files out of the internal cache and into your workspace.
 
-By default, it copies the unified, combined lockfile (containing all dependencies from all projects and repos) to your current directory.
+By default, it copies the unified build snapshot to the active profile's
+lockfile in your current project. An explicit path takes precedence over
+profile resolution and can name any destination file.
 
 **Basic usage:**
 
 ```bash
-# Copy the unified lockfile to your current directory
+# Copy the unified lockfile into the current project's active profile
 renv-cache-copy-lockfile
+
+# Copy the unified lockfile to a specific project's analysis profile
+RENV_PROFILE=analysis renv-cache-copy-lockfile --directory './my project'
 
 # Copy the unified lockfile to a specific path
 renv-cache-copy-lockfile ./my-project/renv.lock

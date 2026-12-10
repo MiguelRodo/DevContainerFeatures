@@ -165,33 +165,43 @@ echo "🧪 Testing installed package functionality..."
 check "jsonlite can be loaded and used" Rscript -e "library(jsonlite); x <- toJSON(list(a=1, b=2)); if(is.null(x)) quit(status=1)"
 
 (
-    mkdir -p profile/renv/profiles/analysis
-    cp "$ORIGINAL_LOCKFILE" profile/renv/profiles/analysis/renv.lock
-    printf 'analysis\n' > profile/renv/profile
-    cd profile
-    if env RENV_PATHS_LIBRARY_ROOT=/proc/renv-test-library renv-cache-restore --restore > preflight.log 2>&1; then
+    profile_dir="$TEST_PROJECT_DIR/profile workspace"
+    profile_lock="$profile_dir/renv/profiles/analysis/renv.lock"
+    mkdir -p "$(dirname "$profile_lock")"
+    cp "$ORIGINAL_LOCKFILE" "$profile_lock"
+    printf 'analysis\n' > "$profile_dir/renv/profile"
+    if env RENV_PATHS_LIBRARY_ROOT=/proc/renv-test-library renv-cache-restore --directory "$profile_dir" > preflight.log 2>&1; then
         echo "[ERROR] Profile restore accepted an unwritable effective library"
         exit 1
     fi
     check "preflight reports the profile-only lockfile" grep -Fq 'renv/profiles/analysis/renv.lock' preflight.log
     check "preflight reports the resolved profile library" grep -Eq 'Unwritable renv state/library: library=/proc/renv-test-library/.+/analysis/' preflight.log
-    check "preflight didn't activate the project" test ! -e .Rprofile
+    check "preflight didn't activate the project" test ! -e "$profile_dir/.Rprofile"
 
-    profile_library="$(RENV_PROFILE=analysis Rscript --no-init-file -e 'cat(renv::paths$library(project = getwd()))')"
+    profile_library="$(cd "$profile_dir" && RENV_PROFILE=analysis Rscript --no-init-file -e 'cat(renv::paths$library())')"
     mkdir -p "$profile_library"
     ln -s "$(realpath "$PIN_LIBRARY/renv")" "$profile_library/renv"
-    cp ../.Rprofile .
-    cp ../renv/activate.R renv/
-    check "CLI restores the profile-only lockfile" renv-cache-restore --restore
-    check "profile activation loads its pinned renv and cached package" Rscript -e '
+    cp .Rprofile "$profile_dir/"
+    cp renv/activate.R "$profile_dir/renv/"
+    printf 'DCF_UNRELATED=retained\n' > "$profile_dir/.Renviron"
+    sha256sum renv.lock .Rprofile renv/activate.R "$profile_lock" "$profile_dir/.Rprofile" \
+        "$profile_dir/.Renviron" "$profile_dir/renv/activate.R" "$profile_dir/renv/profile" > profile-files.sha256
+    check "default CLI restores the profile-only lockfile in another project offline" "${OFFLINE[@]}" \
+        renv-cache-restore --directory "$profile_dir"
+    cd "$profile_dir"
+    check "profile activation loads its pinned renv and cached package" "${OFFLINE[@]}" \
+        RENV_TEST_LIBRARY="$profile_library" Rscript -e '
         stopifnot(Sys.getenv("RENV_PROFILE") == "analysis",
+                  identical(renv::paths$library(), Sys.getenv("RENV_TEST_LIBRARY")),
                   as.character(packageVersion("renv")) == "1.3.1",
                   as.character(packageVersion("jsonlite")) == "1.8.8",
+                  identical(find.package("jsonlite"), file.path(renv::paths$library(), "jsonlite")),
                   jsonlite::toJSON(1) == "[1]",
                   startsWith(normalizePath(file.path(.libPaths()[1L], "jsonlite")), "/renv/runtime/cache/"))
     '
-    check "profile-only restore preserves the lockfile" cmp -s renv/profiles/analysis/renv.lock "$ORIGINAL_LOCKFILE"
     check "profile-only restore does not create a root lockfile" test ! -e renv.lock
+    cd "$TEST_PROJECT_DIR"
+    check "profile-only restore preserves both projects' startup files and lockfiles" sha256sum -c profile-files.sha256
 )
 
 (
@@ -212,7 +222,7 @@ check "jsonlite can be loaded and used" Rscript -e "library(jsonlite); x <- toJS
                   is.na(match("/usr/local/lib/R/site-library", .libPaths())),
                   !length(find.package("renvvv", quiet = TRUE)))
     '
-    check "CLI restores a package from the baked cache offline" "${OFFLINE[@]}" renv-cache-restore --restore
+    check "bare CLI restores a package from the baked cache offline" "${OFFLINE[@]}" renv-cache-restore
     check "offline restore keeps the package at its locked version in the baked cache" "${OFFLINE[@]}" Rscript -e '
         stopifnot(getNamespaceVersion("renv") == "1.3.1", packageVersion("assertthat") == "0.2.1",
                   isTRUE(assertthat::assert_that(TRUE)),
@@ -427,9 +437,14 @@ EOF
 
 echo "🧪 Checking init..."
 EMPTY_DIR=$(mktemp -d /tmp/renv-cache-init-empty.XXXXXX)
-INIT_DIR=$(mktemp -d /tmp/renv-cache-init-install.XXXXXX)
+INIT_DIR="$TEST_PROJECT_DIR/init workspace"
+mkdir "$INIT_DIR"
 trap 'cd /; rm -rf -- "$TEST_PROJECT_DIR" "$EMPTY_DIR" "$INIT_DIR"' EXIT
 printf 'answer <- 1 + 1\n' > "$EMPTY_DIR/empty.R"
+check "restore warns about a lockless directory" "${OFFLINE[@]}" bash -c '
+    output="$(renv-cache-restore --directory "$1")" && grep -Fq "No renv.lock for the active profile" <<< "$output"' _ "$EMPTY_DIR"
+check "restore keeps a lockless directory untouched" bash -c \
+    'test ! -e "$1/.Rprofile" && test ! -e "$1/renv" && test ! -e "$1/renv.lock"' _ "$EMPTY_DIR"
 check "valid no-dependency project initializes offline" "${OFFLINE[@]}" \
     renv-cache-init --directory "$EMPTY_DIR"
 check "no-dependency project lockfile is valid" bash -c \
@@ -437,16 +452,32 @@ check "no-dependency project lockfile is valid" bash -c \
 
 # A new project using jsonlite is initialised offline from the cached version.
 printf 'library(jsonlite)\n' > "$INIT_DIR/fixture.R"
-check "init installs a cached dependency offline" "${OFFLINE[@]}" \
+printf 'RENV_PROFILE=analysis\nDCF_UNRELATED=retained\n' > "$INIT_DIR/.Renviron"
+sha256sum renv.lock .Rprofile renv/activate.R "$INIT_DIR/fixture.R" "$INIT_DIR/.Renviron" > init-files.sha256
+check "init installs a cached dependency offline in another project's active profile" "${OFFLINE[@]}" \
     renv-cache-init --directory "$INIT_DIR"
-check "init records the cached version and keeps provisioning tools out of the project" bash -c '
+check "init records a loadable cached dependency and pin in the intended profile" "${OFFLINE[@]}" bash -c '
     cd "$1" && Rscript -e "
-        lock <- renv::lockfile_read(\"renv.lock\")
+        path <- renv::paths\$lockfile()
+        lock <- renv::lockfile_read(path)
         lib <- renv::paths\$library()
-        stopifnot(lock\$Packages\$jsonlite\$Version == \"1.8.8\", is.null(lock\$Packages\$renvvv),
+        stopifnot(Sys.getenv(\"RENV_PROFILE\") == \"analysis\",
+                  identical(path, file.path(getwd(), \"renv/profiles/analysis/renv.lock\")),
+                  identical(.libPaths()[1L], lib),
+                  lock\$Packages\$renv\$Version == as.character(getNamespaceVersion(\"renv\")),
+                  lock\$Packages\$jsonlite\$Version == \"1.8.8\", is.null(lock\$Packages\$renvvv),
                   !file.exists(file.path(lib, \"renvvv\")),
-                  startsWith(normalizePath(file.path(lib, \"jsonlite\")), \"/renv/runtime/cache/\"))
-        library(jsonlite)"' _ "$INIT_DIR"
+                  identical(find.package(\"jsonlite\"), file.path(lib, \"jsonlite\")),
+                  startsWith(normalizePath(file.path(lib, \"jsonlite\")), \"/renv/runtime/cache/\"),
+                  jsonlite::toJSON(1) == \"[1]\")"' _ "$INIT_DIR"
+check "init creates no root lockfile for a named profile" test ! -e "$INIT_DIR/renv.lock"
+sha256sum "$INIT_DIR/.Rprofile" "$INIT_DIR/renv/activate.R" "$INIT_DIR/renv/profiles/analysis/renv.lock" >> init-files.sha256
+if "${OFFLINE[@]}" renv-cache-init --directory "$INIT_DIR" > init-again.log 2>&1; then
+    echo "[ERROR] Init accepted an existing active-profile lockfile"
+    exit 1
+fi
+check "init points to exact restore for the existing pin" grep -Eq 'Lockfile already exists: .*renv/profiles/analysis/renv.lock.*Use renv-cache-restore' init-again.log
+check "init preserves the existing profile pin, startup and unrelated files" sha256sum -c init-files.sha256
 rm -rf -- "$EMPTY_DIR" "$INIT_DIR"
 
 # The feature bypasses an older renvvv while preserving the caller's copy.
@@ -618,6 +649,7 @@ status=0
 UPDATE_OUTPUT="$(renv-cache-restore -u -d "$TEST_PROJECT_DIR" 2>&1)" || status=$?
 echo "$UPDATE_OUTPUT"
 check "partial update exits with status 2" test "$status" -eq 2
+check "update-only does not run restore" bash -c '! grep -Fq "Restore requested" <<< "$1"' _ "$UPDATE_OUTPUT"
 check "partial update reports the failed package" bash -c \
     'grep -Eq "^\[INFO\] renvvv [0-9.]+ update: (partial|failed)" <<< "$1" && grep -Eq "^\[WARN\] Partial update; unresolved: .*pakfixture=" <<< "$1"' \
     _ "$UPDATE_OUTPUT"

@@ -9,7 +9,15 @@ source("/usr/local/share/renv-cache/pak.R")
 project <- getwd()
 renv_cache_set_profile(project)
 lockfile <- renv::paths$lockfile(project = project)
-restore <- identical(commandArgs(TRUE), "restore")
+args <- commandArgs(TRUE)
+if (identical(args, "lockfile")) {
+    cat(lockfile)
+    quit(save = "no")
+}
+if (identical(args, "init") && (file.exists(lockfile) || isTRUE(nzchar(Sys.readlink(lockfile), keepNA = TRUE))))
+    stop("Lockfile already exists: ", lockfile, ". Use renv-cache-restore for this profile.", call. = FALSE)
+
+restore <- identical(args, "restore")
 if (restore && !file.exists(lockfile))
     quit(save = "no")
 
