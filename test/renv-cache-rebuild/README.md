@@ -1,7 +1,8 @@
 # Retained workspace and R minor upgrade
 
-Run the same test as the full renv-cache CI lane from the repository root on an
-amd64 Linux Docker host, with Dev Container CLI 0.89.0, Bash, curl and Python 3:
+Run the same test as the full renv-cache CI lane from the repository root. Use
+an amd64 Linux host with a non-root Docker user, Dev Container CLI 0.89.0,
+Bash, curl and Python 3.
 
 ```bash
 bash test/renv-cache-rebuild/test.sh
@@ -19,10 +20,11 @@ The workspace and writable `/renv/runtime` bind stay the same across actual
 | `rocker/r-ver:4.6.2` | 4.6.2 | Ubuntu 26.04 | amd64 | 1.0.3 |
 
 The script pins both image digests and the released 1.16.0 feature artifact.
-It populates the original workspace with native renv, then rebuilds on R 4.4
-with the feature under test. After the package repository is hidden, ordinary
-R, Rscript and the exact restore CLI reuse the original package. The test
-compares its library and cache paths, compiled file hash, inode and mtime.
+It supplies a checksum-verified renv bootstrap archive to the older image and
+populates the workspace with native renv. It then rebuilds on R 4.4 with the
+feature under test. After the package repository is hidden, ordinary R,
+Rscript and the exact restore CLI reuse the original package. The test compares
+its library and cache paths, compiled file hash, inode and mtime.
 
 The R 4.6 rebuild initially has its own empty library and cannot use the old
 compiled package. The CLI reports a partial restore while the fixture repository
