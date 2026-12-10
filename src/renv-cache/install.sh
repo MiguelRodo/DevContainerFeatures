@@ -567,8 +567,8 @@ for lockfile in "${unify_lockfiles[@]}"; do
     process_lockfile_dir "${lockfile%/*}"
 done
 
-# 3. Process explicit packages when they are not part of a unified build.
-if [ -n "$PKG" ] && [ "$CREATE_UNIFIED_LOCKFILE" = "false" ]; then
+# 3. Prewarm explicit requests independently, including versions outside the unified library.
+if [ -n "$PKG" ]; then
     TMP_PKG_DIR=$(mktemp -d "${BUILD_STATE:-${TMPDIR:-/tmp}}/project.XXXXXX")
     chown "${USERNAME}:${USERNAME}" "$TMP_PKG_DIR"
     pushd "$TMP_PKG_DIR" > /dev/null
@@ -615,6 +615,7 @@ if [ "$CREATE_UNIFIED_LOCKFILE" = "true" ]; then
             result <- renvvv::renvvv_unify(
                 lockfiles = readLines('inputs'), lockfile = 'restore.lock',
                 packages = package_specs('packages'), exclude = package_specs('exclusions'),
+                strategy = 'last-lockfile-wins',
                 update_lockfile = if (update) 'update.lock',
                 backend = '$BACKEND', restore_backend = '$PREWARM_BACKEND',
                 split_depth = $PAK_RECOVERY_SPLIT_DEPTH
@@ -637,14 +638,24 @@ if [ "$CREATE_UNIFIED_LOCKFILE" = "true" ]; then
         run_rscript "
             update <- '$UPDATE' == 'true'
             keep <- if (!update) 'restore' else if ('${PURGE_POST_UNIFICATION}' == 'keep-both') c('restore', 'update') else 'update'
-            message('[INFO] Purging cache entries not in the unified ', paste(keep, collapse = ' and '), ' lockfile(s).')
-            # The provisioning tools are not recorded in the unified lockfiles.
-            result <- renvvv::renvvv_cache_purge(paste0(keep, '.lock'), prompt = FALSE,
-                                                 keep = c('renv', 'renvvv', 'remotes', 'cli', 'jsonlite', 'yaml', 'pak'))
-            counts <- table(factor(result[['status']], c('kept', 'purged', 'failed')))
-            message('[INFO] Cache purge: ', paste(names(counts), counts, sep = '=', collapse = ', '))
-            for (i in which(result[['status']] == 'failed'))
-                message('[WARN] Failed to purge ', result[['package']][i], '@', result[['version']][i], ': ', result[['error']][i])
+            files <- paste0(keep, '.lock')
+            nonempty <- vapply(files, function(file) {
+                records <- renv::lockfile_read(file)[['Packages']]
+                if (!is.list(records)) stop('No Packages list in unified snapshot ', file)
+                length(records) > 0L
+            }, FALSE)
+            if (!any(nonempty)) {
+                message('[WARN] Selected unified snapshots contain no packages. Skipping cache purge.')
+            } else {
+                message('[INFO] Purging cache entries not in the unified ', paste(keep[nonempty], collapse = ' and '), ' lockfile(s).')
+                # The provisioning tools are not recorded in the unified lockfiles.
+                result <- renvvv::renvvv_cache_purge(files[nonempty], prompt = FALSE,
+                                                     keep = c('renv', 'renvvv', 'remotes', 'cli', 'jsonlite', 'yaml', 'pak'))
+                counts <- table(factor(result[['status']], c('kept', 'purged', 'failed')))
+                message('[INFO] Cache purge: ', paste(names(counts), counts, sep = '=', collapse = ', '))
+                for (i in which(result[['status']] == 'failed'))
+                    message('[WARN] Failed to purge ', result[['package']][i], '@', result[['version']][i], ': ', result[['error']][i])
+            }
         " "$USE_PAK" provision
     fi
 

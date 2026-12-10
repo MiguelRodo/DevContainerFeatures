@@ -1,7 +1,7 @@
 # The released renvvv provisioner baked into the image. `minimum` is the oldest
 # project copy the feature can reuse.
-renv_cache_renvvv <- c(version = "0.8.1", minimum = "0.8.1",
-                       url = "https://github.com/MiguelRodo/renvvv/releases/download/v0.8.1/renvvv_0.8.1.tar.gz")
+renv_cache_renvvv <- c(version = "0.9.0", minimum = "0.9.0",
+                       url = "https://github.com/MiguelRodo/renvvv/releases/download/v0.9.0/renvvv_0.9.0.tar.gz")
 renv_cache_share <- "/usr/local/share/renv-cache"
 renv_cache_dev_ref <- "f7cc5022e8d17558d9f4fa4840365e8339a11964"
 
