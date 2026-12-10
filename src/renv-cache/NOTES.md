@@ -25,6 +25,18 @@ Explicit provisioning writes package entries and locks to the cache, downloads/b
 
 Older workspaces are not migrated or deleted. To continue using an existing project library, keep its old `RENV_PATHS_LIBRARY_ROOT` and make its existing cache targets visible at the same paths. For ordinary R packages, retain the old library via `R_LIBS` or `R_LIBS_USER` if needed. Otherwise restore from the unchanged lockfile into a fresh library before retiring the old one. Use separate writable directories for incompatible images; keep mount paths stable across executions so package symlinks still resolve. If a custom renv cache layout is not present in the image, omit `/renv/cache` from that project's cache list.
 
+### Dev Container lifecycle
+
+The image configures R's cache and library paths. On the first R session in an existing project, the site's bootstrap helper can supply the source-checked baked renv archive and let the project's activation install that exact pin. Subsequent sessions use the installed pin. Packages already linked into the project library remain available across restarts and rebuilds with the same runtime mount.
+
+Keep provisioning explicit so the editor can open while dependencies are incomplete. Run `renv-cache-restore --restore` from the project to restore exact versions, including cached packages, and request `--update` separately when you want an update. A development configuration can invoke the same explicit restore at a lifecycle stage it owns. A workspace without a lockfile can start R immediately and opt in to renv via `renv-cache-init`.
+
+The full `renv-cache` CI lane runs `bash test/renv-cache-lifecycle/test.sh` with Docker and Dev Container CLI 0.89.0. It creates, reconnects to, stops and restarts, and rebuilds non-root workspaces with a warm library, an absent dependency, and no lockfile under Docker's `none` network. It checks the resolved hooks, exact pin, compiled cache hit, workspace and home startup files, and the status of an explicit restore with a missing dependency. The runner records timings in `timings.tsv` in the printed scratch directory.
+
+In one local R 4.4.3 run, reconnecting to a running warm container took 0.70–1.05 s. A warm `Rscript` check took 2.28–2.97 s, including the CLI call, project activation and compiled-package checks. The same CLI check took 1.29–1.54 s in a workspace without a lockfile. The first R launch took 11.25 s with installation of the baked renv pin, and the explicit cached package restore took 5.68 s. Keep the lifecycle on image configuration alone and pay the pin bootstrap cost when a project first opens R.
+
+To reproduce container behavior for a Codespace configuration, run its workspace locally with the same CLI and workspace settings. On plain Docker and Apptainer the same R startup files apply, and the immutable SIF lane below covers Apptainer activation.
+
 ### Immutable Apptainer images
 
 Convert the feature-built OCI image without changing its contents: `apptainer build r.sif docker-daemon:local/renv-r:latest`. Run it as the regular user, without `--writable` or a writable overlay. Keep `/renv/cache` from the image. Provide writable storage for project libraries, downloads and the sandbox using either approach:
