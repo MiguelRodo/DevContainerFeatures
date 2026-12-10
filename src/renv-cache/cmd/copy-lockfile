@@ -197,12 +197,16 @@ if [ "$ACTION" = "copy" ]; then
     fi
 
     # Ensure parent directories exist
-    mkdir -p -- "$(dirname -- "$TARGET_PATH")"
+    target_dir="$(dirname -- "$TARGET_PATH")"
+    mkdir -p -- "$target_dir"
 
     if [ "$OVERWRITE" = "true" ]; then
         cp -T -- "$SOURCE_FILE" "$TARGET_PATH"
     else
-        (set -o noclobber; cat -- "$SOURCE_FILE" > "$TARGET_PATH")
+        staging="$(mktemp -d -- "$target_dir/.renv-cache-copy.XXXXXXXX")"
+        trap 'rm -f -- "$staging/renv.lock"; rmdir -- "$staging"' EXIT
+        cp -- "$SOURCE_FILE" "$staging/renv.lock"
+        ln -T -- "$staging/renv.lock" "$TARGET_PATH"
     fi
     echo "[OK] Successfully copied lockfile to $TARGET_PATH"
 fi

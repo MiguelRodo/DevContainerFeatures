@@ -133,9 +133,11 @@ check "exported build snapshot is valid" Rscript -e 'lock <- renv::lockfile_read
     printf 'unrelated lockfile\n' > renv.lock
     source_lock=/usr/local/share/renv-cache/lockfiles/_unified/restore/renv.lock
     sha256sum renv.lock "$destination/.Renviron" "$source_lock" > input.sha256
+    umask 077
     check "copy selects the requested build snapshot for another project's active profile" \
         renv-cache-copy-lockfile --project renv-cache-unified --directory "$destination"
     check "copy writes exact snapshot bytes to the profile" cmp -s "$source_lock" "$lockfile"
+    check "copy honours the caller's umask" bash -c 'test "$(stat -c %a "$1")" = 600' _ "$lockfile"
     check "copy leaves a profile project's root lockfile and startup absent" bash -c \
         'test ! -e "$1/renv.lock" && test ! -e "$1/.Rprofile"' _ "$destination"
 
@@ -150,6 +152,19 @@ check "exported build snapshot is valid" Rscript -e 'lock <- renv::lockfile_read
     check "explicit overwrite writes the selected snapshot to the profile" \
         renv-cache-copy-lockfile --directory "$destination" --overwrite
     check "overwrite copies exact snapshot bytes" cmp -s "$source_lock" "$lockfile"
+
+    ln -s "$lockfile" explicit.lock
+    check "explicit overwrite accepts a symbolic link as before" renv-cache-copy-lockfile --overwrite explicit.lock
+    check "explicit overwrite preserves the link and copies exact bytes" bash -c \
+        'test -L explicit.lock && cmp -s "$1" explicit.lock' _ "$source_lock"
+
+    mkdir "$fixture/copy fault"
+    if (ulimit -f 0; renv-cache-copy-lockfile "$fixture/copy fault/renv.lock" >/dev/null 2>&1); then
+        echo "[ERROR] Snapshot copy succeeded despite a zero file-size limit"
+        exit 1
+    fi
+    check "failed copy leaves the destination and staging absent" bash -c \
+        'test -z "$(find "$1" -mindepth 1 -print -quit)"' _ "$fixture/copy fault"
     check "copy preserves the source snapshot, decoy lockfile and user settings" sha256sum -c input.sha256
 )
 
