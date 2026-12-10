@@ -426,7 +426,7 @@ restore() {
                                        prefer_cache = force, details = TRUE),
                 error = function(e) stop('renvvv operation failed: ', conditionMessage(e), call. = FALSE))
             # Before an update, a partial restore is expected and is not the final state.
-            if (!renv_cache_summary(result, hint = !force) && '$UPDATE' != 'true') quit(status = 2L)
+            if (!renv_cache_summary(result, hint = !force, substitutions = force) && '$UPDATE' != 'true') quit(status = 2L)
         "
 
     fi

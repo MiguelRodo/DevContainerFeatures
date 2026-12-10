@@ -72,7 +72,9 @@ loadability) and reporting are renvvv's; see `?renvvv::renvvv_restore`,
 
 Exit status (restore and `--update`): 0 when renvvv reports `complete`, 2 when
 it is `partial` or `failed`, 1 for configuration or provisioning errors. With
-`--restore --update`, the update's result decides the status. The CLI prints a summary,
+`--restore --update`, the update's result decides the status. With
+`--force-cache-version`, renvvv reports cached substitutions as `partial`
+(not at the locked versions); the CLI exits 0 when they are the only deviations. The CLI prints a summary,
 the cache and target-library totals and the non-exact packages as `pkg=state`.
 Lockfiles outside renvvv's staged scope (for example GitHub or Bioconductor
 records) use renvvv's standard restore; `--relaxed` then fails. Neither mode

@@ -126,7 +126,8 @@ renv_cache_pak_dir <- function() {
 }
 
 # Report a renvvv details result in the feature's CLI format; TRUE only when complete.
-renv_cache_summary <- function(result, hint = FALSE) {
+# `substitutions`: requested cache substitutions (--force-cache-version) count as success.
+renv_cache_summary <- function(result, hint = FALSE, substitutions = FALSE) {
     if (!is.list(result))
         stop("renvvv returned no provisioning details.", call. = FALSE)
     rows <- result$packages
@@ -162,10 +163,12 @@ renv_cache_summary <- function(result, hint = FALSE) {
     if (length(recovery$publication))
         message("[INFO] Target library: ", counts(recovery$publication), "; namespaces: ", counts(recovery$loadability))
     unresolved <- states[states != "exact"]
-    complete <- identical(result$status, "complete")
+    complete <- identical(result$status, "complete") ||
+        (substitutions && identical(result$status, "partial") && length(unresolved) &&
+         all(startsWith(unresolved, "cached@")))
     if (length(unresolved) || !complete) {
         message("[WARN] ", if (identical(result$operation, "prewarm")) "Cache deviations: "
-                else if (complete) "Not at the locked versions: "
+                else if (complete) "Cached substitutions (lockfile unchanged): "
                 else paste0("Partial ", result$operation, "; unresolved: "),
                 paste(names(unresolved), unresolved, sep = "=", collapse = "; "))
         if (hint && !complete)
