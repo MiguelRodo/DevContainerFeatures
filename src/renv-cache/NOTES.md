@@ -170,8 +170,9 @@ setting and existing administrator configuration take precedence.
 `setRLibPaths=false` removes the site default, so launch ordinary R with
 `RENV_BOOTSTRAP_TARBALL=/usr/local/share/renv-cache/bootstrap` when needed.
 
-If a CRAN pin was absent from the build, the CLI can retrieve its exact
-version online. For other sources or offline workspaces with an unbaked pin,
+If a CRAN pin was absent from the build, the CLI copies a matching site
+installation into the project library or retrieves the exact version online.
+For other sources or offline workspaces with an unavailable pin,
 use the project's normal activation with an exact archive supplied through
 `RENV_BOOTSTRAP_TARBALL`, or rebuild with the relevant CRAN pin supplied.
 The build reports unsupported or unavailable archives by version.

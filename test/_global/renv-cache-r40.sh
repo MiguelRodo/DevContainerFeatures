@@ -225,7 +225,9 @@ if renv-cache-restore --restore > output 2>&1; then
     echo "Restore unexpectedly succeeded with failed activation" >&2
     exit 1
 fi
-grep -q 'Linked pinned renv' output
+grep -q 'Seeded pinned renv' output
+test -d "$bad_lib/renv"
+test ! -L "$bad_lib/renv"
 if grep -Eq 'Checking renvvv|Installing gitcreds|Restore requested|Project activated' output; then
     cat output >&2
     exit 1

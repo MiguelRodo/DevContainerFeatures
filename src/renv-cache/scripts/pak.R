@@ -89,8 +89,17 @@ renv_cache_sync_pin <- function(lib, target, record) {
         message("[INFO] Installing pinned renv ", target, " from ", archive, ".")
         utils::install.packages(archive, lib = lib, repos = NULL, type = "source")
     } else if (identical(bootstrap, baked) && utils::packageVersion("renv", lib.loc = dirname(paths[["renv"]])) == target &&
-               !file.exists(path) && file.symlink(paths[["renv"]], path)) {
-        message("[INFO] Linked pinned renv ", target, " from the image into ", lib, ".")
+               !file.exists(path) && is.na(Sys.readlink(path))) {
+        stage <- tempfile(".renv-pin-", tmpdir = lib)
+        if (!dir.create(stage)) stop("Cannot stage pinned renv in ", lib, ".", call. = FALSE)
+        on.exit(unlink(stage, recursive = TRUE), add = TRUE)
+        if (!isTRUE(file.copy(paths[["renv"]], stage, recursive = TRUE)))
+            stop("Cannot copy the image renv into ", lib, ".", call. = FALSE)
+        # Publish the copy atomically so the project pin survives an image rebuild.
+        if (!suppressWarnings(file.rename(file.path(stage, "renv"), path)) &&
+            !file.exists(file.path(path, "DESCRIPTION")))
+            stop("Cannot publish pinned renv in ", lib, ".", call. = FALSE)
+        message("[INFO] Seeded pinned renv ", target, " from the image into ", lib, ".")
     } else {
         renv_cache_load_tool("remotes", paths)
         message("[INFO] No baked archive for renv ", target, "; attempting the exact CRAN version.")
