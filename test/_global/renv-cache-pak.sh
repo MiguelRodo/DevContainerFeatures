@@ -99,7 +99,7 @@ check "build prewarmed all fixture packages" bash -c '
 offline renv-cache-restore --restore --pak --dev-renv > warm.log 2>&1 || { cat warm.log; exit 1; }
 cat warm.log
 check "warm restore selected the pinned provisioning revision" grep -Fq "$revision" warm.log
-check "warm restore selected pak" grep -Fq "pak requested with renv 1.3.1.9000 and pak " warm.log
+check "warm restore selected pak" grep -Fq "; backend pak; renv 1.3.1.9000 and pak " warm.log
 assert_image_packages
 assert_workspace
 

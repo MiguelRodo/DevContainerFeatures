@@ -86,23 +86,6 @@ check "renv is installed" Rscript -e "if (!requireNamespace('renv', quietly = TR
     check "site defaults are unchanged" cmp -s "$site" "$fixture/site.before"
 )
 
-check "pak selection reports unsupported and unavailable backends" Rscript -e '
-  source("/usr/local/share/renv-cache/pak.R")
-  stopifnot(
-    grepl("configuration API", renv_cache_pak_reason(NULL, "0.16.0", "1.0.0", FALSE)),
-    grepl("renv is older", renv_cache_pak_reason(function() TRUE, "1.0.0", "1.0.0", FALSE)),
-    grepl("lacks pak cache", renv_cache_pak_reason(function() TRUE, "1.3.1", "0.11.2", FALSE)),
-    grepl("unavailable", renv_cache_pak_reason(function() TRUE, "1.3.1.9000", NA_character_, TRUE)),
-    grepl("pak 0.8.0", renv_cache_pak_reason(function() TRUE, "1.3.1.9000", "0.8.0", TRUE)),
-    is.null(renv_cache_pak_reason(function() TRUE, "1.3.1.9000", "0.9.0", TRUE))
-  )
-  options(renv.config.pak.enabled = TRUE)
-  Sys.setenv(RENV_CONFIG_PAK_ENABLED = "TRUE")
-  renv_cache_select_backend(FALSE)
-  stopifnot(identical(getOption("renv.config.pak.enabled"), FALSE),
-            identical(Sys.getenv("RENV_CONFIG_PAK_ENABLED"), "FALSE"))
-'
-
 cat > /tmp/renv-cache-lockfile-test.R <<'EOF'
 source("/usr/local/share/renv-cache/lockfile.R")
 
@@ -128,59 +111,6 @@ stopifnot(
 renv::lockfile_write(exclude_result$lockfile, exclude_lock)
 stopifnot(identical(names(renv::lockfile_read(exclude_lock)$Packages), "keep"))
 
-force_lock <- tempfile(fileext = ".lock")
-writeLines(c(
-  "{",
-  "  \"R\": {\"Version\": \"4.4.0\", \"Repositories\": [{\"Name\": \"CRAN\", \"URL\": \"https://cloud.r-project.org\"}]},",
-  "  \"Packages\": {",
-  "    \"renv\": {\"Package\": \"renv\", \"Version\": \"1.0.0\", \"Source\": \"Repository\", \"Repository\": \"CRAN\"},",
-  "    \"cached\": {\"Package\": \"cached\", \"Version\": \"1.0.0\", \"Source\": \"Repository\", \"Repository\": \"CRAN\", \"Hash\": \"old\"},",
-  "    \"present\": {\"Package\": \"present\", \"Version\": \"1.0.0\", \"Source\": \"CRAN\", \"Hash\": \"present-old\"},",
-  "    \"githubpkg\": {\"Package\": \"githubpkg\", \"Version\": \"1.0.0\", \"Source\": \"GitHub\", \"RemoteUsername\": \"example\", \"RemoteRepo\": \"githubpkg\", \"Hash\": \"github-old\"}",
-  "  }",
-  "}"
-), force_lock)
-
-cache_path <- tempfile("renv-cache-")
-dir.create(file.path(cache_path, "renv", "2.0.0", "hash-renv"), recursive = TRUE)
-dir.create(file.path(cache_path, "cached", "1.5.0", "hash-15"), recursive = TRUE)
-dir.create(file.path(cache_path, "cached", "2.0.0", "hash-20"), recursive = TRUE)
-dir.create(file.path(cache_path, "present", "1.0.0", "present-hash"), recursive = TRUE)
-dir.create(file.path(cache_path, "present", "2.0.0", "present-newer"), recursive = TRUE)
-dir.create(file.path(cache_path, "githubpkg", "3.0.0", "github-newer"), recursive = TRUE)
-
-force_result <- renv_cache_force_cached_versions(renv::lockfile_read(force_lock), cache_path)
-stopifnot(
-  isTRUE(force_result$changed),
-  identical(force_result$lockfile$Packages$renv$Version, "1.0.0"),
-  identical(force_result$lockfile$Packages$cached$Version, "2.0.0"),
-  identical(force_result$lockfile$Packages$cached$Hash, "hash-20"),
-  identical(force_result$lockfile$Packages$present$Version, "1.0.0"),
-  identical(force_result$lockfile$Packages$present$Hash, "present-old"),
-  identical(force_result$lockfile$Packages$githubpkg$Version, "1.0.0"),
-  identical(force_result$lockfile$Packages$githubpkg$Hash, "github-old")
-)
-renv::lockfile_write(force_result$lockfile, force_lock)
-force_roundtrip <- renv::lockfile_read(force_lock)
-stopifnot(
-  identical(force_roundtrip$Packages$cached$Version, "2.0.0"),
-  identical(force_roundtrip$Packages$cached$Hash, "hash-20")
-)
-
-# Multi-path cache support (colon-separated RENV_PATHS_CACHE)
-cache_path_2 <- tempfile("renv-cache-second-")
-dir.create(file.path(cache_path_2, "cached", "2.5.0", "hash-25"), recursive = TRUE)
-multi_lock_data <- force_roundtrip
-multi_lock_data$Packages$cached$Version <- "1.0.0"
-multi_result <- renv_cache_force_cached_versions(
-  multi_lock_data,
-  c(cache_path, cache_path_2)
-)
-stopifnot(
-  isTRUE(multi_result$changed),
-  identical(multi_result$lockfile$Packages$cached$Version, "2.5.0"),
-  identical(multi_result$lockfile$Packages$cached$Hash, "hash-25")
-)
 EOF
 
 check "lockfile transformations use public renv round-trips" Rscript /tmp/renv-cache-lockfile-test.R

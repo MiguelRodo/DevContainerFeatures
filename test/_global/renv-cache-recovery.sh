@@ -69,7 +69,7 @@ status=0
 recover --recover-split-depth 0 > seeded.log 2>&1 || status=$?
 cat seeded.log
 check "the inconsistent lockfile is partial with an existing library" test "$status" -eq 2
-check "depth zero uses only the first pak batch" test "$(grep -c '^\[INFO\] Recovery pak:' seeded.log)" -eq 1
+check "depth zero uses only the first pak batch" test "$(grep -c 'Recovery pak (' seeded.log)" -eq 1
 check "recovery preserves the conflicting lockfile in the seeded project" cmp -s renv.lock original.lock
 check "recovery retains the working dependency and installs unrelated packages" Rscript --no-init-file -e '
     lib <- renv::paths$library()
@@ -126,10 +126,10 @@ Rscript --no-init-file -e '
     lock$R$Repositories <- c(CRAN = "relative-path")
     renv::lockfile_write(lock, "renv.lock")'
 status=0
-recover > invalid-config.log 2>&1 || status=$?
-check "an invalid repository is fatal, not a partial restore" test "$status" -eq 1
+renv-cache-restore --restore --relaxed > invalid-config.log 2>&1 || status=$?
+check "an invalid repository is fatal for relaxed restore, not a partial restore" test "$status" -eq 1
 check "invalid configuration fails before attempting installation" \
-    grep -Fq 'requires one named repository' invalid-config.log
+    grep -Fq 'relaxed restore is unavailable' invalid-config.log
 
 status=0
 recover --recover-split-depth 4 > invalid-depth.log 2>&1 || status=$?
@@ -137,12 +137,12 @@ check "a depth above the per-branch cap is rejected" test "$status" -eq 1
 check "the CLI reports the supported split depth range" grep -Fq 'integer from 0 to 3' invalid-depth.log
 
 cp original.lock renv.lock
-guard="$(Rscript --no-init-file -e 'cat(file.path(renv::paths$library(), ".renv-cache-recovery"))')"
+guard="$(Rscript --no-init-file -e 'cat(file.path(renv::paths$library(), ".renvvv-recovery"))')"
 mkdir -- "$guard"
 status=0
 recover > locked.log 2>&1 || status=$?
 check "an unavailable publication lock is fatal" test "$status" -eq 1
-check "recovery reports the library lock failure" grep -Fq 'Cannot lock the project library' locked.log
+check "recovery reports the library lock failure" grep -Fq 'Cannot lock the target library' locked.log
 rmdir -- "$guard"
 
 Rscript --no-init-file -e '
@@ -164,7 +164,7 @@ renv-cache-restore --restore --relaxed > substituted.log 2>&1 || status=$?
 check "a cached substitute is not exact success" test "$status" -eq 2
 check "the CLI identifies the substituted version" grep -Fq 'dcABefore=different@1.0.0' substituted.log
 check "a usable same-source substitute needs no repository attempt" bash -c \
-    '! grep -Eq "^\[INFO\] (Recovery|Relaxed) (pak|native renv):" "$1"' _ substituted.log
+    '! grep -Eq "(Recovery|Relaxed) (pak|native renv)" "$1"' _ substituted.log
 check "the substitute actually runs offline without changing the lock" Rscript --no-init-file -e '
     .libPaths(renv::paths$library())
     stopifnot(dcABefore::fixture() == "1.0.0", renv::lockfile_read("renv.lock")$Packages$dcABefore$Version == "9.0.0")'
@@ -215,45 +215,15 @@ check "cache entries are reported without counting them as usable builds" grep -
     "$root/policy-skip/policy.log"
 check "no namespace probe executed the wrong-origin dependency" \
     bash -c '! grep -Fq wrong-probe-origin "$1" 2>/dev/null' _ "$probe_marker"
-both() { grep -Fq "$1" "$root/policy-permissive/policy.log" && grep -Fq "$1" "$root/policy-skip/policy.log"; }
-check "a compatible substitution is linked under both policies" both \
-    '[INFO] Target dcABefore: publication=installed; version=1.0.0 (locked 9.0.0); origin=verified; dependency-origins=verified; dependencies=compatible; loadability=loadable; cached=1.0.0'
-check "a missing identity is distinct from a skipped candidate" both \
-    '[INFO] Target dcMissing: publication=missing; version=none (locked 1.0.0); origin=n/a; dependency-origins=n/a; dependencies=missing; loadability=not-installed; cached=none'
-check "the pre-existing incompatible entry is retained" both \
-    '[INFO] Target dcLeft: publication=retained; version=1.0.0 (locked 1.0.0); origin=verified; dependency-origins=verified; dependencies=incompatible; loadability=unloadable'
-check "the incompatibility names the dependency, constraint, target and cached variant" both \
-    '[WARN]   dcLeft@1.0.0 requires dcDep == 1.0.0: target has 2.0.0; same-origin cached versions satisfying it: 1.0.0'
-check "the wrong-origin dependency is retained but never probed" both \
-    '[INFO] Target dcProbe: publication=retained; version=1.0.0 (locked 1.0.0); origin=unverified; dependency-origins=verified; dependencies=compatible; loadability=unverified'
-check "a root over a wrong-origin dependency is not published as compatible" both \
-    '[INFO] Target dcProbeUser: publication=skipped; version=1.0.0 (locked 1.0.0); origin=verified; dependency-origins=unverified; dependencies=unverified; loadability=not-installed'
-check "the unverified dependency origin is named" both \
-    '[WARN]   dcProbeUser@1.0.0 requires dcProbe >= 1.0.0: target 1.0.0 has an unverified origin'
-check "a LinkingTo conflict does not mask an unverified imported origin" both \
-    '[INFO] Target dcMixed: publication=retained; version=1.0.0 (locked 1.0.0); origin=verified; dependency-origins=unverified; dependencies=incompatible; loadability=unverified'
-check "the masked case names both the version conflict and the origin" bash -c \
-    'for f in "$@"; do grep -Fq "[WARN]   dcMixed@1.0.0 requires dcDep == 1.0.0: target has 2.0.0" "$f" &&
-     grep -Fq "[WARN]   dcMixed@1.0.0 requires dcProbe >= 1.0.0: target 1.0.0 has an unverified origin" "$f" &&
-     grep -Fq "dcMixed=unverified" "$f" || exit 1; done' _ "$root/policy-permissive/policy.log" "$root/policy-skip/policy.log"
-check "permissive publishes the LinkingTo-only mismatch, which still loads" grep -Fq \
-    '[INFO] Target dcLinker: publication=installed; version=1.0.0 (locked 1.0.0); origin=verified; dependency-origins=verified; dependencies=incompatible; loadability=loadable' \
-    "$root/policy-permissive/policy.log"
-check "permissive publishes the transitive mismatch as unloadable" grep -Fq \
-    '[INFO] Target dcLeftUser: publication=installed; version=1.0.0 (locked 1.0.0); origin=verified; dependency-origins=verified; dependencies=incompatible; loadability=unloadable' \
-    "$root/policy-permissive/policy.log"
-check "skip-incompatible reports the cached LinkingTo candidate as skipped" grep -Fq \
-    '[INFO] Target dcLinker: publication=skipped; version=1.0.0 (locked 1.0.0); origin=verified; dependency-origins=verified; dependencies=incompatible; loadability=not-installed' \
-    "$root/policy-skip/policy.log"
-check "skip-incompatible reports the transitive candidate as skipped" grep -Fq \
-    '[INFO] Target dcLeftUser: publication=skipped; version=1.0.0 (locked 1.0.0); origin=verified; dependency-origins=verified; dependencies=incompatible; loadability=not-installed' \
-    "$root/policy-skip/policy.log"
+# Per-target evidence and messages are renvvv's (tested there); check the feature-level totals.
 check "permissive counts" grep -Fxq \
-    '[INFO] Target library: 8/10 installed (7 at locked versions; 5 newly published; 3 retained). Dependencies of installed: 4 compatible, 4 incompatible, 0 unverified; 1 with unverified dependency origins. Namespaces: 4 loadable, 2 unloadable, 2 not probed. Not installed: 1 cached candidate(s) skipped, 1 without a candidate.' \
+    '[INFO] Target library: installed=5, replaced=0, retained=3, skipped=1, missing=1; namespaces: loadable=4, unloadable=2, unverified=2, not-installed=2' \
     "$root/policy-permissive/policy.log"
 check "skip-incompatible counts" grep -Fxq \
-    '[INFO] Target library: 6/10 installed (5 at locked versions; 3 newly published; 3 retained). Dependencies of installed: 4 compatible, 2 incompatible, 0 unverified; 1 with unverified dependency origins. Namespaces: 3 loadable, 1 unloadable, 2 not probed. Not installed: 3 cached candidate(s) skipped, 1 without a candidate.' \
+    '[INFO] Target library: installed=3, replaced=0, retained=3, skipped=3, missing=1; namespaces: loadable=3, unloadable=1, unverified=2, not-installed=4' \
     "$root/policy-skip/policy.log"
+check "the masked case reports the unverified origin" bash -c \
+    'for f in "$@"; do grep -Fq "dcMixed=unverified" "$f" || exit 1; done' _ "$root/policy-permissive/policy.log" "$root/policy-skip/policy.log"
 for policy in permissive skip; do
     cd "$root/policy-$policy"
     check "$policy project links and real loads" env POLICY="$policy" Rscript --no-init-file -e '

@@ -45,6 +45,16 @@ LOCKFILE_DIR="${LOCKFILEDIR:-"/usr/local/share/renv-cache/lockfiles"}"
 DEBUG_RENV="${DEBUGRENV:-false}"
 CREATE_UNIFIED_LOCKFILE="${CREATEUNIFIEDLOCKFILE:-auto}"
 PURGE_POST_UNIFICATION="${PURGEPOSTUNIFICATION:-none}"
+# renvvv backend policy: usePak requests pak where renv/pak support the cache, else native.
+# pakRecovery requires pak (renvvv errors if it is unusable) for the prewarm.
+BACKEND=native
+if [ "$USE_PAK" = "true" ]; then
+    BACKEND=auto
+fi
+PREWARM_BACKEND="$BACKEND"
+if [ "$PAK_RECOVERY" = "true" ]; then
+    PREWARM_BACKEND=pak
+fi
 
 # Validate LOCKFILE_DIR for security
 if [ -n "$LOCKFILE_DIR" ]; then
@@ -201,7 +211,11 @@ run_rscript() {
     if [ "$phase" = "provision" ] && [ "$use_pak" = "false" ]; then
         echo "[INFO] Native backend selected for image provisioning."
     fi
-    su "${USERNAME}" -c "$build_paths GITHUB_PAT=\"${GITHUB_PAT}\" Rscript $startup -e \"source('/usr/local/share/renv-cache/pak.R'); $load_dev renv_cache_select_backend('${pak_enabled}' == 'TRUE'); options(repos = c(CRAN = '${CRAN_MIRROR}')); ${r_code}\""
+    # Never call an renvvv older than the feature's floor (see renv_cache_renvvv in pak.R).
+    case "$r_code" in
+        *renvvv::*) load_dev="$load_dev renv_cache_require_renvvv();" ;;
+    esac
+    su "${USERNAME}" -c "$build_paths GITHUB_PAT=\"${GITHUB_PAT}\" Rscript $startup -e \"source('/usr/local/share/renv-cache/pak.R'); $load_dev renv_cache_pak_dir(); options(repos = c(CRAN = '${CRAN_MIRROR}')); ${r_code}\""
 }
 
 install_dev_provisioning_renv() {
@@ -256,10 +270,10 @@ setup_pak() {
         echo "[INFO] Installing pak package manager..."
         for i in 1 2 3; do
             if run_rscript "
-                if (requireNamespace('pak', quietly = TRUE) && packageVersion('pak') >= numeric_version('0.9.0')) quit(status = 0)
+                if (requireNamespace('pak', quietly = TRUE) && packageVersion('pak') >= numeric_version('0.11.2')) quit(status = 0)
                 message('[INFO] Attempt $i to install pak...')
                 tryCatch(
-                    { renvvv::renvvv_install('pak'); quit(status = if (requireNamespace('pak', quietly = TRUE) && packageVersion('pak') >= numeric_version('0.9.0')) 0L else 1L) },
+                    { renvvv::renvvv_install('pak'); quit(status = if (requireNamespace('pak', quietly = TRUE) && packageVersion('pak') >= numeric_version('0.11.2')) 0L else 1L) },
                     error = function(e) { message('[WARN] Failed to install pak: ', e\\\$message); quit(status = 1L) }
                 )
             " false; then
@@ -267,7 +281,7 @@ setup_pak() {
             fi
             sleep 1
         done
-        if [ "$i" = 3 ] && ! run_rscript "quit(status = if (requireNamespace('pak', quietly = TRUE) && packageVersion('pak') >= numeric_version('0.9.0')) 0L else 1L)" false; then
+        if [ "$i" = 3 ] && ! run_rscript "quit(status = if (requireNamespace('pak', quietly = TRUE) && packageVersion('pak') >= numeric_version('0.11.2')) 0L else 1L)" false; then
             echo "[WARN] pak installation failed after three attempts; provisioning will use native renv."
         fi
     fi
@@ -371,26 +385,14 @@ process_lockfile_dir() {
     setup_pak
 
     # Construct the robust renvvv command based on feature options
-    if [ "$PAK_RECOVERY" = "true" ]; then
-        R_CMD="$RECOVERY_SETUP renv_cache_prewarm(split_depth = $PAK_RECOVERY_SPLIT_DEPTH)"
-    elif [ "$RESTORE" = "true" ] && [ "$UPDATE" = "true" ]; then
-        R_CMD="renvvv::renvvv_restore_and_update(skip = $PROVISIONING_SKIP)"
+    # Restore-only builds prewarm the cache in disposable libraries (renvvv decides staged vs standard).
+    if [ "$RESTORE" = "true" ] && [ "$UPDATE" = "true" ]; then
+        R_CMD="renvvv::renvvv_restore_and_update(skip = $PROVISIONING_SKIP, backend = '$BACKEND')"
     elif [ "$UPDATE" = "true" ]; then
-        R_CMD="renvvv::renvvv_update(skip = $PROVISIONING_SKIP)"
-    elif [ "$RESTORE" = "true" ] && [ -z "$PKG_EXCLUDE" ] && [ "$PURGE_POST_UNIFICATION" = "none" ]; then
-        R_CMD="
-            source('/usr/local/share/renv-cache/recovery.R')
-            if (renv_cache_repository_lock(renv::lockfile_read('renv.lock')) &&
-                all(c('strict', 'retry') %in% names(formals(renv::restore))) &&
-                renv::config\\\$cache.enabled() && renv::settings\\\$use.cache()) {
-                renv_cache_prewarm('renv.lock', split_depth = $PAK_RECOVERY_SPLIT_DEPTH,
-                                   use_pak = isTRUE(renv::config\\\$pak.enabled()))
-            } else {
-                message('[INFO] Using legacy prewarming for this lockfile, cache setting or renv version; no version substitutions.')
-                renvvv::renvvv_restore(skip = $PROVISIONING_SKIP)
-            }"
+        R_CMD="renvvv::renvvv_update(skip = $PROVISIONING_SKIP, backend = '$BACKEND')"
     elif [ "$RESTORE" = "true" ]; then
-        R_CMD="renvvv::renvvv_restore(skip = $PROVISIONING_SKIP)"
+        R_CMD="renv_cache_summary(renvvv::renvvv_prewarm('renv.lock', backend = '$PREWARM_BACKEND',
+                                                         split_depth = $PAK_RECOVERY_SPLIT_DEPTH))"
     else
         R_CMD="message('Neither restore nor update selected; skipping.')"
     fi
@@ -553,11 +555,7 @@ mkdir -p /usr/local/share/renv-cache
 cp scripts/lockfile.R /usr/local/share/renv-cache/lockfile.R
 chmod 644 /usr/local/share/renv-cache/lockfile.R
 install -m 0644 scripts/check-paths.R /usr/local/share/renv-cache/check-paths.R
-install -m 644 scripts/recovery.R /usr/local/share/renv-cache/recovery.R
-RECOVERY_SETUP="
-    if (!renv::config\\\$pak.enabled()) stop('Pak recovery requires compatible cache-aware renv and pak.')
-    source('/usr/local/share/renv-cache/recovery.R')
-"
+rm -f /usr/local/share/renv-cache/recovery.R
 
 # 1. Fetch Dynamic Repositories (Downloads renv.lock directly via GitHub API)
 if [ -n "$REPOSITORIES" ]; then
@@ -658,7 +656,7 @@ if [ -n "$PKG" ]; then
     run_rscript "
         pkgs <- trimws(unlist(strsplit('${PKG}', ',')))
         pkgs <- setdiff(pkgs, $PROVISIONING_SKIP)
-        try(renvvv::renvvv_install(pkgs, prefer_binaries = FALSE))
+        try(renvvv::renvvv_install(pkgs, prefer_binaries = FALSE, backend = '$BACKEND'))
     " "$USE_PAK" provision
 
     popd > /dev/null
@@ -710,18 +708,15 @@ if [ "$CREATE_UNIFIED_LOCKFILE" = "true" ]; then
         }
     "
 
-    # 4b. Iteratively copy lockfiles and safely accumulate their packages (clean = FALSE)
+    # 4b. Accumulate each lockfile into the unified library (restores never clean by default)
     if [ -f /tmp/renv_lockfiles_to_combine.txt ]; then
         while IFS= read -r lf; do
             if [ -f "$lf" ]; then
                 echo "[INFO] Accumulating dependencies from $lf..."
                 cp "$lf" renv.lock
                 chown "${USERNAME}:${USERNAME}" renv.lock
-                if [ "$PAK_RECOVERY" = "true" ]; then
-                    run_rscript "$RECOVERY_SETUP renv_cache_recover(split_depth = $PAK_RECOVERY_SPLIT_DEPTH)" "$USE_PAK" provision
-                else
-                    run_rscript "renvvv::renvvv_restore(skip = $PROVISIONING_SKIP, args_restore = list(clean = FALSE))" "$USE_PAK" provision
-                fi
+                run_rscript "renvvv::renvvv_restore(skip = $PROVISIONING_SKIP, backend = '$PREWARM_BACKEND',
+                                                    split_depth = $PAK_RECOVERY_SPLIT_DEPTH)" "$USE_PAK" provision
             fi
         done < /tmp/renv_lockfiles_to_combine.txt
     fi
@@ -732,7 +727,7 @@ if [ "$CREATE_UNIFIED_LOCKFILE" = "true" ]; then
         run_rscript "
             pkgs <- trimws(unlist(strsplit('${PKG}', ',')))
             pkgs <- setdiff(pkgs, $PROVISIONING_SKIP)
-            try(renvvv::renvvv_install(pkgs, prefer_binaries = FALSE))
+            try(renvvv::renvvv_install(pkgs, prefer_binaries = FALSE, backend = '$BACKEND'))
         " "$USE_PAK" provision
     fi
 
@@ -751,7 +746,7 @@ if [ "$CREATE_UNIFIED_LOCKFILE" = "true" ]; then
     # 4e. Apply updates and take updated snapshot
     if [ "$UPDATE" = "true" ]; then
         echo "[INFO] Updating unified project..."
-        run_rscript "renvvv::renvvv_update(skip = $PROVISIONING_SKIP)" "$USE_PAK" provision
+        run_rscript "renvvv::renvvv_update(skip = $PROVISIONING_SKIP, backend = '$BACKEND')" "$USE_PAK" provision
         
         echo "[INFO] Taking unified UPDATE snapshot..."
         DIR_UNIFIED_LOCKFILE_UPDATE="/usr/local/share/renv-cache/lockfiles/_unified/update"
@@ -769,150 +764,17 @@ if [ "$CREATE_UNIFIED_LOCKFILE" = "true" ]; then
     if [ "$PURGE_POST_UNIFICATION" != "none" ]; then
         echo "[INFO] Purging global cache using strategy: ${PURGE_POST_UNIFICATION}..."
         run_rscript "
-            cache_path <- renv::paths\\\$cache()
-            if (!dir.exists(cache_path)) {
-                message('[INFO] No renv cache found at ', cache_path, '; skipping purge.')
-                quit(status = 0)
-            }
-
-            keep_pkgs <- list()
-            add_to_keep <- function(lf) {
-                if (file.exists(lf)) {
-                    lf_data <- tryCatch(renv::lockfile_read(lf), error = function(e) NULL)
-                    if (!is.null(lf_data\\\$Packages)) {
-                        for (pkg in names(lf_data\\\$Packages)) {
-                            ver <- lf_data\\\$Packages[[pkg]]\\\$Version
-                            keep_pkgs[[pkg]] <<- unique(c(keep_pkgs[[pkg]], ver))
-                        }
-                    }
-                }
-            }
-
-            purge_strategy <- '${PURGE_POST_UNIFICATION}'
-            update <- '${UPDATE}'
-
-            if (purge_strategy == 'keep-both') {
-                if (update == 'true') {
-                    message('[INFO] Purging, keeping both the restore- and update-based unified lockfile packages.')
-                    add_to_keep('/usr/local/share/renv-cache/lockfiles/_unified/restore/renv.lock')
-                    add_to_keep('/usr/local/share/renv-cache/lockfiles/_unified/update/renv.lock')
-                } else {
-                    message('[INFO] Purging, keeping the restore-based unified lockfile packages only (update is false).')
-                    add_to_keep('/usr/local/share/renv-cache/lockfiles/_unified/restore/renv.lock')
-                }
-            }
-            if (purge_strategy == 'keep-one') {
-                if (update == 'true') {
-                    message('[INFO] Purging, keeping the update-based unified lockfile packages only.')
-                    add_to_keep('/usr/local/share/renv-cache/lockfiles/_unified/update/renv.lock')
-                } else {
-                    message('[INFO] Purging, keeping the restore-based unified lockfile packages only (update is false).')
-                    add_to_keep('/usr/local/share/renv-cache/lockfiles/_unified/restore/renv.lock')
-                }
-            }
-
-            core_tools <- c('renv', 'renvvv', 'remotes', 'cli', 'jsonlite', 'yaml', 'pak')
-            desc_files <- list.files(cache_path, pattern = '^DESCRIPTION$', recursive = TRUE, full.names = TRUE)
-
-            pkg_id_purged  <- character()
-            pkg_id_kept_core     <- character()
-            pkg_id_kept_lockfile <- character()
-            pkg_id_failed  <- character()
-            pkg_id_invalid <- list()
-
-            for (desc in desc_files) {
-                result_purge <- tryCatch({
-                    dcf        <- try(read.dcf(desc))
-                    pkg_name   <- try(as.character(dcf[1, 'Package']))
-                    pkg_version <- try(as.character(dcf[1, 'Version']))
-
-                    is_valid_pkg     <- tryCatch(!is.null(pkg_name)    && length(pkg_name) == 1L    && nzchar(pkg_name)    && !is.na(pkg_name),    error = function(e) FALSE)
-                    is_valid_version <- tryCatch(!is.null(pkg_version) && length(pkg_version) == 1L && nzchar(pkg_version) && !is.na(pkg_version), error = function(e) FALSE)
-
-                    if (!is_valid_pkg || !is_valid_version) {
-                        pkg_id_invalid <<- append(pkg_id_invalid, list(list(
-                            desc_path   = desc,
-                            pkg_name    = if (is_valid_pkg)      pkg_name    else NA_character_,
-                            pkg_version = if (is_valid_version) pkg_version else NA_character_
-                        )))
-                        return(NULL)
-                    }
-
-                    pkg_id <- paste0(pkg_name, '@', pkg_version)
-
-                    if (pkg_id %in% pkg_id_purged) {
-                        return(NULL)
-                    } 
-
-                    if (pkg_name %in% core_tools) {
-                        pkg_id_kept_core <<- c(pkg_id_kept_core, pkg_id)
-                        return(NULL)
-                    } else if (pkg_name %in% names(keep_pkgs)) {
-                        target_versions <- keep_pkgs[[pkg_name]]
-                        if (!is.null(target_versions) && length(target_versions) > 0L && pkg_version %in% target_versions) {
-                            pkg_id_kept_lockfile <<- c(pkg_id_kept_lockfile, pkg_id)
-                            return(NULL)
-                        }
-                    }
-
-                    err_msg <- NULL
-                    purged <- tryCatch(
-                        { renv::purge(pkg_name, version = pkg_version, prompt = FALSE); TRUE },
-                        error = function(e) { err_msg <<- e\\\$message; FALSE }
-                    )
-
-                    if (!purged) {
-                        pkg_id_failed <<- c(pkg_id_failed, paste0(pkg_id, if (!is.null(err_msg)) paste0(' (', err_msg, ')') else ''))
-                        return(NULL)
-                    }
-
-                    pkg_id
-                }, error = function(e) NULL)
-
-                if (!is.null(result_purge) && length(result_purge) == 1L && is.character(result_purge) && nzchar(result_purge)) {
-                    pkg_id_purged <- c(pkg_id_purged, result_purge)
-                }
-            }
-
-            message('==========================================================')
-            message('PURGE SUMMARY (strategy: ', purge_strategy, ')')
-            message('==========================================================')
-            message('Total DESCRIPTION files scanned : ', length(desc_files))
-            message('Kept (core tools)               : ', length(pkg_id_kept_core))
-            message('Kept (in unified lockfile)      : ', length(pkg_id_kept_lockfile))
-            message('Purged                          : ', length(pkg_id_purged))
-            message('Failed to purge                 : ', length(pkg_id_failed))
-            message('Invalid / skipped               : ', length(pkg_id_invalid))
-
-            if (length(pkg_id_purged) > 0) {
-                message('')
-                message('--- Purged packages ---')
-                for (p in sort(pkg_id_purged)) message('  - ', p)
-            }
-
-            pkg_id_kept <- c(pkg_id_kept_core, pkg_id_kept_lockfile)
-            if (length(pkg_id_kept) > 0) {
-                message('')
-                message('--- Kept packages ---')
-                for (p in sort(pkg_id_kept)) message('  + ', p)
-            }
-
-            if (length(pkg_id_failed) > 0) {
-                message('')
-                message('--- Failed to purge ---')
-                for (p in pkg_id_failed) message('  ! ', p)
-            }
-
-            if (length(pkg_id_invalid) > 0) {
-                message('')
-                message('--- Invalid cache entries ---')
-                for (entry in pkg_id_invalid) {
-                    message('  ? ', entry\\\$desc_path,
-                            ' (name: ', if (is.na(entry\\\$pkg_name)) '<missing>' else entry\\\$pkg_name,
-                            ', version: ', if (is.na(entry\\\$pkg_version)) '<missing>' else entry\\\$pkg_version, ')')
-                }
-            }
-            message('==========================================================')
+            dir <- '/usr/local/share/renv-cache/lockfiles/_unified'
+            update <- '${UPDATE}' == 'true'
+            keep <- if (!update) 'restore' else if ('${PURGE_POST_UNIFICATION}' == 'keep-both') c('restore', 'update') else 'update'
+            message('[INFO] Purging cache entries not in the unified ', paste(keep, collapse = ' and '), ' lockfile(s).')
+            # The provisioning tools are not recorded in the unified lockfiles.
+            result <- renvvv::renvvv_cache_purge(file.path(dir, keep, 'renv.lock'), prompt = FALSE,
+                                                 keep = c('renv', 'renvvv', 'remotes', 'cli', 'jsonlite', 'yaml', 'pak'))
+            counts <- table(factor(result\\\$status, c('kept', 'purged', 'failed')))
+            message('[INFO] Cache purge: ', paste(names(counts), counts, sep = '=', collapse = ', '))
+            for (i in which(result\\\$status == 'failed'))
+                message('[WARN] Failed to purge ', result\\\$package[i], '@', result\\\$version[i], ': ', result\\\$error[i])
         "
     fi
 

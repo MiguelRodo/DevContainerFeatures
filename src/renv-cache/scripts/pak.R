@@ -1,28 +1,45 @@
-renv_cache_install_renvvv <- function(keep_existing = FALSE) {
-    installed <- find.package("renvvv", quiet = TRUE)
-    if (length(installed) && (keep_existing || utils::packageVersion("renvvv") == "0.7.0") &&
-        requireNamespace("renvvv", quietly = TRUE))
-        return(invisible())
-    if (!requireNamespace("cli", quietly = TRUE))
-        utils::install.packages("cli", repos = "https://cloud.r-project.org")
-    utils::install.packages("https://github.com/MiguelRodo/renvvv/releases/download/v0.7.0/renvvv_0.7.0.tar.gz",
-                            repos = NULL, type = "source")
-    if (!requireNamespace("renvvv", quietly = TRUE) || getNamespaceVersion("renvvv") != "0.7.0")
-        stop("Unable to load the released renvvv 0.7.0 provisioner.")
+# The renvvv provisioner baked into the image (released archive). `minimum` is the
+# oldest renvvv with every API the feature calls; older installs are upgraded (or
+# the run fails), never used.
+renv_cache_renvvv <- c(version = "0.8.0", minimum = "0.8.0",
+                       url = "https://github.com/MiguelRodo/renvvv/releases/download/v0.8.0/renvvv_0.8.0.tar.gz")
+
+# Version of the renvvv that would load first, or NULL.
+renv_cache_renvvv_version <- function() {
+    if (isNamespaceLoaded("renvvv"))
+        return(package_version(getNamespaceVersion("renvvv")))
+    path <- find.package("renvvv", quiet = TRUE)
+    if (length(path)) package_version(read.dcf(file.path(path[[1L]], "DESCRIPTION"), "Version")[[1L]])
 }
 
-renv_cache_pak_reason <- function(config, renv_version, pak_version, cache_support) {
-    if (!is.function(config))
-        return("renv has no pak configuration API")
-    if (is.na(renv_version) || numeric_version(renv_version) < numeric_version("1.0.3"))
-        return("renv is older than the conservative 1.0.3 minimum")
-    if (!cache_support)
-        return("this renv version lacks pak cache population and cache-first restore")
-    if (is.na(pak_version))
-        return("pak is unavailable in the active library")
-    if (numeric_version(pak_version) < numeric_version("0.9.0"))
-        return(paste0("pak ", pak_version, " is older than the conservative 0.9.0 minimum"))
-    NULL
+# Load renvvv, failing clearly if it is missing or older than the feature needs.
+renv_cache_require_renvvv <- function() {
+    minimum <- renv_cache_renvvv[["minimum"]]
+    version <- renv_cache_renvvv_version()
+    if (is.null(version))
+        stop("renvvv is not installed; rerun renv-cache-restore or rebuild the image with the renv-cache feature.", call. = FALSE)
+    if (version < minimum)
+        stop(sprintf("renvvv %s (%s) is older than %s, which renv-cache requires; rerun renv-cache-restore or rebuild the image to upgrade it.",
+                     version, find.package("renvvv"), minimum), call. = FALSE)
+    loadNamespace("renvvv")
+    invisible(version)
+}
+
+renv_cache_install_renvvv <- function(keep_existing = FALSE) {
+    pin <- renv_cache_renvvv
+    version <- renv_cache_renvvv_version()
+    if (!is.null(version) && (if (keep_existing) version >= pin[["minimum"]] else version == pin[["version"]]))
+        return(invisible(renv_cache_require_renvvv()))
+    if (!is.null(version) && version < pin[["minimum"]])
+        message(sprintf("[INFO] Upgrading renvvv %s (older than %s) to %s.", version, pin[["minimum"]], pin[["version"]]))
+    if (isNamespaceLoaded("renvvv"))
+        stop("renvvv ", version, " is already loaded; restart R to install renvvv ", pin[["version"]], ".", call. = FALSE)
+    if (!requireNamespace("cli", quietly = TRUE))
+        utils::install.packages("cli", repos = "https://cloud.r-project.org")
+    utils::install.packages(pin[["url"]], repos = NULL, type = "source")
+    if (!identical(renv_cache_renvvv_version(), package_version(pin[["version"]])))
+        stop("Unable to install the released renvvv ", pin[["version"]], " provisioner.", call. = FALSE)
+    invisible(renv_cache_require_renvvv())
 }
 
 renv_cache_pak_cache_supported <- function() {
@@ -57,7 +74,7 @@ renv_cache_load_dev <- function(isolate = FALSE, recover = FALSE, use_pak = FALS
                    normalizePath(file.path(tools_library, "renv"))) ||
         !renv_cache_pak_cache_supported())
         stop("The loaded renv does not match the pinned provisioning installation.")
-    loadNamespace("renvvv")
+    renv_cache_require_renvvv()
     loadNamespace("cli")
     if (use_pak && dir.exists(file.path(tools_library, "pak")))
         loadNamespace("pak", lib.loc = tools_library)
@@ -101,30 +118,67 @@ renv_cache_load_dev <- function(isolate = FALSE, recover = FALSE, use_pak = FALS
     message("[INFO] Isolated provisioning renv ", getNamespaceVersion("renv"), " (", revision, ")")
 }
 
-renv_cache_select_backend <- function(use_pak) {
-    enabled <- FALSE
-    if (isTRUE(use_pak)) {
-        config <- tryCatch(renv::config$pak.enabled, error = function(e) NULL)
-        renv_version <- tryCatch(as.character(getNamespaceVersion("renv")), error = function(e) NA_character_)
-        engine_library <- dirname(getNamespaceInfo(asNamespace("renv"), "path"))
-        isolated <- identical(engine_library, "/usr/local/share/renv-cache/provisioning")
-        available <- requireNamespace("pak", quietly = TRUE, lib.loc = if (isolated) engine_library)
-        if (isolated && available)
-            available <- identical(normalizePath(getNamespaceInfo(asNamespace("pak"), "path")),
-                                   normalizePath(file.path(engine_library, "pak"), mustWork = FALSE))
-        pak_version <- if (available) as.character(getNamespaceVersion("pak")) else NA_character_
-        reason <- renv_cache_pak_reason(config, renv_version, pak_version,
-                                        renv_cache_pak_cache_supported())
-        if (!is.null(reason)) {
-            message("[WARN] pak requested, but ", reason, " (renv ", renv_version, "); using native renv.")
-        } else {
-            enabled <- TRUE
-            if (is.na(Sys.getenv("PKG_CACHE_DIR", unset = NA)) && nzchar(Sys.getenv("RENV_PATHS_ROOT")))
-                Sys.setenv(PKG_CACHE_DIR = renv::paths$root("pak"))
-            message("[INFO] pak requested with renv ", renv_version, " and pak ", pak_version, "; actual invocation depends on the operation and cache hits.")
-        }
-    }
-    options(renv.config.pak.enabled = enabled)
-    Sys.setenv(RENV_CONFIG_PAK_ENABLED = if (enabled) "TRUE" else "FALSE")
-    invisible(enabled)
+# Image storage layout: keep pak's metadata cache beside renv's state.
+renv_cache_pak_dir <- function() {
+    if (is.na(Sys.getenv("PKG_CACHE_DIR", unset = NA)) && nzchar(Sys.getenv("RENV_PATHS_ROOT")))
+        Sys.setenv(PKG_CACHE_DIR = renv::paths$root("pak"))
 }
+
+# Report a renvvv details result in the feature's CLI format; TRUE only when complete.
+# `substitutions`: requested cache substitutions (--force-cache-version) count as success.
+renv_cache_summary <- function(result, hint = FALSE, substitutions = FALSE) {
+    if (!is.list(result))
+        stop("renvvv returned no provisioning details.", call. = FALSE)
+    rows <- result$packages
+    rows <- Filter(function(row) !identical(row$outcome, "skipped"), rows)
+    # Updates and init installs: renvvv's successful outcomes (see its provisioning results) are resolved.
+    by_outcome <- !result$operation %in% c("restore", "prewarm")
+    states <- vapply(rows, function(row) {
+        if (by_outcome)
+            return(if (row$outcome %in% c("installed", "updated", "already_satisfied", "already_current",
+                                          "update_unavailable", "cache_hit_exact", "cache_hit_alternative", "cache_hit_unverified")) "exact"
+                   else paste0(row$outcome, if (length(row$reason)) paste0(" (", row$reason, ")")))
+        if (!is.null(row$recovery$state)) return(row$recovery$state)
+        if (!is.null(row$state)) return(row$state)
+        # Standard (non-staged) restore rows: renvvv requires compatible dependencies in the
+        # final library as well as the version, so an exact but unusable package is unresolved.
+        dependencies <- row$usability$dependencies
+        if (!is.null(row$after) && length(dependencies) && !identical(dependencies, "compatible"))
+            return(paste0("dependencies-", dependencies))
+        if (identical(row$usability$loadability, "unloadable")) return("unloadable")
+        if (identical(row$lockfile_match, "match")) return("exact")
+        if (row$outcome %in% c("cache_hit_alternative", "cache_hit_unverified") && length(row$after$version))
+            return(paste0("cached@", row$after$version))
+        paste0(row$outcome, "/", row$lockfile_match)
+    }, "")
+    names(states) <- vapply(rows, function(row) row$package, "")
+    selected <- result$selected_backend
+    reason <- result$backend_reason
+    message("[INFO] renvvv ", getNamespaceVersion("renvvv"), " ", result$operation, ": ", result$status,
+            "; backend ", if (length(selected)) selected else "inherited",
+            if (length(reason)) paste0(" (", reason, ")"),
+            "; renv ", result$versions$renv,
+            if (length(result$versions$pak)) paste0(" and pak ", result$versions$pak), ";")
+    recovery <- result$recovery
+    counts <- function(x) paste(names(x), unlist(x), sep = "=", collapse = ", ")
+    if (length(recovery$cache))
+        message("[INFO] Cache entries (same origin, not verified builds): ", recovery$cache$identities, "/",
+                recovery$cache$total, " identities; ", recovery$cache$locked, " at locked versions.")
+    if (length(recovery$publication))
+        message("[INFO] Target library: ", counts(recovery$publication), "; namespaces: ", counts(recovery$loadability))
+    unresolved <- states[states != "exact"]
+    complete <- identical(result$status, "complete") ||
+        (substitutions && identical(result$status, "partial") && length(unresolved) &&
+         all(startsWith(unresolved, "cached@")))
+    if (length(unresolved) || !complete) {
+        message("[WARN] ", if (identical(result$operation, "prewarm")) "Cache deviations: "
+                else if (complete) "Cached substitutions (lockfile unchanged): "
+                else paste0("Partial ", result$operation, "; unresolved: "),
+                paste(names(unresolved), unresolved, sep = "=", collapse = "; "))
+        if (hint && !complete)
+            message("[INFO] For best-effort installation, use an image built with devProvisioningRenv=true ",
+                    "and compatible pak, then run renv-cache-restore --restore --relaxed.")
+    }
+    complete
+}
+
