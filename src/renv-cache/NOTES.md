@@ -17,7 +17,7 @@ At build time, the feature adds a marked block to `file.path(R.home(), "etc", "R
 
 Build provisioning uses `/renv/cache` and temporary state under `/renv/local`, independently of R startup files. It works with a staging copy of each input lockfile, not the input project's startup files. It installs the provisioner and CLI in the image and copies or generates cached lockfiles there. It does not prewarm project directories on the host. After provisioning, the baked cache is readable but not writable by non-root users.
 
-At normal startup, `R` and `Rscript` read the site file and select a user environment file. `R_ENVIRON_USER` takes precedence, followed by the working directory's `.Renviron` and then the home `.Renviron`. Assignments in the selected file can override launcher and site settings. The feature defaults `RENV_CONFIG_USER_ENVIRON` to `FALSE` so renv respects R's selection of the home user file during activation. renv still reads its root and project environment files. Set `RENV_CONFIG_USER_ENVIRON=TRUE` to have renv read the home user environment file during activation as well. `--vanilla` bypasses R's startup files. `setRLibPaths=false` removes the inherited feature-owned block and retains administrator settings and existing data.
+At normal startup, `R` and `Rscript` read the site file and select a user environment file. `R_ENVIRON_USER` takes precedence, followed by the working directory's `.Renviron` and then the home `.Renviron`. Assignments in the selected file can override launcher and site settings. The feature defaults `RENV_CONFIG_USER_ENVIRON` to `FALSE` so renv respects R's selection of the home user file during activation. renv still reads its root and project environment files. Set `RENV_CONFIG_USER_ENVIRON=TRUE` to have renv read the home user environment file during activation as well. `--vanilla` bypasses R's startup files. `setRLibPaths=false` removes the inherited feature-owned site blocks and retains administrator settings and existing data.
 
 Docker's default runtime directory belongs to the image's configured development user and lasts for the life of that container. To persist it across rebuilds, change the runtime UID, or use a read-only image, mount storage writable by the actual user at `/renv/runtime`. Do not mount over `/renv/cache`. Alternatively, configure the four `RENV_PATHS_*` values above with absolute paths to visible storage, retaining `:/renv/cache` in the cache list to use the build cache. Configure this once in devcontainer settings or the launcher's environment; no home or project file is required. A direct `RENV_PATHS_LIBRARY` overrides the library root.
 
@@ -49,7 +49,7 @@ devcontainer build --workspace-folder "$fixture" --image-name local/renv-sif-tes
 bash test/renv-cache-sif/test.sh local/renv-sif-test:latest
 ```
 
-The runner converts the exact Docker image, then exercises native provisioning with a contained home and cache-aware pak with a bound home on visible scratch. Offline executions use their own network namespace. The checks load compiled `digest` and the `R.utils` dependency chain from the baked cache, install `assertthat` into writable storage online, and restore it offline from that storage into a fresh library. The fixture seeds the exact renv pin and the native CLI's provisioning tools before each offline bootstrap. The scratch lane checks startup-file precedence in R, Rscript and the CLI. The runner checks cache links, the exact renv pin, startup and lockfile hashes, and the SIF checksum. GitHub's standard hosted scenarios exercise Docker.
+The runner converts the exact Docker image, then exercises native provisioning with a contained home and cache-aware pak with a bound home on visible scratch. Offline executions use their own network namespace. The checks load compiled `digest` and the `R.utils` dependency chain from the baked cache, install `assertthat` into writable storage online, and restore it offline from that storage into a fresh library. Native restore starts with an empty project library and uses the baked renv archive. The scratch lane activates the same exact pin in ordinary R and checks startup-file precedence in R, Rscript and the CLI. The runner checks cache links, project tool isolation, the exact renv pin, startup and lockfile hashes, and the SIF checksum. GitHub's standard hosted scenarios exercise Docker.
 
 For a compute host with Apptainer, convert the fixture image on the Docker build host and transfer the SIF. Run from the same repository revision on the compute host with writable scratch and permission to create user and network namespaces.
 
@@ -123,7 +123,10 @@ that exact version cannot be installed or is not active after activation; it
 does not fall back to the latest version. Runtime restores do not write
 snapshots into the image's build-time lockfile directory.
 Pin synchronization installs into the intended project library, never replacing
-a shared or system renv installation. Activation errors are fatal; each
+a shared or system renv installation. If the project library is empty and the
+image already has the exact stable renv, the CLI copies it from the image.
+Activation uses an existing `.Rprofile` as written and creates activation files
+for a lockfile-only project. Activation errors are fatal. Each
 restore/update process checks the loaded renv namespace, active project and
 target library before and after provisioning, including the installed package
 version and namespace path. The CLI disables renv's implicit startup
@@ -138,6 +141,73 @@ The post-provisioning checks report unexpected pin drift as an error; they
 do not undo changes to installed packages.
 Runtime commands do not snapshot or modify `_dependencies.R`; build-time
 lockfile exports remain available through `renv-cache-copy-lockfile`.
+
+### Image provisioning tools and offline activation
+
+The build installs and checks `renv`, the pinned released `renvvv`,
+`BiocManager`, `remotes`, `gitcreds`, `cli` and `jsonlite` in the normal
+R site or system library. It uses the configured CRAN mirror's R-compatible
+index to update stable renv, reuses a compatible stable image version when the
+mirror offers no usable upgrade, and uses the tested CRAN archive of 1.3.1
+when neither is available. The build reports the resolved paths and versions
+from a fresh non-root R process. A missing required tool fails the build.
+
+The build attempts to install pak for supported architectures even when native
+is selected. Native remains the default and renvvv checks pak and renv's cache
+capabilities on an explicit pak request. The opt-in development renv is built
+with the released `renvvv_provisioner()` under
+`/usr/local/share/renv-cache/provisioning`. The feature loads individual tool
+namespaces during provisioning and leaves the site's library out of project
+dependency resolution. Restore and update reuse the image tools. An older
+project copy of renvvv stays installed while the feature uses its image copy.
+
+Supplied lockfiles and their local profiles contribute exact CRAN renv source
+archives to `/usr/local/share/renv-cache/bootstrap`. The build stores each
+version once. A managed block in the image's `Rprofile.site` checks the
+effective project's pin before ordinary activation. For a recognized CRAN
+source it copies the matching archive to a private session directory and
+points `RENV_BOOTSTRAP_TARBALL` there. Stock renv can consume that copy while
+activating offline and the image archive stays available for subsequent
+sessions. The source check resolves repository labels to URLs, including a
+repository named `CRAN`. The lookup runs in a separate process to keep tool
+namespaces out of the project session.
+
+An explicit `RENV_BOOTSTRAP_TARBALL` setting and existing administrator
+configuration take precedence. `--no-site-file` and `--vanilla` bypass the
+site hook, and `setRLibPaths=false` removes it. If needed, select a disposable
+copy of the exact archive using `RENV_BOOTSTRAP_TARBALL` when bypassing the
+hook.
+
+If a CRAN pin was absent from the build, the CLI copies a matching site
+installation into the project library or retrieves the exact version online.
+For a non-CRAN pin, restore requires a matching installation already in the
+project library. The stock renv autoloader chooses a tarball by version alone,
+so set `RENV_BOOTSTRAP_TARBALL` to an exact project-supplied archive before
+using ordinary R for that pin. The site hook leaves those sources to the
+project. For an unavailable CRAN pin, supply an exact archive or rebuild with
+the relevant lockfile. The build reports unsupported or unavailable archives
+by version.
+
+renv requires BiocManager in the active library when activating a locked
+Bioconductor release. For supplied Bioconductor lockfiles, the build saves
+the Bioconductor release map and verifies each exact CRAN BiocManager pin
+in its own versioned image directory. Before activation, the restore CLI
+links the required package into an empty slot in the project library. It
+uses the site BiocManager when the lockfile leaves that tool unpinned. An
+existing project copy is handled by the normal restore or update.
+CRAN-only restores skip this preparation. Bioconductor packages still
+follow the project lockfile and R version.
+
+The CLI uses the baked release map for a Bioconductor project when the
+environment does not already specify `BIOCONDUCTOR_CONFIG_FILE`. After
+preparing a Bioconductor project with the CLI, ordinary R can activate it
+offline with
+`BIOCONDUCTOR_CONFIG_FILE=/usr/local/share/renv-cache/bootstrap/bioconductor-config.yaml`.
+A cold ordinary R session needs the manager already in the project library
+to honour an exact manager pin. Rebuild with the relevant lockfile to bake
+a missing CRAN manager pin or newer Bioconductor release metadata.
+The restore can report a partial result when a historical package lacks
+verifiable source metadata, even when its exact installed version loads.
 
 On R 4.4 or later, if the bootstrap and pinned renv versions are on opposite
 sides of renv 1.1.0, ordinary restore requires an explicit `RENV_PATHS_PREFIX`
@@ -392,8 +462,8 @@ configuration and bootstrap errors should not be treated as package failures.
 | Build, explicit `pkg` | `renvvv_install`; the surrounding `try()` currently also suppresses unexpected errors. Explicit packages are not filtered by the lockfile exclusion step. |
 | Build, unified project | Each lockfile uses `renvvv_restore` (renv never cleans by default), explicit packages use `renvvv_install`, optional update uses `renvvv_update`, and `renv::snapshot` writes the unified snapshots. `purgePostUnification` uses `renvvv_cache_purge()` with the selected unified lockfiles, keeping the provisioning tools. Explicit-install errors are currently wrapped in `try()`. |
 | Post-create/start | No lifecycle hook writes R configuration or provisions packages. |
-| renvvv version | Every run that calls renvvv first checks that the renvvv it loads is at least the floor in `pak.R` (`renv_cache_renvvv[["minimum"]]`, 0.8.0). Installers upgrade an older renvvv to the pinned version; elsewhere an older renvvv is an error. |
-| `renv-cache-restore` | The ordinary path verifies activation and the project renv pin before and after provisioning, and installs the same published archive if renvvv is missing. The opt-in `--dev-renv` path uses the separate provisioning renv and a scratch lockfile. Activation and uncaught provisioning errors are fatal; auxiliary package installation can still warn. No runtime snapshots are written. |
+| renvvv version | Every run that calls renvvv checks the floor in `pak.R` (`renv_cache_renvvv[["minimum"]]`, 0.8.1). Provisioning uses the image copy when the project only has an older version. |
+| `renv-cache-restore` | The ordinary path verifies activation and the project renv pin before and after provisioning. It loads the preinstalled tools and can bootstrap exact project pins from baked archives. The opt-in `--dev-renv` path uses the separate provisioning renv and a scratch lockfile. Activation and uncaught provisioning errors are fatal. |
 | `renv-cache-init` | `renvvv_init(details = TRUE)` from outside the project session. Exit status 0 when renvvv reports `complete`, 2 when package installation or the requested snapshot did not fully succeed (`partial`/`failed`), 1 for errors. |
 | `renv-cache-copy-lockfile` | Copies a selected build snapshot; it does not provision packages. |
 

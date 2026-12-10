@@ -183,54 +183,15 @@ print(v)
     return 0
 }
 
-sync_renv_version() {
-    if [ -n "$RENV_TARGET_VERSION" ]; then
-        echo "[INFO] renv.lock requires renv version: $RENV_TARGET_VERSION"
-        Rscript --no-init-file --no-site-file -e "
-            options(renv.config.pak.enabled = FALSE)
-            Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE')
-            lib <- Sys.getenv('RENV_PROJECT_LIBRARY')
-            dir.create(lib, recursive = TRUE, showWarnings = FALSE)
-            .libPaths(c(lib, .libPaths()))
-            target <- Sys.getenv('RENV_TARGET_VERSION')
-            current <- tryCatch(
-                as.character(packageVersion('renv')),
-                error = function(e) ''
-            )
-            if (identical(current, target)) {
-                # A matching site renv can seed an empty project library
-                # without writing or regenerating the project's startup files.
-                target_path <- file.path(lib, 'renv')
-                if (!file.exists(target_path) && !isTRUE(nzchar(Sys.readlink(target_path), keepNA = TRUE))) {
-                    stage <- tempfile('.renv-pin-', tmpdir = lib)
-                    if (!dir.create(stage)) stop('Cannot stage the project renv pin in ', lib)
-                    copied <- file.copy(find.package('renv'), stage, recursive = TRUE)
-                    published <- isTRUE(copied) && file.rename(file.path(stage, 'renv'), target_path)
-                    unlink(stage, recursive = TRUE)
-                    if (!published &&
-                        !identical(tryCatch(as.character(packageVersion('renv', lib.loc = lib)),
-                                            error = function(e) ''), target)) {
-                        stop('Cannot seed the matching renv pin in ', lib)
-                    }
-                    message('[INFO] Seeded the project library with renv ', current, '.')
-                }
-                message('[OK] renv version ', current, ' already matches target. No sync needed.')
-                quit(status = 0)
-            }
-            message('[INFO] Current renv version: ', if (nzchar(current)) current else 'not installed')
-            message('[INFO] Target renv version: ', target)
-            if (!requireNamespace('remotes', quietly = TRUE)) {
-                message('[INFO] Installing remotes package...')
-                install.packages('remotes', repos = 'https://cloud.r-project.org')
-            }
-            remotes::install_version('renv', version = target, lib = lib, dependencies = FALSE, upgrade = FALSE, repos = 'https://cloud.r-project.org')
-            if (!identical(as.character(packageVersion('renv', lib.loc = lib)), target))
-                stop('Failed to install pinned renv ', target, ' into ', lib)
-        "
-    else
-        echo "[INFO] No renv version found in renv.lock. Ensuring renv is installed."
-        Rscript -e "options(renv.config.pak.enabled = FALSE); Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE'); if (!requireNamespace('renv', quietly = TRUE)) install.packages('renv', repos = c(CRAN = 'https://cloud.r-project.org'))"
-    fi
+prepare_project_tools() {
+    Rscript --no-init-file --no-site-file -e '
+        source("/usr/local/share/renv-cache/pak.R")
+        lib <- Sys.getenv("RENV_PROJECT_LIBRARY")
+        target <- Sys.getenv("RENV_TARGET_VERSION")
+        lock <- renv::lockfile_read(Sys.getenv("RENV_PROJECT_LOCKFILE"))
+        if (nzchar(target)) renv_cache_sync_pin(lib, target, lock)
+        renv_cache_seed_bioc(lock, lib)
+    '
 }
 
 project_rscript() {
@@ -275,18 +236,6 @@ project_rscript() {
     "
 }
 
-# Function to install renvvv (skipping download if already available)
-install_renvvv() {
-    echo "[INFO] Checking renvvv..."
-    project_rscript "
-        options(renv.config.pak.enabled = FALSE)
-        Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE')
-        source('/usr/local/share/renv-cache/pak.R')
-        renv_cache_install_renvvv(keep_existing = TRUE)
-    "
-}
-
-# Activate project
 renv_activate() {
     echo "[INFO] Activating project"
     local startup
@@ -313,111 +262,6 @@ renv_activate() {
     echo "---------------------------------------------"
 }
 
-r_lib_paths() {
-    echo "[INFO] R library paths:"
-    project_rscript 'cat(.libPaths(), sep = "\n")'
-}
-
-restore_renv() {
-    echo "[INFO] Restoring original renv version"
-    Rscript -e "
-        tryCatch(
-            renv::restore(packages = 'renv', prompt = FALSE),
-            error = function(e) {
-                message('[WARN] Restore failed: ', e)
-            }
-        )"
-}
-
-install_pak() {
-    PAK_VERSION="stable" install_pkg "pak" "sprintf('https://r-lib.github.io/p/pak/%s/%s/%s/%s', Sys.getenv('PAK_VERSION'), .Platform\$pkgType, R.Version()\$os, R.Version()\$arch)"
-}
-
-install_pkg() {
-    local pkg_name="$1"
-    local repos_expr="${2:-"'https://cloud.r-project.org'"}"
-
-    echo "[INFO] Installing $pkg_name"
-    PKG_TO_INSTALL="$pkg_name" project_rscript "
-    options(renv.config.pak.enabled = FALSE)
-    Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE')
-    tryCatch(
-        {
-            pkg <- Sys.getenv('PKG_TO_INSTALL')
-            available <- requireNamespace(pkg, quietly = TRUE)
-            outdated <- available && identical(pkg, 'pak') && packageVersion(pkg) < numeric_version('0.9.0')
-            if (!available || outdated) {
-                message(pkg, ' not found. Installing ', pkg, '...')
-                utils::install.packages(pkg, repos = ${repos_expr})
-            } else {
-                message('[OK] ', pkg, ' is already installed.')
-            }
-        },
-        error = function(e) {
-            message('[WARN] Installation failed: ', e)
-        }
-    )
-    if (requireNamespace(Sys.getenv('PKG_TO_INSTALL'), quietly = TRUE)) {
-        message('[OK] ', Sys.getenv('PKG_TO_INSTALL'), ' is available (', as.character(packageVersion(Sys.getenv('PKG_TO_INSTALL'))), ').')
-    } else {
-        message('[WARN] ', Sys.getenv('PKG_TO_INSTALL'), ' is unavailable after installation.')
-    }"
-    echo "---------------------------------------------"
-}
-
-install_pak_bioc() {
-    if [ "$USE_PAK" = "true" ]; then
-        local project_pak=FALSE
-        if [ "$RESTORE" = true ] && [ "$UPDATE" = false ]; then
-            project_pak=$(project_rscript 'cat(!is.null(renv::lockfile_read(renv::paths$lockfile())$Packages$pak))')
-        fi
-        if [ "$project_pak" = TRUE ]; then
-            echo "[INFO] pak is a locked project package; not bootstrapping it into the project."
-        else
-            install_pak
-        fi
-    fi
-    install_pkg BiocManager
-}
-
-install_gitcreds() {
-    echo "[INFO] Installing gitcreds for authentication"
-    
-    # Check if gitcreds is already installed in the project library
-    local gitcreds_installed=$(project_rscript "cat(isTRUE(requireNamespace('gitcreds', quietly = TRUE)))" 2>/dev/null || echo "FALSE")
-    
-    if [ "$gitcreds_installed" = "TRUE" ]; then
-        echo "[OK] gitcreds is already installed."
-        return 0
-    fi
-    
-    echo "[INFO] gitcreds not found. Installing gitcreds..."
-    
-    # Install gitcreds - don't fail if this doesn't work
-    project_rscript "
-    options(renv.config.pak.enabled = FALSE)
-    Sys.setenv(RENV_CONFIG_PAK_ENABLED = 'FALSE')
-    tryCatch(
-        {
-            if (isFALSE(requireNamespace('gitcreds', quietly = TRUE))) {
-                message('Installing gitcreds from CRAN...')
-                utils::install.packages('gitcreds', repos = 'https://cloud.r-project.org')
-                message('[OK] gitcreds installed successfully.')
-            } else {
-                message('[OK] gitcreds is already installed.')
-            }
-        },
-        error = function(e) {
-            message('[WARN] gitcreds installation failed: ', e)
-            message('[WARN] Continuing without gitcreds - GitHub token authentication will still be attempted.')
-        }
-    )" || {
-        echo "[WARN] gitcreds installation encountered an error, but continuing..."
-    }
-    
-    echo "---------------------------------------------"
-}
-
 restore() {
     echo "[INFO] Starting project package provisioning"
 
@@ -441,7 +285,7 @@ restore() {
         RENVVV_ACTION="restore" project_rscript "
             source('/usr/local/share/renv-cache/pak.R')
             renv_cache_preserve_activation()
-            renv_cache_require_renvvv()
+            renv_cache_require_renvvv(use_pak = '${BACKEND}' == 'auto')
             renv_cache_pak_dir()
 
             pkg_exclude_str <- Sys.getenv('PKG_EXCLUDE', '')
@@ -465,7 +309,7 @@ restore() {
         RENVVV_ACTION="update" project_rscript "
             source('/usr/local/share/renv-cache/pak.R')
             renv_cache_preserve_activation()
-            renv_cache_require_renvvv()
+            renv_cache_require_renvvv(use_pak = '${BACKEND}' == 'auto')
             renv_cache_pak_dir()
             pkg_exclude_str <- Sys.getenv('PKG_EXCLUDE', '')
             skip_packages <- if (nzchar(pkg_exclude_str)) trimws(unlist(strsplit(pkg_exclude_str, ','))) else character(0)
@@ -517,6 +361,13 @@ main() {
         echo "[WARN] No effective renv.lock found in $PROJECT_DIR. Skipping."
         exit 0
     fi
+    local bioc_config=/usr/local/share/renv-cache/bootstrap/bioconductor-config.yaml
+    if [[ ! -v BIOCONDUCTOR_CONFIG_FILE ]] && [ -f "$bioc_config" ] &&
+        jq -e '.Bioconductor.Version | strings | length > 0' "$lockfile" >/dev/null &&
+        Rscript --no-init-file --no-site-file -e \
+            'quit(status = if (is.na(Sys.getenv("BIOCONDUCTOR_CONFIG_FILE", unset = NA))) 0L else 1L)'; then
+        export BIOCONDUCTOR_CONFIG_FILE="$bioc_config"
+    fi
     if [ "$DEV_RENV" = "true" ]; then
         if [ "$UPDATE" = "true" ] || [ "$FORCE_CACHE_VERSION" = "true" ]; then
             echo "[ERROR] --dev-renv is for exact restores; do not combine with --update or --force-cache-version." >&2
@@ -548,7 +399,7 @@ main() {
             '
         return
     fi
-    export RENV_RESTORE_PROJECT="$PWD"
+    export RENV_RESTORE_PROJECT="$PWD" RENV_PROJECT_LOCKFILE="$lockfile"
     RENV_TARGET_VERSION=$(extract_renv_version_from_lock "$lockfile")
     export RENV_TARGET_VERSION
     RENV_PROJECT_LIBRARY=$(Rscript --no-init-file --no-site-file -e '
@@ -564,12 +415,8 @@ main() {
     ')
     export RENV_PROJECT_LIBRARY
     export RENV_CONFIG_SYNCHRONIZED_CHECK=false
-    sync_renv_version
+    prepare_project_tools
     renv_activate
-    r_lib_paths
-    install_gitcreds
-    install_pak_bioc
-    install_renvvv
     restore
     echo "[OK] Finished processing project: $PROJECT_NAME"
     echo "---------------------------------------------"

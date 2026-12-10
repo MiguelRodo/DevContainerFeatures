@@ -34,7 +34,7 @@ check "the locked project pak and its dependent work offline" Rscript --no-init-
     .libPaths(lib)
     stopifnot(pak::fixture() == "1.0.0", dcPakClient::fixture() == "1.0.0", dcPakIndependent::fixture() == "1.0.0",
               startsWith(normalizePath(file.path(lib, "pak")), "/renv/cache/"))'
-tool_version="$(Rscript --vanilla -e 'cat(as.character(packageVersion("pak", lib.loc="/usr/local/share/renv-cache/provisioning")))')"
+tool_version="$(Rscript --vanilla -e 'cat(as.character(packageVersion("pak")))')"
 recover > again.log 2>&1
 check "repeat restore still selects the separate provisioning pak" grep -Fq "and pak $tool_version;" again.log
 check "project pak restore keeps its lockfile" cmp -s renv.lock original.lock

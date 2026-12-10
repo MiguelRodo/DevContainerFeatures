@@ -4,6 +4,13 @@
     "Repositories": [{"Name": "CRAN", "URL": "https://cloud.r-project.org"}]
   },
   "Packages": {
+    "renv": {
+      "Package": "renv",
+      "Version": "1.0.3",
+      "Source": "Repository",
+      "Repository": "CRAN",
+      "Requirements": ["R"]
+    },
     "digest": {
       "Package": "digest",
       "Version": "0.6.37",

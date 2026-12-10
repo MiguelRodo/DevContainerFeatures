@@ -108,7 +108,6 @@ for storage in mount direct; do
     cp "$fixture/check.R" "$project/check.R"
     base_flags=(--bind "$project:/mnt" --pwd /mnt --env RENV_PATHS_PREFIX_AUTO=TRUE)
     restore=(renv-cache-restore --restore)
-    bootstrap_packages=(renv)
     if [[ $storage == mount ]]; then
         flags=(--containall --cleanenv "${base_flags[@]}" --bind "$work/runtime:/renv/runtime")
         root=/renv/runtime
@@ -122,24 +121,15 @@ for storage in mount direct; do
         run offline R --slave -e 'stopifnot(isTRUE(getOption("renv.sif.home")))'
     fi
 
-    run online Rscript --no-init-file check.R create
-    run online Rscript -e 'renv::restore(packages = "renv", prompt = FALSE, library = .libPaths()[1L])'
+    run offline Rscript --no-init-file check.R create
     if [[ $storage == mount ]]; then
-        # Pre-#335 native CLI bootstrap uses tools in the project library.
-        run online Rscript -e '
-            lib <- .libPaths()[1L]
-            source("/usr/local/share/renv-cache/pak.R")
-            tools <- c("cli", "gitcreds", "BiocManager")
-            utils::install.packages(tools, lib = lib, repos = "https://cloud.r-project.org")
-            renv_cache_install_renvvv(keep_existing = TRUE)
-            stopifnot(all(file.exists(file.path(lib, c(tools, "renvvv"), "DESCRIPTION"))))
-        '
-        bootstrap_packages+=(renvvv cli gitcreds BiocManager)
         printf '\n# Custom project activation fixture\n' >> "$project/renv/activate.R"
+    else
+        run offline Rscript -e 'stopifnot(getNamespaceVersion("renv") == "1.0.3")'
+        original_library=$(run offline Rscript --no-init-file --no-site-file -e '
+            cat(normalizePath(renv::paths$library(project = getwd()), mustWork = TRUE))
+        ')
     fi
-    original_library=$(run offline Rscript --no-init-file --no-site-file -e '
-        cat(normalizePath(renv::paths$library(project = getwd()), mustWork = TRUE))
-    ')
     test ! -e "$project/.Renviron"
     sha256sum "$project"/{renv.lock,.Rprofile,renv/activate.R} > "$work/project.sha"
     if [[ $storage == direct ]]; then
@@ -164,7 +154,7 @@ for storage in mount direct; do
         flags+=(--cleanenv --env "RENV_PATHS_ROOT=$root/state,RENV_PATHS_LIBRARY_ROOT=$root/library,RENV_PATHS_SANDBOX=$root/sandbox")
         configured_flags=("${flags[@]}")
         flags+=(--env "RENV_PATHS_CACHE=/renv/cache,RENV_PATHS_LIBRARY=$root/read-only")
-        seed_library "$original_library" "${bootstrap_packages[@]}"
+        seed_library "$original_library" renv
         run offline "${restore[@]}" > "$work/read-only.log" 2>&1 || { cat "$work/read-only.log"; exit 1; }
         grep -F 'The first renv cache is not writable' "$work/read-only.log"
         run offline Rscript --no-site-file check.R image "$root/read-only/"
@@ -189,8 +179,8 @@ for storage in mount direct; do
     run offline Rscript check.R miss "$root/library/" "$root/cache/"
 
     flags+=(--env "RENV_PATHS_LIBRARY=$root/fresh,RENV_PATHS_SOURCE=$root/empty-source,RENV_PATHS_BINARY=$root/empty-binary,PKG_CACHE_DIR=$root/empty-pak,R_PKG_CACHE_DIR=$root/empty-pkgcache")
-    seed_library "$original_library" "${bootstrap_packages[@]}"
-    run offline Rscript -e 'stopifnot(!file.exists(file.path(.libPaths()[1L], "assertthat")))'
+    if [[ $storage == direct ]]; then seed_library "$original_library" renv; fi
+    run offline Rscript --no-init-file -e 'stopifnot(!file.exists(file.path(renv::paths$library(), "assertthat")))'
     run offline "${restore[@]}"
     run offline Rscript check.R miss "$root/fresh/" "$root/cache/"
 

@@ -9,12 +9,6 @@ check "image provides the pinned renvvv provisioner" Rscript -e '
     source("/usr/local/share/renv-cache/pak.R")
     stopifnot(packageVersion("renvvv") == renv_cache_renvvv[["version"]], "backend" %in% names(formals(renvvv::renvvv_restore)))'
 
-# Expose the image's provisioner without exposing its newer renv.
-mkdir /tmp/renv-test-tools
-for pkg in renvvv cli; do
-    cp -aL "$(Rscript -e 'cat(find.package(commandArgs(TRUE)[1]))' "$pkg")" /tmp/renv-test-tools/
-done
-
 useradd -m renvtest
 mkdir -p /workspaces/renv-compat /home/renvtest/R
 chown renvtest:renvtest /workspaces/renv-compat /home/renvtest/R
@@ -23,7 +17,6 @@ cat > /tmp/renv-r40-test.sh <<'EOF'
 #!/bin/bash
 set -e
 export R_LIBS_USER=/home/renvtest/R
-export RENV_CONFIG_EXTERNAL_LIBRARIES=/tmp/renv-test-tools
 storage=/home/renvtest/renv-runtime
 export RENV_PATHS_ROOT="$storage/state" RENV_PATHS_LIBRARY_ROOT="$storage/library"
 export RENV_PATHS_SANDBOX="$storage/sandbox" RENV_PATHS_CACHE="$storage/cache:/renv/cache"
@@ -232,7 +225,9 @@ if renv-cache-restore --restore > output 2>&1; then
     echo "Restore unexpectedly succeeded with failed activation" >&2
     exit 1
 fi
-grep -q 'already matches target' output
+grep -q 'Seeded pinned renv' output
+test -d "$bad_lib/renv"
+test ! -L "$bad_lib/renv"
 if grep -Eq 'Checking renvvv|Installing gitcreds|Restore requested|Project activated' output; then
     cat output >&2
     exit 1
@@ -241,7 +236,9 @@ cmp -s renv.lock original.lock
 cmp -s _dependencies.R original-dependencies.R
 Rscript --no-init-file -e 'stopifnot(!file.exists(file.path(renv::paths$library(), "jsonlite")))'
 rmdir .Rprofile
-renv-cache-restore --restore
+env http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 \
+    HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 \
+    ALL_PROXY=http://127.0.0.1:9 NO_PROXY= no_proxy= renv-cache-restore --restore
 RENV_TEST_VERSION="$system_renv" Rscript -e 'lib <- renv::paths$library(); stopifnot(as.character(packageVersion("renv", lib.loc = lib)) == Sys.getenv("RENV_TEST_VERSION"), normalizePath(getNamespaceInfo(asNamespace("renv"), "path")) == normalizePath(file.path(lib, "renv")))'
 cmp -s renv.lock original.lock
 cd /tmp
