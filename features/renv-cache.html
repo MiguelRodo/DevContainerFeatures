@@ -495,9 +495,13 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td><code>RENV_PATHS_SANDBOX</code></td>
 <td><code>/renv/runtime/sandbox</code></td>
 </tr>
+<tr class="odd">
+<td><code>RENV_CONFIG_USER_ENVIRON</code></td>
+<td><code>FALSE</code></td>
+</tr>
 </tbody>
 </table>
-<p>Ordinary <code>R</code> and <code>Rscript</code> honor site settings and launch exports, then read one user environment file: <code>R_ENVIRON_USER</code> if configured, otherwise the current directory’s <code>.Renviron</code> before <code>~/.Renviron</code>. That file may intentionally override cache settings. No home file is required, and the feature does not edit home or project startup files or set <code>R_LIBS*</code>. <code>--vanilla</code> skips startup files; <code>setRLibPaths=false</code> skips the feature’s site defaults and storage setup.</p>
+<p>Ordinary <code>R</code> and <code>Rscript</code> honor site settings and launch exports, then select one user environment file. <code>R_ENVIRON_USER</code> takes precedence, followed by the project <code>.Renviron</code> and then <code>~/.Renviron</code>. The selected file may override the cache and library paths. The feature defaults renv to respect R’s selection of the home user file during activation and restores. Set <code>RENV_CONFIG_USER_ENVIRON=TRUE</code> to have renv also read the home user environment file during activation. <code>--vanilla</code> skips startup files. <code>setRLibPaths=false</code> skips the feature’s site defaults and storage setup.</p>
 <p>For persistence across container rebuilds, a different runtime UID, or a read-only image, mount user-writable storage at <code>/renv/runtime</code> (not <code>/renv/cache</code>). Alternatively, set the four variables once in the devcontainer or launch environment using visible absolute paths and keep <code>:/renv/cache</code> as the cache fallback. The default Docker runtime storage is private to the image’s development user. To reuse an older project library, explicitly keep its old library root and preserve its cache link targets; otherwise restore from the same lockfile into a fresh library. No old libraries are moved or deleted.</p>
 <section id="apptainer" class="level3">
 <h3 class="anchored" data-anchor-id="apptainer">Apptainer</h3>
