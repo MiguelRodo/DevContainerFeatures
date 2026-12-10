@@ -38,6 +38,7 @@
             "dockerfile": "Dockerfile"
         },
         "remoteUser": "rstudio",
+        "updateRemoteUserUID": false,
         "runArgs": ["--network=none", "--tmpfs=/opt/unified-fixture/repo"],
         "features": {
             "renv-cache": {
