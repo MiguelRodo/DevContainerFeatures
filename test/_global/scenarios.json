@@ -33,6 +33,21 @@
             }
         }
     },
+    "renv-cache-unified-build": {
+        "build": {
+            "dockerfile": "Dockerfile"
+        },
+        "remoteUser": "rstudio",
+        "runArgs": ["--network=none", "--tmpfs=/opt/unified-fixture/repo"],
+        "features": {
+            "renv-cache": {
+                "update": true,
+                "pkg": "dcUnifiedExtra@1.0.0",
+                "purgePostUnification": "keep-one",
+                "installSystemRequirements": false
+            }
+        }
+    },
     "renv-cache-opt-out": {
         "build": {
             "dockerfile": "Dockerfile"
