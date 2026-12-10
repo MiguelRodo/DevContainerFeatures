@@ -238,6 +238,33 @@ check "init records the cached version and keeps provisioning tools out of the p
         library(jsonlite)"' _ "$INIT_DIR"
 rm -rf -- "$EMPTY_DIR" "$INIT_DIR"
 
+# An older renvvv is never used: init (image renvvv) fails clearly, restore upgrades the project copy.
+OLD_RENVVV="$(mktemp -d /tmp/renv-cache-old-renvvv.XXXXXX)"
+mkdir -p "$OLD_RENVVV/src/renvvv/R" "$OLD_RENVVV/lib"
+printf 'Package: renvvv\nVersion: 0.6.0\nTitle: Old\nDescription: Old renvvv stub.\nLicense: GPL-3\nAuthor: Test\nMaintainer: Test <test@example.org>\n' \
+    > "$OLD_RENVVV/src/renvvv/DESCRIPTION"
+printf 'export(renvvv_init)\n' > "$OLD_RENVVV/src/renvvv/NAMESPACE"
+printf 'renvvv_init <- function(...) stop("old renvvv used")\n' > "$OLD_RENVVV/src/renvvv/R/old.R"
+R CMD INSTALL -l "$OLD_RENVVV/lib" "$OLD_RENVVV/src/renvvv" >/dev/null 2>&1
+OLD_INIT_DIR="$(mktemp -d /tmp/renv-cache-init-old.XXXXXX)"
+printf 'answer <- 1\n' > "$OLD_INIT_DIR/answer.R"
+status=0
+R_LIBS="$OLD_RENVVV/lib" renv-cache-init --directory "$OLD_INIT_DIR" > "$OLD_RENVVV/init.log" 2>&1 || status=$?
+cat "$OLD_RENVVV/init.log"
+check "init fails clearly with an older renvvv first on the library path" bash -c \
+    'test "$1" -eq 1 && grep -Fq "renvvv 0.6.0" "$2" && grep -Fq "is older than" "$2" && ! grep -Fq "old renvvv used" "$2"' \
+    _ "$status" "$OLD_RENVVV/init.log"
+rm -rf -- "$RENV_LIB_DIR/renvvv"
+R CMD INSTALL -l "$RENV_LIB_DIR" "$OLD_RENVVV/src/renvvv" >/dev/null 2>&1
+check "older renvvv fixture is in the project library" \
+    Rscript -e "stopifnot(as.character(packageVersion('renvvv')) == '0.6.0')"
+OLD_OUTPUT="$(renv-cache-restore -r -d "$TEST_PROJECT_DIR" 2>&1)" || { status=$?; echo "$OLD_OUTPUT"; exit "$status"; }
+echo "$OLD_OUTPUT"
+check "restore upgrades an older project renvvv before using it" bash -c \
+    'grep -Fq "[INFO] Upgrading renvvv 0.6.0" <<< "$1" && Rscript -e "stopifnot(packageVersion(\"renvvv\") >= \"0.7.0.9000\")"' \
+    _ "$OLD_OUTPUT"
+rm -rf -- "$OLD_RENVVV" "$OLD_INIT_DIR"
+
 # --force-cache-version installs the cached version of an uncached pin without changing the lockfile.
 cp renv.lock renv.lock.before-force
 jq '.Packages.jsonlite.Version = "0.0.1" | del(.Packages.jsonlite.Hash)' renv.lock.before-force > renv.lock
@@ -331,6 +358,23 @@ check "runtime renv version is reported after activation" \
     Rscript -e "source('renv/activate.R'); cat('Runtime renv version:', as.character(packageVersion('renv')), '\n')"
 check "runtime backend selection does not modify project settings" \
     cmp -s "$TEST_PROJECT_DIR/.Renviron" "$ORIGINAL_RENVIRON"
+
+# A failed update of one package is a partial update: exit status 2, the old version is kept.
+mkdir -p "$FIXTURE_DIR/R"
+sed -i 's/^Version: 0.1.0$/Version: 0.2.0/' "$FIXTURE_DIR/DESCRIPTION"
+printf 'stop("intentional update failure")\n' > "$FIXTURE_DIR/R/value.R"
+R CMD build "$FIXTURE_DIR" --no-build-vignettes --no-manual >/dev/null
+mv pakfixture_0.2.0.tar.gz "$LOCAL_REPO/src/contrib/"
+Rscript -e "tools::write_PACKAGES('$LOCAL_REPO/src/contrib')"
+status=0
+UPDATE_OUTPUT="$(renv-cache-restore -u -d "$TEST_PROJECT_DIR" 2>&1)" || status=$?
+echo "$UPDATE_OUTPUT"
+check "partial update exits with status 2" test "$status" -eq 2
+check "partial update reports the failed package" bash -c \
+    'grep -Eq "^\[INFO\] renvvv [0-9.]+ update: partial" <<< "$1" && grep -Eq "^\[WARN\] Partial update; unresolved: .*pakfixture=" <<< "$1"' \
+    _ "$UPDATE_OUTPUT"
+check "failed update keeps the installed version" \
+    Rscript -e "source('renv/activate.R'); stopifnot(pakfixture::pakfixture_value() == 'installed')"
 
 # Clean up
 cd /

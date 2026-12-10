@@ -57,7 +57,11 @@ Rscript --no-init-file --no-site-file /usr/local/share/renv-cache/check-paths.R
 Rscript --no-init-file -e '
     source("/usr/local/share/renv-cache/pak.R")
     renv_cache_set_profile(getwd())
-    renvvv::renvvv_init(getwd())
+    renv_cache_require_renvvv()
+    result <- renvvv::renvvv_init(getwd(), details = TRUE)
+    if (isFALSE(result$snapshot))
+        message("[WARN] renv.lock was not written.")
+    quit(status = if (renv_cache_summary(result)) 0L else 2L)
 '
 
 echo "---------------------------------------------"

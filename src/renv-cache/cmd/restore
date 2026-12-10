@@ -411,10 +411,8 @@ restore() {
     if [ "$RESTORE" = "true" ]; then
         echo "[INFO] Restore requested"
         RENVVV_ACTION="restore" project_rscript "
-            if (!requireNamespace('renvvv', quietly = TRUE)) {
-                stop('renvvv not found. Please ensure it was installed by the feature.')
-            }
             source('/usr/local/share/renv-cache/pak.R')
+            renv_cache_require_renvvv()
             renv_cache_pak_dir()
 
             pkg_exclude_str <- Sys.getenv('PKG_EXCLUDE', '')
@@ -440,21 +438,18 @@ restore() {
     if [ "$UPDATE" = "true" ]; then
         echo "[INFO] Update requested - using renvvv_update()"
         RENVVV_ACTION="update" project_rscript "
-            if (!requireNamespace('renvvv', quietly = TRUE)) {
-                stop('renvvv not found. Please ensure it was installed by the feature.')
-            }
             source('/usr/local/share/renv-cache/pak.R')
+            renv_cache_require_renvvv()
             renv_cache_pak_dir()
             pkg_exclude_str <- Sys.getenv('PKG_EXCLUDE', '')
             skip_packages <- if (nzchar(pkg_exclude_str)) trimws(unlist(strsplit(pkg_exclude_str, ','))) else character(0)
             if (nzchar(Sys.getenv('RENV_TARGET_VERSION')))
                 skip_packages <- union(skip_packages, 'renv')
             if (length(skip_packages) > 0) message('Skipping packages: ', paste(skip_packages, collapse = ', '))
-            tryCatch({
-                renvvv::renvvv_update(skip = skip_packages, backend = '${BACKEND}')
-            }, error = function(e) {
-                stop('renvvv operation failed: ', conditionMessage(e), call. = FALSE)
-            })
+            result <- tryCatch(
+                renvvv::renvvv_update(skip = skip_packages, backend = '${BACKEND}', details = TRUE),
+                error = function(e) stop('renvvv operation failed: ', conditionMessage(e), call. = FALSE))
+            if (!renv_cache_summary(result)) quit(status = 2L)
         "
 
     fi

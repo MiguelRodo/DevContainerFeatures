@@ -211,6 +211,10 @@ run_rscript() {
     if [ "$phase" = "provision" ] && [ "$use_pak" = "false" ]; then
         echo "[INFO] Native backend selected for image provisioning."
     fi
+    # Never call an renvvv older than the feature's floor (see renv_cache_renvvv in pak.R).
+    case "$r_code" in
+        *renvvv::*) load_dev="$load_dev renv_cache_require_renvvv();" ;;
+    esac
     su "${USERNAME}" -c "$build_paths GITHUB_PAT=\"${GITHUB_PAT}\" Rscript $startup -e \"source('/usr/local/share/renv-cache/pak.R'); $load_dev renv_cache_pak_dir(); options(repos = c(CRAN = '${CRAN_MIRROR}')); ${r_code}\""
 }
 

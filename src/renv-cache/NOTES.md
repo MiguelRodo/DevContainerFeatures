@@ -70,8 +70,9 @@ loadability) and reporting are renvvv's; see `?renvvv::renvvv_restore`,
 | `... --relaxed` | `renvvv_restore(relaxed = TRUE, backend = "pak")` | Usable same-repository alternatives are accepted and reported, never counted as exact; existing packages are never replaced. |
 | `... --relaxed --skip-incompatible` | `skip_incompatible = TRUE` | Same builds and cache entries; absent cached candidates whose hard dependencies fail in the final library are not linked. |
 
-Exit status: 0 when renvvv reports `complete`, 2 when it is `partial` or
-`failed`, 1 for configuration or provisioning errors. The CLI prints a summary,
+Exit status (restore and `--update`): 0 when renvvv reports `complete`, 2 when
+it is `partial` or `failed`, 1 for configuration or provisioning errors. With
+`--restore --update`, the update's result decides the status. The CLI prints a summary,
 the cache and target-library totals and the non-exact packages as `pkg=state`.
 Lockfiles outside renvvv's staged scope (for example GitHub or Bioconductor
 records) use renvvv's standard restore; `--relaxed` then fails. Neither mode
@@ -359,8 +360,9 @@ configuration and bootstrap errors should not be treated as package failures.
 | Build, explicit `pkg` | `renvvv_install`; the surrounding `try()` currently also suppresses unexpected errors. Explicit packages are not filtered by the lockfile exclusion step. |
 | Build, unified project | Each lockfile uses `renvvv_restore` (renv never cleans by default), explicit packages use `renvvv_install`, optional update uses `renvvv_update`, and `renv::snapshot` writes the unified snapshots. `purgePostUnification` uses `renvvv_cache_purge()` with the selected unified lockfiles, keeping the provisioning tools. Explicit-install errors are currently wrapped in `try()`. |
 | Post-create/start | No lifecycle hook writes R configuration or provisions packages. |
+| renvvv version | Every run that calls renvvv first checks that the renvvv it loads is at least the floor in `pak.R` (`renv_cache_renvvv[["minimum"]]`). Installers upgrade an older renvvv to the pinned version; elsewhere an older renvvv is an error. |
 | `renv-cache-restore` | The ordinary path verifies activation and the project renv pin before and after provisioning, and installs the same published archive if renvvv is missing. The opt-in `--dev-renv` path uses the separate provisioning renv and a scratch lockfile. Activation and uncaught provisioning errors are fatal; auxiliary package installation can still warn. No runtime snapshots are written. |
-| `renv-cache-init` | `renvvv_init()` from outside the project session. Individual package failures are handled by renvvv. A snapshot of a partial environment is not proof of reproducibility. |
+| `renv-cache-init` | `renvvv_init(details = TRUE)` from outside the project session. Exit status 0 when renvvv reports `complete`, 2 when package installation or the requested snapshot did not fully succeed (`partial`/`failed`), 1 for errors. |
 | `renv-cache-copy-lockfile` | Copies a selected build snapshot; it does not provision packages. |
 
 Ordinary restore delegates the exact-restore checks to renvvv and derives its

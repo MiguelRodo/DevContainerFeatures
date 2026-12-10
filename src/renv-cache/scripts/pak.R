@@ -1,19 +1,46 @@
 # The renvvv provisioner baked into the image. TEMPORARY development pin (see the
 # draft PR): replace with the renvvv release that contains the consolidated APIs.
-renv_cache_renvvv <- c(version = "0.7.0.9000",
+# `minimum` is the oldest renvvv with every API the feature calls; older installs are
+# upgraded (or the run fails), never used.
+renv_cache_renvvv <- c(version = "0.7.0.9000", minimum = "0.7.0.9000",
                        url = "https://github.com/MiguelRodo/renvvv/archive/dbf8680057492dfdefa3d5865aa2fbcc6503d05f.tar.gz")
+
+# Version of the renvvv that would load first, or NULL.
+renv_cache_renvvv_version <- function() {
+    if (isNamespaceLoaded("renvvv"))
+        return(package_version(getNamespaceVersion("renvvv")))
+    path <- find.package("renvvv", quiet = TRUE)
+    if (length(path)) package_version(read.dcf(file.path(path[[1L]], "DESCRIPTION"), "Version")[[1L]])
+}
+
+# Load renvvv, failing clearly if it is missing or older than the feature needs.
+renv_cache_require_renvvv <- function() {
+    minimum <- renv_cache_renvvv[["minimum"]]
+    version <- renv_cache_renvvv_version()
+    if (is.null(version))
+        stop("renvvv is not installed; rerun renv-cache-restore or rebuild the image with the renv-cache feature.", call. = FALSE)
+    if (version < minimum)
+        stop(sprintf("renvvv %s (%s) is older than %s, which renv-cache requires; rerun renv-cache-restore or rebuild the image to upgrade it.",
+                     version, find.package("renvvv"), minimum), call. = FALSE)
+    loadNamespace("renvvv")
+    invisible(version)
+}
 
 renv_cache_install_renvvv <- function(keep_existing = FALSE) {
     pin <- renv_cache_renvvv
-    installed <- find.package("renvvv", quiet = TRUE)
-    if (length(installed) && (keep_existing || utils::packageVersion("renvvv") == pin[["version"]]) &&
-        requireNamespace("renvvv", quietly = TRUE))
-        return(invisible())
+    version <- renv_cache_renvvv_version()
+    if (!is.null(version) && (if (keep_existing) version >= pin[["minimum"]] else version == pin[["version"]]))
+        return(invisible(renv_cache_require_renvvv()))
+    if (!is.null(version) && version < pin[["minimum"]])
+        message(sprintf("[INFO] Upgrading renvvv %s (older than %s) to %s.", version, pin[["minimum"]], pin[["version"]]))
+    if (isNamespaceLoaded("renvvv"))
+        stop("renvvv ", version, " is already loaded; restart R to install renvvv ", pin[["version"]], ".", call. = FALSE)
     if (!requireNamespace("cli", quietly = TRUE))
         utils::install.packages("cli", repos = "https://cloud.r-project.org")
     utils::install.packages(pin[["url"]], repos = NULL, type = "source")
-    if (!requireNamespace("renvvv", quietly = TRUE) || getNamespaceVersion("renvvv") != pin[["version"]])
-        stop("Unable to load the pinned renvvv ", pin[["version"]], " provisioner.")
+    if (!identical(renv_cache_renvvv_version(), package_version(pin[["version"]])))
+        stop("Unable to install the pinned renvvv ", pin[["version"]], " provisioner.", call. = FALSE)
+    invisible(renv_cache_require_renvvv())
 }
 
 renv_cache_pak_cache_supported <- function() {
@@ -48,7 +75,7 @@ renv_cache_load_dev <- function(isolate = FALSE, recover = FALSE, use_pak = FALS
                    normalizePath(file.path(tools_library, "renv"))) ||
         !renv_cache_pak_cache_supported())
         stop("The loaded renv does not match the pinned provisioning installation.")
-    loadNamespace("renvvv")
+    renv_cache_require_renvvv()
     loadNamespace("cli")
     if (use_pak && dir.exists(file.path(tools_library, "pak")))
         loadNamespace("pak", lib.loc = tools_library)
@@ -104,7 +131,13 @@ renv_cache_summary <- function(result, hint = FALSE) {
         stop("renvvv returned no provisioning details.", call. = FALSE)
     rows <- result$packages
     rows <- Filter(function(row) !identical(row$outcome, "skipped"), rows)
+    # Updates and init installs: renvvv's successful outcomes (see its provisioning results) are resolved.
+    by_outcome <- !result$operation %in% c("restore", "prewarm")
     states <- vapply(rows, function(row) {
+        if (by_outcome)
+            return(if (row$outcome %in% c("installed", "updated", "already_satisfied", "already_current",
+                                          "cache_hit_exact", "cache_hit_alternative", "cache_hit_unverified")) "exact"
+                   else row$outcome)
         if (!is.null(row$recovery$state)) return(row$recovery$state)
         if (!is.null(row$state)) return(row$state)
         # Standard (non-staged) restore rows: only a lockfile match counts as exact.
@@ -128,7 +161,8 @@ renv_cache_summary <- function(result, hint = FALSE) {
     unresolved <- states[states != "exact"]
     complete <- identical(result$status, "complete")
     if (length(unresolved) || !complete) {
-        message("[WARN] ", if (identical(result$operation, "prewarm")) "Cache deviations: " else "Partial restore; unresolved: ",
+        message("[WARN] ", if (identical(result$operation, "prewarm")) "Cache deviations: "
+                else paste0("Partial ", result$operation, "; unresolved: "),
                 paste(names(unresolved), unresolved, sep = "=", collapse = "; "))
         if (hint && !complete)
             message("[INFO] For best-effort installation, use an image built with devProvisioningRenv=true ",
