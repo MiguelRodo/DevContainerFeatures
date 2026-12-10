@@ -1,7 +1,7 @@
 # The renvvv provisioner baked into the image. TEMPORARY development pin (see the
 # draft PR): replace with the renvvv release that contains the consolidated APIs.
 renv_cache_renvvv <- c(version = "0.7.0.9000",
-                       url = "https://github.com/MiguelRodo/renvvv/archive/PENDING.tar.gz")
+                       url = "https://github.com/MiguelRodo/renvvv/archive/dbf8680057492dfdefa3d5865aa2fbcc6503d05f.tar.gz")
 
 renv_cache_install_renvvv <- function(keep_existing = FALSE) {
     pin <- renv_cache_renvvv

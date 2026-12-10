@@ -131,7 +131,7 @@ for (pkg in c("dcABroken", "dcZGood")) {
     writeLines(c(paste("Package:", pkg), "Version: 1.0.0", "Title: Test Fixture",
                  "Description: Independent native restore fixture.", "License: CC0",
                  "Author: Fixture", "Maintainer: Fixture <fixture@example.invalid>",
-                 paste("Repository:", url)), file.path(pkg, "DESCRIPTION"))
+                 "Repository: fixture"), file.path(pkg, "DESCRIPTION"))
     writeLines("export(answer)", file.path(pkg, "NAMESPACE"))
     writeLines(if (pkg == "dcABroken") "stop('intentional fixture failure')" else "answer <- function() 42L",
                file.path(pkg, "R", "answer.R"))

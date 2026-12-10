@@ -341,6 +341,8 @@ To minimize the size of your final Docker image, you can enable post-unification
 > Purging uses `renvvv::renvvv_cache_purge()`: every cache entry whose
 > `package@version` is not in the selected unified lockfile(s) is removed, except
 > the provisioning tools (renv, renvvv, remotes, cli, jsonlite, yaml, pak).
+> If a selected unified lockfile is missing or unreadable, renvvv stops before
+> deleting anything and the build fails.
 
 
 
