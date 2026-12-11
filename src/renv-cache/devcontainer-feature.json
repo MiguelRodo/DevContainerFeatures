@@ -36,7 +36,7 @@
                 "true",
                 "false"
             ],
-            "description": "Whether to create a unified `renv.lock` with renvvv. The last input lockfile takes precedence when packages conflict. 'auto' creates it if multiple lockfiles or explicit packages are provided. 'true' always creates it. 'false' skips creation.",
+            "description": "Whether to create a unified `renv.lock` with renvvv. The last input lockfile takes precedence when packages conflict. 'auto' tries when multiple lockfiles or explicit packages are provided and skips incompatible inputs with a warning. 'true' requires a unified lockfile. 'false' skips creation.",
             "default": "auto"
         },
         "purgePostUnification": {

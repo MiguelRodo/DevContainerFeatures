@@ -416,15 +416,15 @@ This is useful when certain packages fail to install in your environment, you wa
 
 By default, the feature intelligently decides whether to create a single, master `renv.lock` file based on how many environments you pass it. You can explicitly override this behavior using the `createUnifiedLockfile` option:
 
-* `"auto"` (default): Creates the unified lockfile *only* if multiple sources (e.g., multiple lockfiles across local subdirectories or remotes) or explicit packages via `pkg` are provided.
-* `"true"`: Always creates a unified lockfile, even if you only provided a single project.
+* `"auto"` (default): Tries to create the unified lockfile when you provide multiple input lockfiles or explicit packages via `pkg`.
+* `"true"`: Requires a unified lockfile, even if you only provided a single project.
 * `"false"`: Disables unified lockfile generation entirely. 
 
 If disabled, the `renv-cache-copy-lockfile` CLI tool will automatically default to serving the lockfile of your single cached project.
 
 The combined build calls `renvvv::renvvv_unify()`. Input subdirectories are processed in sorted order, and the last lockfile takes precedence when the same package is requested in several inputs. Explicit `pkg` entries add packages that the inputs do not already request. Combined updates and extra installs use repositories from the input locks, with `cranMirror` as the fallback when none are recorded. Independent prewarming still uses `cranMirror` for explicit requests, including versions that differ from a selected input. The restore snapshot records the usable combined library before updates. With `update: true`, the feature writes a separate updated snapshot and attempts eligible packages across every input and explicit extra. The two snapshots can be exported with `renv-cache-copy-lockfile`, using `--update` to select the updated one.
 
-Unification keeps the original input lockfiles and their renv pins. As with individual prewarming, `pkgExclude` strips excluded packages and their dependents from the image's copied input lockfiles. The combined build reports package failures, and stops if it cannot write a requested snapshot. Python sections, project-relative package sources and conflicting recorded Bioconductor releases are unsupported in unification. Set `createUnifiedLockfile: "false"` to keep individual provisioning for those inputs.
+Unification keeps the original input lockfiles and their renv pins. As with individual prewarming, `pkgExclude` strips excluded packages and their dependents from the image's copied input lockfiles. The combined build reports package failures and stops if it cannot write a requested snapshot. In `auto` mode, Python sections, local or project-relative package sources, and conflicting recorded Bioconductor releases cause a warning and skip the unified snapshot and its cache purge. Individual prewarming still runs. With `createUnifiedLockfile: "true"`, these input incompatibilities stop the build.
 
 ### Cache Size Optimization (Purging)
 

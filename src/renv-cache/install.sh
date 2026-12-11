@@ -555,14 +555,6 @@ for dir in "${dir_array[@]}"; do
 done
 Rscript --vanilla /usr/local/share/renv-cache/bootstrap.R pins "${pin_lockfiles[@]}"
 
-if [ "$CREATE_UNIFIED_LOCKFILE" = "auto" ]; then
-    if [ "${#unify_lockfiles[@]}" -gt 1 ] || [ -n "$PKG" ]; then
-        CREATE_UNIFIED_LOCKFILE=true
-    else
-        CREATE_UNIFIED_LOCKFILE=false
-    fi
-fi
-
 for lockfile in "${unify_lockfiles[@]}"; do
     process_lockfile_dir "${lockfile%/*}"
 done
@@ -586,7 +578,8 @@ if [ -n "$PKG" ]; then
 fi
 
 # 4. Build and export the unified snapshots.
-if [ "$CREATE_UNIFIED_LOCKFILE" = "true" ]; then
+if [[ "$CREATE_UNIFIED_LOCKFILE" == true || ( "$CREATE_UNIFIED_LOCKFILE" == auto &&
+    ( "${#unify_lockfiles[@]}" -gt 1 || -n "$PKG" ) ) ]]; then
     echo "[INFO] Building unified renv.lock file..."
     UNIFIED_DIR="$(mktemp -d "${BUILD_STATE:-${TMPDIR:-/tmp}}/unified.XXXXXX")"
     chown "$USERNAME" "$UNIFIED_DIR"
@@ -612,57 +605,80 @@ if [ "$CREATE_UNIFIED_LOCKFILE" = "true" ]; then
                 specs[nzchar(specs)]
             }
             update <- '$UPDATE' == 'true'
-            result <- renvvv::renvvv_unify(
-                lockfiles = readLines('inputs'), lockfile = 'restore.lock',
-                packages = package_specs('packages'), exclude = package_specs('exclusions'),
-                strategy = 'last-lockfile-wins',
-                update_lockfile = if (update) 'update.lock',
-                backend = '$BACKEND', restore_backend = '$PREWARM_BACKEND',
-                split_depth = $PAK_RECOVERY_SPLIT_DEPTH
+            result <- tryCatch(
+                renvvv::renvvv_unify(
+                    lockfiles = readLines('inputs'), lockfile = 'restore.lock',
+                    packages = package_specs('packages'), exclude = package_specs('exclusions'),
+                    strategy = 'last-lockfile-wins',
+                    update_lockfile = if (update) 'update.lock',
+                    backend = '$BACKEND', restore_backend = '$PREWARM_BACKEND',
+                    split_depth = $PAK_RECOVERY_SPLIT_DEPTH
+                ),
+                error = function(error) {
+                    # Released renvvv 0.9.0 reports these input limitations as simple errors.
+                    reason <- conditionMessage(error)
+                    unsupported <- c('Cannot unify a Python environment: ',
+                                     'Local or project-relative lockfile sources are unsupported: ',
+                                     'The inputs record different Bioconductor versions.')
+                    if ('$CREATE_UNIFIED_LOCKFILE' != 'auto' ||
+                        !any(startsWith(reason, unsupported))) stop(error)
+                    message('[WARN] Skipping automatic unified lockfile. ', reason,
+                            ' Individual prewarming is retained.')
+                    writeLines(character(), 'unification-skipped')
+                    NULL
+                }
             )
-            message('[INFO] Unified restore: ', result[['restore']][['status']])
-            if (update) message('[INFO] Unified update: ', result[['update']][['status']])
-        " "$USE_PAK" provision
-    fi
-
-    export_dir="/usr/local/share/renv-cache/lockfiles/_unified"
-    install -D -m 0644 restore.lock "$export_dir/restore/renv.lock"
-    if [ "$UPDATE" = "true" ]; then
-        install -D -m 0644 update.lock "$export_dir/update/renv.lock"
-    else
-        rm -f "$export_dir/update/renv.lock"
-    fi
-
-    if [ "$PURGE_POST_UNIFICATION" != "none" ]; then
-        echo "[INFO] Purging global cache using strategy: ${PURGE_POST_UNIFICATION}..."
-        run_rscript "
-            update <- '$UPDATE' == 'true'
-            keep <- if (!update) 'restore' else if ('${PURGE_POST_UNIFICATION}' == 'keep-both') c('restore', 'update') else 'update'
-            files <- paste0(keep, '.lock')
-            nonempty <- vapply(files, function(file) {
-                records <- renv::lockfile_read(file)[['Packages']]
-                if (!is.list(records)) stop('No Packages list in unified snapshot ', file)
-                length(records) > 0L
-            }, FALSE)
-            if (!any(nonempty)) {
-                message('[WARN] Selected unified snapshots contain no packages. Skipping cache purge.')
-            } else {
-                message('[INFO] Purging cache entries not in the unified ', paste(keep[nonempty], collapse = ' and '), ' lockfile(s).')
-                # The provisioning tools are not recorded in the unified lockfiles.
-                result <- renvvv::renvvv_cache_purge(files[nonempty], prompt = FALSE,
-                                                     keep = c('renv', 'renvvv', 'remotes', 'cli', 'jsonlite', 'yaml', 'pak'))
-                counts <- table(factor(result[['status']], c('kept', 'purged', 'failed')))
-                message('[INFO] Cache purge: ', paste(names(counts), counts, sep = '=', collapse = ', '))
-                for (i in which(result[['status']] == 'failed'))
-                    message('[WARN] Failed to purge ', result[['package']][i], '@', result[['version']][i], ': ', result[['error']][i])
+            if (!is.null(result)) {
+                message('[INFO] Unified restore: ', result[['restore']][['status']])
+                if (update) message('[INFO] Unified update: ', result[['update']][['status']])
             }
         " "$USE_PAK" provision
+    fi
+
+    if [ -f unification-skipped ]; then
+        if [ "$PURGE_POST_UNIFICATION" != "none" ]; then
+            echo "[INFO] Skipping post-unification cache purge because no new unified lockfile was created."
+        fi
+    else
+        export_dir="/usr/local/share/renv-cache/lockfiles/_unified"
+        install -D -m 0644 restore.lock "$export_dir/restore/renv.lock"
+        if [ "$UPDATE" = "true" ]; then
+            install -D -m 0644 update.lock "$export_dir/update/renv.lock"
+        else
+            rm -f "$export_dir/update/renv.lock"
+        fi
+
+        if [ "$PURGE_POST_UNIFICATION" != "none" ]; then
+            echo "[INFO] Purging global cache using strategy: ${PURGE_POST_UNIFICATION}..."
+            run_rscript "
+                update <- '$UPDATE' == 'true'
+                keep <- if (!update) 'restore' else if ('${PURGE_POST_UNIFICATION}' == 'keep-both') c('restore', 'update') else 'update'
+                files <- paste0(keep, '.lock')
+                nonempty <- vapply(files, function(file) {
+                    records <- renv::lockfile_read(file)[['Packages']]
+                    if (!is.list(records)) stop('No Packages list in unified snapshot ', file)
+                    length(records) > 0L
+                }, FALSE)
+                if (!any(nonempty)) {
+                    message('[WARN] Selected unified snapshots contain no packages. Skipping cache purge.')
+                } else {
+                    message('[INFO] Purging cache entries not in the unified ', paste(keep[nonempty], collapse = ' and '), ' lockfile(s).')
+                    # The provisioning tools are not recorded in the unified lockfiles.
+                    result <- renvvv::renvvv_cache_purge(files[nonempty], prompt = FALSE,
+                                                         keep = c('renv', 'renvvv', 'remotes', 'cli', 'jsonlite', 'yaml', 'pak'))
+                    counts <- table(factor(result[['status']], c('kept', 'purged', 'failed')))
+                    message('[INFO] Cache purge: ', paste(names(counts), counts, sep = '=', collapse = ', '))
+                    for (i in which(result[['status']] == 'failed'))
+                        message('[WARN] Failed to purge ', result[['package']][i], '@', result[['version']][i], ': ', result[['error']][i])
+                }
+            " "$USE_PAK" provision
+        fi
     fi
 
     popd > /dev/null
     rm -rf -- "$UNIFIED_DIR"
 else
-    echo "[INFO] createUnifiedLockfile is false; skipping unified lockfile generation."
+    echo "[INFO] Skipping unified lockfile generation (createUnifiedLockfile=$CREATE_UNIFIED_LOCKFILE)."
 fi
 
 # 5. Final Purge of Excluded Packages

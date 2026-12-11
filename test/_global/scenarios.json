@@ -49,6 +49,21 @@
             }
         }
     },
+    "renv-cache-unified-incompatible": {
+        "build": {
+            "dockerfile": "Dockerfile"
+        },
+        "remoteUser": "rstudio",
+        "updateRemoteUserUID": false,
+        "runArgs": ["--network=none", "--tmpfs=/opt/unification-auto/repo"],
+        "features": {
+            "renv-cache": {
+                "pkg": "file:///opt/unification-auto/repo/src/contrib/dcAutoExtra_1.0.0.tar.gz",
+                "purgePostUnification": "keep-one",
+                "installSystemRequirements": false
+            }
+        }
+    },
     "renv-cache-opt-out": {
         "build": {
             "dockerfile": "Dockerfile"
