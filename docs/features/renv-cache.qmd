@@ -5,7 +5,13 @@ toc: true
 toc-depth: 3
 ---
 
-Configure R for development in VS Code, including library paths, GitHub token management, and package restoration via renv cache. Packages are installed once during the image build and reused on every container start, dramatically speeding up rebuilds.
+Prewarm an renv package cache during the image build and reuse it when provisioning an R project. The image configures storage and startup defaults. Run restore or init explicitly once the workspace is mounted, or add the command to a lifecycle hook you control.
+
+## Upgrading to 1.18.0
+
+- Rebuild the dev container to pick up the new CLI. `renv-cache-restore` now defaults to an exact restore of the active profile. Pass `--update` explicitly to update packages.
+- Image builds use [renvvv 0.9.0](https://github.com/MiguelRodo/renvvv/releases/tag/v0.9.0) to produce [combined snapshots](#unified-lockfile-control). In the default `auto` mode, incompatible inputs still prewarm independently.
+- `renv-cache-copy-lockfile --overwrite` replaces a lockfile atomically after staging the new snapshot. An existing symlink continues to point to its original target.
 
 ## Example Usage
 
@@ -20,7 +26,7 @@ Configure R for development in VS Code, including library paths, GitHub token ma
 }
 ```
 
-With a custom renv directory and selective package exclusion:
+With multiple inputs and selective package exclusion:
 
 ```json
 {
@@ -38,25 +44,25 @@ With a custom renv directory and selective package exclusion:
 
 ## Options
 
-| Options Id | Description | Type | Default Value |
-|-----|-----|-----|-----|
-| repositories | Comma-separated list of GitHub repos whose `renv.lock` files it will restore, e.g. `myUsername/repo1,myUsername/repo2`. By default, uses the `renv.lock` file at the root of the repository. Can specify branch (e.g., `myUsername/repo1@branch`), `renv` profile (e.g., `myUsername/repo1:renvProfile`) or both (e.g., `myUsername/repo1@branch:renvProfile`) | string | - |
-| pkg | Comma-separated list of specific packages to cache explicitly. | string | - |
-| pkgExclude | Comma-separated list of packages to exclude from the renv snapshot restore process. | string | - |
-| restore | Whether to run package restoration using renvvv::renvvv_restore(). Default is true. | boolean | true |
-| update | Whether to run package update using renvvv::renvvv_update(). If both restore and update are true, renvvv::renvvv_restore_and_update() is used. Default is false. | boolean | false |
-| createUnifiedLockfile | Whether to create a single unified `renv.lock` file combining dependencies. 'auto' creates it only if multiple lockfiles or explicit packages are provided. 'true' always creates it. 'false' skips creation. | string | auto |
-| purgePostUnification | Determines which package versions to keep when purging the global cache to save disk space (if a unified lockfile is created). 'none' disables purging. 'keep-one' retains the update-based lockfile packages if `update` is true and the restore-based lockfile otherwise. 'keep-both' retains both. If no unified lockfile is create, this option is ignored. | string | none |
-| setRLibPaths | Set image-owned renv path defaults without changing R library environment variables or user/project startup files. | boolean | true |
-| overrideTokensAtInstall | If true, temporarily override GITHUB_TOKEN and set GITHUB_PAT from the best available token (priority: GITHUB_PAT > GH_TOKEN > GITHUB_TOKEN) during the renv package install phase. Tokens are reset to their original values after install completes. Disable if you want to manage tokens manually. | boolean | true |
-| lockfileDir | Path to the directory containing subdirectories with `renv.lock` files. Defaults to `/usr/local/share/renv-cache/lockfiles`. | string | /usr/local/share/renv-cache/lockfiles |
-| usePak | Request `pak` for image provisioning. Falls back to native renv if the selected renv lacks pak cache support or no compatible pak is available. | boolean | false |
-| pakRecovery | Require cache-aware pak when prewarming. Eligible single-repository lockfiles otherwise warm best-effort with the selected backend. Requires `usePak` and `devProvisioningRenv`. | boolean | false |
-| pakRecoverySplitDepth | Maximum pak split rounds per unresolved branch during image prewarming (`0`–`3`). | string | `3` |
-| devProvisioningRenv | Install an experimental, commit-pinned renv in a separate tool library. Opt in at runtime with `--dev-renv`. | boolean | false |
-| debugRenv | Whether to use verbose renv output. Sets `RENV_CONFIG_INSTALL_VERBOSE` and `RENV_VERBOSE` to true when enabled. | boolean | false |
-| installSystemRequirements | Uses the Posit API to install apt-dependencies. | boolean | true |
-| cranMirror | - | string | https://cloud.r-project.org |
+| Option | Description | Type | Default |
+|--------|-------------|------|---------|
+| `repositories` | Comma-separated list of GitHub repos whose `renv.lock` files it will restore, e.g. `myUsername/repo1,myUsername/repo2`. By default, uses the `renv.lock` file at the root of the repository. Can specify branch (e.g., `myUsername/repo1@branch`), `renv` profile (e.g., `myUsername/repo1:renvProfile`) or both (e.g., `myUsername/repo1@branch:renvProfile`) | string | - |
+| `pkg` | Comma-separated list of specific packages to cache explicitly. | string | - |
+| `pkgExclude` | Comma-separated list of packages to exclude from the renv snapshot restore process. | string | - |
+| `restore` | Whether to run package restoration using renvvv::renvvv_restore(). Default is true. | boolean | `true` |
+| `update` | Whether to run package update using renvvv::renvvv_update(). If both restore and update are true, renvvv::renvvv_restore_and_update() is used. Default is false. | boolean | `false` |
+| `createUnifiedLockfile` | Whether to create a unified `renv.lock` with renvvv. The last input lockfile takes precedence when packages conflict. 'auto' tries when multiple lockfiles or explicit packages are provided and skips incompatible inputs with a warning. 'true' requires a unified lockfile. 'false' skips creation. | string | `auto` |
+| `purgePostUnification` | Determines which package versions to keep when purging the global cache to save disk space (if a unified lockfile is created). 'none' disables purging. 'keep-one' retains the update-based lockfile packages if `update` is true and the restore-based lockfile otherwise. 'keep-both' retains both. This option is ignored when no unified lockfile is created. | string | `none` |
+| `setRLibPaths` | Set image-owned renv path defaults without changing R library variables or user/project startup files. False removes any inherited feature-owned defaults. | boolean | `true` |
+| `overrideTokensAtInstall` | If true, temporarily override GITHUB_TOKEN and set GITHUB_PAT from the best available token (priority: GITHUB_PAT > GH_TOKEN > GITHUB_TOKEN) during the renv package install phase. Tokens are reset to their original values after install completes. Disable if you want to manage tokens manually. | boolean | `true` |
+| `lockfileDir` | Path to the directory containing subdirectories with `renv.lock` files. Defaults to `/usr/local/share/renv-cache/lockfiles`. | string | `/usr/local/share/renv-cache/lockfiles` |
+| `usePak` | Request pak for image-build package installation. Native renv is the default and is used if the selected renv lacks pak cache support or a compatible pak is unavailable. | boolean | `false` |
+| `pakRecovery` | Require the isolated cache-aware pak prewarmer. Eligible single-repository locks otherwise prewarm best-effort with the selected build backend. Requires usePak and devProvisioningRenv; incompatible with updates, exclusions or cache purging. | boolean | `false` |
+| `pakRecoverySplitDepth` | Maximum pak split rounds per unresolved branch when pakRecovery is enabled. Use 0 to go directly to native renv after the first pak attempt. | string | `3` |
+| `devProvisioningRenv` | Use an experimental, commit-pinned renv from a separate tool library for image provisioning. At runtime opt in with renv-cache-restore --dev-renv; select pak separately. | boolean | `false` |
+| `debugRenv` | Whether to use verbose renv output. Sets `RENV_CONFIG_INSTALL_VERBOSE` and `RENV_VERBOSE` to true when enabled. | boolean | `false` |
+| `installSystemRequirements` | Uses the Posit API to install apt-dependencies. | boolean | `true` |
+| `cranMirror` | CRAN mirror used for image provisioning. | string | `https://cloud.r-project.org` |
 
 ## How It Works
 
@@ -82,10 +88,9 @@ For a fresh project, bootstrap its exact renv pin while online or make that vers
 
 ## The `renv-cache-restore` CLI
 
-This feature also installs a built-in CLI tool, `renv-cache-restore`, which serves as a robust wrapper around `renvvv::renvvv_restore()`. It handles environment activation, ensures the correct version of `renv` is synced, and provides advanced cache-targeting capabilities.
-
-> **Upgrade note.** Running `renv-cache-restore` without flags now performs an
-> exact restore. Pass `--update` when you want to update packages.
+`renv-cache-restore` activates the selected project and checks that the exact
+renv version in the active lockfile is available. Restore and update preserve
+the workspace lockfile and its renv pin.
 
 **Basic usage:**
 
@@ -106,6 +111,10 @@ renv and all required packages are available locally. If the active profile
 has no lockfile, restore prints a warning and exits successfully without
 changing the project. Use `renv-cache-init` to initialise that profile.
 
+Exit status is `0` for a complete operation, `2` for a partial or failed
+package result, and `1` for a configuration or provisioning error. For
+`--restore --update`, the update result determines the status.
+
 ### Forced Cache Usage
 
 Use `--force-cache-version` to allow a cached version when the locked version
@@ -120,7 +129,8 @@ renv-cache-restore --force-cache-version
 renvvv uses the locked version when it is cached, otherwise it can substitute
 an available version from the same repository. Without a usable cache entry,
 normal restore can still require a download. The command reports substitutions
-and preserves the lockfile. Use `renv::snapshot()` to record them deliberately.
+and exits `0` if they are the only deviations. Use `renv::snapshot()` to
+record them deliberately.
 
 **Other useful options:**
 * `-u, --update`: Run `renvvv_update()` alongside or instead of a standard restore.
@@ -207,10 +217,10 @@ RENV_PROFILE=analysis renv-cache-copy-lockfile --directory './my project'
 renv-cache-copy-lockfile ./my-project/renv.lock
 ```
 
-- `--list`: Lists all available cached projects (including the default `renv-cache-overall` combined lockfile and any specific remote repos/local subdirectories) and whether they have updated versions available.
+- `--list`: Lists available snapshots, including the combined snapshot (`renv-cache-unified`) when present.
 - `-p, --project <name>`: Copy a specific project's lockfile instead of the overall combined one (e.g., `-p M72_CITEseqHIVE_scRNAseq_Pipeline`).
 - `--update`: If `update: true` was set in the feature options, prefer copying the updated lockfile over the originally restored one.
-- `--overwrite`: Stage the snapshot beside the existing lockfile before replacing it. The lockfile and its parent directory must be writable. Existing symbolic links keep pointing to the lockfile.
+- `--overwrite`: Stage the snapshot beside the existing lockfile before atomically replacing it. The lockfile and its parent directory must be writable. When the destination is a symlink, its target is replaced and the link is preserved.
 
 ## How to Use This Feature
 
@@ -235,7 +245,8 @@ Finally, reference this Dockerfile and the feature in your `devcontainer.json`:
 ```json
 {
   "build": {
-    "dockerfile": "Dockerfile"
+    "dockerfile": "Dockerfile",
+    "context": ".."
   },
   "features": {
     "ghcr.io/MiguelRodo/DevContainerFeatures/renv-cache:1": {}
@@ -270,21 +281,23 @@ You can combine both options using the full syntax (e.g., `MiguelRodo/projr@main
 
 ### Final Step: Initialize Your Workspace
 
-Once the container finishes building and starts, your dependencies are securely cached inside the image.
-To activate them in your current workspace, run the copy command to extract the pre-warmed, unified lockfile and restore the project:
+For a workspace with a lockfile, run `renv-cache-restore` against that lockfile.
+For a new workspace that should adopt the combined build snapshot, copy it
+first, then restore:
 
 ```bash
 renv-cache-copy-lockfile
-Rscript -e "renv::restore()"
+renv-cache-restore
 ```
 
 ## Package Restoration
 
-This feature uses `renvvv::renvvv_restore()` for package restoration instead of the default `renv::restore()`.
-This provides more robust restoration logic that continues past individual package failures, retries failed packages individually, and reports what couldn't be installed.
-It also handles GitHub, CRAN, and Bioconductor packages while providing better error recovery.
-Additionally, it supports skipping specific packages via the `pkgExclude` option.
-The `renvvv` package is automatically installed during feature setup.
+The feature installs renvvv at image build time. Restore-only builds prewarm
+packages in disposable libraries, so different versions can coexist in the
+image cache. At runtime, the restore command provisions a project library and
+reports whether the locked versions and their dependencies are usable. See
+the [provisioning and compatibility notes](https://github.com/MiguelRodo/DevContainerFeatures/blob/main/src/renv-cache/NOTES.md#cache-coverage-exact-restore-and-relaxed-restore)
+for backend selection, offline activation and the verification tests.
 
 ## Skipping Packages
 
@@ -302,13 +315,23 @@ This is useful when certain packages fail to install in your environment, you wa
 
 ## Unified Lockfile Control
 
-By default, the feature intelligently decides whether to create a single, master `renv.lock` file based on how many environments you pass it. You can explicitly override this behavior using the `createUnifiedLockfile` option:
+Set `createUnifiedLockfile` to `"auto"` (the default) to try combining
+multiple lockfiles or explicit packages from `pkg`, `"true"` to require a
+snapshot, or `"false"` to skip unification.
 
-* `"auto"` (default): Creates the unified lockfile *only* if multiple sources (e.g., multiple lockfiles across local subdirectories or remotes) or explicit packages via `pkg` are provided.
-* `"true"`: Always creates a unified lockfile, even if you only provided a single project.
-* `"false"`: Disables unified lockfile generation entirely. 
+The feature calls `renvvv::renvvv_unify()` with inputs in sorted subdirectory
+order. Later lockfiles take precedence where the requested versions can
+coexist, and `pkg` adds packages outside the inputs. The restore snapshot
+records what is usable together. With `update: true`, a separate snapshot
+records the updated environment.
 
-If disabled, the `renv-cache-copy-lockfile` CLI tool will automatically default to serving the lockfile of your single cached project.
+Python sections, local or project-relative package sources, and conflicting
+Bioconductor releases are incompatible with unification. In `"auto"` mode,
+the build warns and skips the combined snapshot and its cache purge.
+Individual prewarming still runs. With `"true"`, the build stops.
+
+When only one project's snapshot is available, the copy command can select it
+automatically. Otherwise use `--list` and `--project` to choose a snapshot.
 
 ## Cache Size Optimization (Purging)
 

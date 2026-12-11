@@ -11,17 +11,17 @@ A collection of reusable [Dev Container Features](https://containers.dev/impleme
 Each feature can be added to `devcontainer.json` from `ghcr.io/MiguelRodo/DevContainerFeatures/<feature-name>`. This catalogue is generated from `src/<feature>/devcontainer-feature.json`.
 
 <!-- BEGIN GENERATED FEATURE CATALOGUE -->
-| Feature | Status | Description |
-|---------|--------|-------------|
-| [`apptainer`](features/apptainer.qmd) | Current | Install Apptainer, a container system for HPC |
-| [`build-info`](features/build-info.qmd) | Current | Bakes build-time release version and date metadata directly into a system-wide command. |
-| [`cmdstan`](features/cmdstan.qmd) | Current | Installs CmdStan (the Stan probabilistic programming system command-line interface) from the official GitHub release, compiles it during image build, and configures the CMDSTAN environment variable system-wide so the installation survives container rebuilds. |
-| [`fit-sne`](features/fit-sne.qmd) | Current | Installs FIt-SNE (Fast Interpolation-based t-SNE) by compiling from source. |
-| [`github-tokens`](features/github-tokens.qmd) | Current | Manage GitHub authentication tokens (GITHUB_PAT, GITHUB_TOKEN) on each shell startup |
-| [`mermaid`](features/mermaid.qmd) | Current | Installs Mermaid CLI to generate diagrams. Sets up a non-root user and Puppeteer configuration. |
-| [`renv-cache`](features/renv-cache.qmd) | Current | Configure R with renv cache |
-| [`repos`](features/repos.qmd) | Deprecated | (DEPRECATED: Use the 'utils' feature instead) Installs the 'repos' CLI tool to manage multiple Git repositories. Optionally runs 'repos clone' when the container starts to clone repositories defined in repos.list. |
-| [`utils`](features/utils.qmd) | Current | Installs Miguel Rodo's utilities like 'repos' and 'setupmjr'. |
+| Feature | Version | Status | Description |
+|---------|---------|--------|-------------|
+| [`apptainer`](features/apptainer.qmd) | `1.1.7` | Current | Install Apptainer, a container system for HPC |
+| [`build-info`](features/build-info.qmd) | `1.4.2` | Current | Bakes build-time release version and date metadata directly into a system-wide command. |
+| [`cmdstan`](features/cmdstan.qmd) | `1.1.4` | Current | Installs CmdStan (the Stan probabilistic programming system command-line interface) from the official GitHub release, compiles it during image build, and configures the CMDSTAN environment variable system-wide so the installation survives container rebuilds. |
+| [`fit-sne`](features/fit-sne.qmd) | `1.1.5` | Current | Installs FIt-SNE (Fast Interpolation-based t-SNE) by compiling from source. |
+| [`github-tokens`](features/github-tokens.qmd) | `1.1.0` | Current | Manage GitHub authentication tokens (GITHUB_PAT, GITHUB_TOKEN) on each shell startup |
+| [`mermaid`](features/mermaid.qmd) | `1.5.5` | Current | Installs Mermaid CLI to generate diagrams. Sets up a non-root user and Puppeteer configuration. |
+| [`renv-cache`](features/renv-cache.qmd) | `1.18.0` | Current | Configure R with renv cache |
+| [`repos`](features/repos.qmd) | `3.1.0` | Deprecated | (DEPRECATED: Use the 'utils' feature instead) Installs the 'repos' CLI tool to manage multiple Git repositories. Optionally runs 'repos clone' when the container starts to clone repositories defined in repos.list. |
+| [`utils`](features/utils.qmd) | `1.2.2` | Current | Installs Miguel Rodo's utilities like 'repos' and 'setupmjr'. |
 <!-- END GENERATED FEATURE CATALOGUE -->
 
 The deprecated `repos` feature remains available for existing configurations. Use [`utils`](features/utils.qmd) for new work.
@@ -32,12 +32,14 @@ The deprecated `repos` feature remains available for existing configurations. Us
 {
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
   "features": {
-    "ghcr.io/MiguelRodo/DevContainerFeatures/<feature-name>:1": {}
+    "ghcr.io/MiguelRodo/DevContainerFeatures/utils:1": {}
   }
 }
 ```
 
 Feature pages document the available options. Their option names and defaults are checked against the canonical feature metadata in CI.
+
+Use a full version tag to pin a feature, for example `utils:1.2.2`. The major tag `utils:1` follows releases in that major version. See the [published feature tags](https://github.com/MiguelRodo/DevContainerFeatures/tags) for available pins.
 
 ## Source
 

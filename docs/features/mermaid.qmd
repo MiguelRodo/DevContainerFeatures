@@ -43,6 +43,7 @@ With a custom user and Node.js version:
 
 - Requires Node.js — the feature will install it if not already present.
 - Installs system libraries required by Puppeteer (Chromium dependencies).
+- Since `1.5.5`, the feature installs the Chrome Headless Shell revision requested by the Puppeteer bundled with `mmdc`. Alpine and Fedora use the system Chromium.
 - The non-root `mermaiduser` is used to run the headless browser safely inside the container.
 
 ## Source
