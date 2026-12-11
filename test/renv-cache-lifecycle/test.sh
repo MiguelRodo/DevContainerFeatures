@@ -6,9 +6,13 @@ base=${RENV_LIFECYCLE_BASE:-ghcr.io/rocker-org/devcontainer/r-ver:4.4@sha256:4e7
 work=$(mktemp -d "${TMPDIR:-/tmp}/renv-cache-lifecycle.XXXXXX")
 image="local/renv-cache-lifecycle:$(basename "$work")"
 containers=()
+declare -A images=(["$image"]=1)
 cleanup() {
     for id in "${containers[@]}"; do
         docker container rm --force "$id" >/dev/null 2>&1 || true
+    done
+    for tag in "${!images[@]}"; do
+        docker image rm "$tag" >/dev/null 2>&1 || true
     done
 }
 trap cleanup EXIT
@@ -73,6 +77,7 @@ PY
 
 up() {
     local result="$work/$case-$operation.json"
+    local container_image
     measure devcontainer up --workspace-folder "$workspace" \
         --include-configuration --include-merged-configuration "$@"
     # The CLI emits one result JSON line in its text output.
@@ -92,6 +97,11 @@ print(result["containerId"])
 PY
 )
     containers+=("$container")
+    container_image=$(docker container inspect "$container" --format '{{.Config.Image}}')
+    if [[ "$container_image" == vsc-* ]]; then
+        images["$container_image"]=1
+        images["${container_image%-uid}"]=1
+    fi
     test "$(docker container inspect "$container" --format '{{.HostConfig.NetworkMode}}')" = none
 }
 
