@@ -428,11 +428,15 @@ This is useful when certain packages fail to install in your environment, you wa
 
 By default, the feature intelligently decides whether to create a single, master `renv.lock` file based on how many environments you pass it. You can explicitly override this behavior using the `createUnifiedLockfile` option:
 
-* `"auto"` (default): Creates the unified lockfile *only* if multiple sources (e.g., multiple lockfiles across local subdirectories or remotes) or explicit packages via `pkg` are provided.
-* `"true"`: Always creates a unified lockfile, even if you only provided a single project.
+* `"auto"` (default): Tries to create the unified lockfile when you provide multiple input lockfiles or explicit packages via `pkg`.
+* `"true"`: Requires a unified lockfile, even if you only provided a single project.
 * `"false"`: Disables unified lockfile generation entirely. 
 
 If disabled, the `renv-cache-copy-lockfile` CLI tool will automatically default to serving the lockfile of your single cached project.
+
+The combined build calls `renvvv::renvvv_unify()`. Input subdirectories are processed in sorted order, and the last lockfile takes precedence when the same package is requested in several inputs. Explicit `pkg` entries add packages that the inputs do not already request. Combined updates and extra installs use repositories from the input locks, with `cranMirror` as the fallback when none are recorded. Independent prewarming still uses `cranMirror` for explicit requests, including versions that differ from a selected input. The restore snapshot records the usable combined library before updates. With `update: true`, the feature writes a separate updated snapshot and attempts eligible packages across every input and explicit extra. The two snapshots can be exported with `renv-cache-copy-lockfile`, using `--update` to select the updated one.
+
+Unification keeps the original input lockfiles and their renv pins. As with individual prewarming, `pkgExclude` strips excluded packages and their dependents from the image's copied input lockfiles. The combined build reports package failures and stops if it cannot write a requested snapshot. In `auto` mode, Python sections, local or project-relative package sources, and conflicting recorded Bioconductor releases cause a warning and skip the unified snapshot and its cache purge. Individual prewarming still runs. With `createUnifiedLockfile: "true"`, these input incompatibilities stop the build.
 
 ### Cache Size Optimization (Purging)
 
@@ -456,6 +460,8 @@ To minimize the size of your final Docker image, you can enable post-unification
 > Purging uses `renvvv::renvvv_cache_purge()`: every cache entry whose
 > `package@version` is not in the selected unified lockfile(s) is removed, except
 > the provisioning tools (renv, renvvv, remotes, cli, jsonlite, yaml, pak).
+> If the selected unified snapshots contain no package records, the feature
+> skips purging and keeps the cache.
 > If a selected unified lockfile is missing or unreadable, renvvv stops before
 > deleting anything and the build fails.
 
@@ -469,12 +475,12 @@ configuration and bootstrap errors should not be treated as package failures.
 
 | Path | Backend and error policy |
 | --- | --- |
-| Build bootstrap | Global and build-local bootstrap install the released renvvv 0.8.0 archive (`renv_cache_renvvv` in `scripts/pak.R`). The build fails if that version cannot be loaded. Runtime bootstrap preserves an existing project provisioner. |
+| Build bootstrap | `scripts/bootstrap.R` installs and verifies the released renvvv 0.9.0 archive and the other image tools. Runtime provisioning reuses the baked namespaces or a compatible project copy. |
 | Build, per lockfile | `renvvv_prewarm` (restore only), `renvvv_update` or `renvvv_restore_and_update`, all with `backend`; an uncaught R error stops the build. Exclusions are recursively removed from the copied lockfile first. |
-| Build, explicit `pkg` | `renvvv_install`; the surrounding `try()` currently also suppresses unexpected errors. Explicit packages are not filtered by the lockfile exclusion step. |
-| Build, unified project | Each lockfile uses `renvvv_restore` (renv never cleans by default), explicit packages use `renvvv_install`, optional update uses `renvvv_update`, and `renv::snapshot` writes the unified snapshots. `purgePostUnification` uses `renvvv_cache_purge()` with the selected unified lockfiles, keeping the provisioning tools. Explicit-install errors are currently wrapped in `try()`. |
+| Build, explicit `pkg` prewarming | `renvvv_install`; the surrounding `try()` currently also suppresses unexpected errors. Explicit packages are not filtered by the lockfile exclusion step. |
+| Build, unified project | `renvvv_unify` handles the ordered inputs and explicit packages, and optionally writes a separate updated snapshot. `purgePostUnification` uses `renvvv_cache_purge()` with the selected unified snapshots, keeping the provisioning tools. |
 | Post-create/start | No lifecycle hook writes R configuration or provisions packages. |
-| renvvv version | Every run that calls renvvv checks the floor in `pak.R` (`renv_cache_renvvv[["minimum"]]`, 0.8.1). Provisioning uses the image copy when the project only has an older version. |
+| renvvv version | Every run that calls renvvv checks the floor in `pak.R` (`renv_cache_renvvv[["minimum"]]`, 0.9.0). Provisioning uses the image copy when the project only has an older version. |
 | `renv-cache-restore` | The ordinary path verifies activation and the project renv pin before and after provisioning. It loads the preinstalled tools and can bootstrap exact project pins from baked archives. The opt-in `--dev-renv` path uses the separate provisioning renv and a scratch lockfile. Activation and uncaught provisioning errors are fatal. |
 | `renv-cache-init` | `renvvv_init(details = TRUE)` from outside the project session. Exit status 0 when renvvv reports `complete`, 2 when package installation or the requested snapshot did not fully succeed (`partial`/`failed`), 1 for errors. |
 | `renv-cache-copy-lockfile` | Copies a selected build snapshot; it does not provision packages. |
