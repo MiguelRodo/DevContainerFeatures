@@ -71,12 +71,8 @@ if [ -n "$PROJECT_DIR" ] && [ -n "$TARGET_PATH" ]; then
 fi
 
 if [ ! -d "$CACHE_DIR" ]; then
-    if [ "$ACTION" = "list" ]; then
-        echo "[INFO] No cached lockfiles found."
-        exit 0
-    fi
-    echo "[ERROR] No cached lockfiles found in $CACHE_DIR." >&2
-    exit 1
+    echo "[INFO] No cached lockfiles found."
+    exit 0
 fi
 
 # ==========================================
@@ -196,17 +192,30 @@ if [ "$ACTION" = "copy" ]; then
         fi
     fi
 
-    # Ensure parent directories exist
-    target_dir="$(dirname -- "$TARGET_PATH")"
+    publish_path="$TARGET_PATH"
+    if [[ "$OVERWRITE" == "true" && -L "$TARGET_PATH" ]]; then
+        # Replace the existing referent without replacing the symbolic link.
+        publish_path="$(realpath -e -- "$TARGET_PATH")"
+    fi
+    target_dir="$(dirname -- "$publish_path")"
     mkdir -p -- "$target_dir"
 
+    staging="$(mktemp -d -- "$target_dir/.renv-cache-copy.XXXXXXXX")"
+    trap 'rm -f -- "$staging/renv.lock"; rmdir -- "$staging"' EXIT
+    cp -- "$SOURCE_FILE" "$staging/renv.lock"
+
     if [ "$OVERWRITE" = "true" ]; then
-        cp -T -- "$SOURCE_FILE" "$TARGET_PATH"
-    else
-        staging="$(mktemp -d -- "$target_dir/.renv-cache-copy.XXXXXXXX")"
-        trap 'rm -f -- "$staging/renv.lock"; rmdir -- "$staging"' EXIT
-        cp -- "$SOURCE_FILE" "$staging/renv.lock"
-        ln -T -- "$staging/renv.lock" "$TARGET_PATH"
+        if [ -e "$publish_path" ]; then
+            if [[ ! -f "$publish_path" || ! -w "$publish_path" ]]; then
+                echo "[ERROR] Destination '$TARGET_PATH' must be a writable regular file." >&2
+                exit 1
+            fi
+            cp --attributes-only --preserve=mode,ownership -- "$publish_path" "$staging/renv.lock"
+        fi
+        mv -fT -- "$staging/renv.lock" "$publish_path"
+    elif ! ln -T -- "$staging/renv.lock" "$TARGET_PATH"; then
+        echo "[INFO] Copying without --overwrite requires hard link support from the destination filesystem." >&2
+        exit 1
     fi
     echo "[OK] Successfully copied lockfile to $TARGET_PATH"
 fi

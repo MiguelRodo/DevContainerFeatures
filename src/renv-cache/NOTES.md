@@ -338,7 +338,7 @@ renv-cache-copy-lockfile ./my-project/renv.lock
 - `--list`: Lists all available cached projects (including the default `renv-cache-overall` combined lockfile and any specific remote repos/local subdirectories) and whether they have updated versions available.
 - `-p, --project <name>`: Copy a specific project's lockfile instead of the overall combined one (e.g., `-p M72_CITEseqHIVE_scRNAseq_Pipeline`).
 - `--update`: If `update: true` was set in the feature options, prefer copying the updated lockfile over the originally restored one.
-- `--overwrite`: Overwrite the destination file if it already exists.
+- `--overwrite`: Stage the snapshot beside the existing lockfile before replacing it. The lockfile and its parent directory must be writable. Existing symbolic links keep pointing to the lockfile.
 
 ### How to Use This Feature
 

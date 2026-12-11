@@ -142,6 +142,7 @@ check "exported build snapshot is valid" Rscript -e 'lock <- renv::lockfile_read
         'test ! -e "$1/renv.lock" && test ! -e "$1/.Rprofile"' _ "$destination"
 
     printf 'existing profile lockfile\n' > "$lockfile"
+    chmod 640 "$lockfile"
     cp "$lockfile" before.lock
     if renv-cache-copy-lockfile --directory "$destination" > copy-again.log 2>&1; then
         echo "[ERROR] Snapshot copy overwrote an existing profile lockfile"
@@ -149,11 +150,33 @@ check "exported build snapshot is valid" Rscript -e 'lock <- renv::lockfile_read
     fi
     check "copy points to the explicit overwrite flag" grep -Fq 'Use --overwrite' copy-again.log
     check "copy preserves existing profile lockfile bytes" cmp -s before.lock "$lockfile"
+
+    # Apply the file-size limit to cp after the command resolves the profile.
+    mkdir "$fixture/fail-copy"
+    cat > "$fixture/fail-copy/cp" <<'EOF'
+#!/bin/bash
+touch "$COPY_ATTEMPTED"
+ulimit -c 0
+ulimit -f 0
+exec "$REAL_CP" "$@"
+EOF
+    chmod +x "$fixture/fail-copy/cp"
+    if COPY_ATTEMPTED="$fixture/copy-attempted" REAL_CP="$(command -v cp)" PATH="$fixture/fail-copy:$PATH" \
+        renv-cache-copy-lockfile --directory "$destination" --overwrite > overwrite-failed.log 2>&1; then
+        echo "[ERROR] Snapshot overwrite succeeded despite a zero file-size limit"
+        exit 1
+    fi
+    check "failed snapshot overwrite reached the copy" test -e "$fixture/copy-attempted"
+    check "failed snapshot overwrite preserves existing profile lockfile bytes" cmp -s before.lock "$lockfile"
+    check "failed snapshot overwrite cleans up staging" bash -c \
+        'test -z "$(find "$1" -name ".renv-cache-copy.*" -print -quit)"' _ "$(dirname "$lockfile")"
     check "explicit overwrite writes the selected snapshot to the profile" \
         renv-cache-copy-lockfile --directory "$destination" --overwrite
     check "overwrite copies exact snapshot bytes" cmp -s "$source_lock" "$lockfile"
+    check "overwrite preserves destination permissions" bash -c 'test "$(stat -c %a "$1")" = 640' _ "$lockfile"
 
-    ln -s "$lockfile" explicit.lock
+    printf 'existing symlink target\n' > "$lockfile"
+    ln -s '../profile workspace/renv/profiles/analysis/renv.lock' explicit.lock
     check "explicit overwrite accepts a symbolic link as before" renv-cache-copy-lockfile --overwrite explicit.lock
     check "explicit overwrite preserves the link and copies exact bytes" bash -c \
         'test -L explicit.lock && cmp -s "$1" explicit.lock' _ "$source_lock"
