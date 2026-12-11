@@ -3,7 +3,8 @@
 set -e
 
 CACHE_DIR="/usr/local/share/renv-cache/lockfiles"
-TARGET_PATH="./renv.lock"
+TARGET_PATH=""
+PROJECT_DIR=""
 OVERWRITE=false
 PREFER_UPDATE=false
 ACTION="copy"
@@ -12,12 +13,13 @@ SELECTED_PROJECT="_unified"
 usage() {
     echo "Usage: renv-cache-copy-lockfile [OPTIONS] [PATH]"
     echo ""
-    echo "Copies a cached renv.lock file to your working directory."
+    echo "Copies a cached lockfile to your project's active renv profile."
     echo ""
     echo "Arguments:"
-    echo "  PATH                     Destination path (default: ./renv.lock)"
+    echo "  PATH                     Explicit destination file or directory, instead of the active profile's lockfile."
     echo ""
     echo "Options:"
+    echo "  -d, --directory DIR      Resolve the active profile in DIR. Default is current directory."
     echo "  --list                   List all available cached projects and their lockfile states."
     echo "  -p, --project <name>     Specify a specific project to copy instead of the unified one."
     echo "                           (Use --list to see available names. Default: renv-cache-unified)"
@@ -30,25 +32,46 @@ usage() {
 while [[ "$#" -gt 0 ]]; do
     case $1 in
         --list) ACTION="list"; shift ;;
+        -d|--directory)
+            if [ -n "${2:-}" ] && [[ "$2" != -* ]]; then
+                PROJECT_DIR="$2"
+                shift 2
+            else
+                echo "[ERROR] --directory requires a directory path argument." >&2
+                exit 1
+            fi
+            ;;
         -p|--project)
             if [ -n "${2:-}" ] && [[ "$2" != -* ]]; then
                 SELECTED_PROJECT="$2"
                 shift 2
             else
-                echo "[ERROR] --project requires a project name argument."
+                echo "[ERROR] --project requires a project name argument." >&2
                 exit 1
             fi
             ;;
         --update) PREFER_UPDATE=true; shift ;;
         --overwrite) OVERWRITE=true; shift ;;
         -h|--help) usage ;;
-        -*) echo "[ERROR] Unknown option: $1"; exit 1 ;;
-        *) TARGET_PATH="$1"; shift ;;
+        -*) echo "[ERROR] Unknown option: $1" >&2; exit 1 ;;
+        *)
+            if [ -n "$TARGET_PATH" ]; then
+                echo "[ERROR] Specify a single destination path." >&2
+                exit 1
+            fi
+            TARGET_PATH="$1"
+            shift
+            ;;
     esac
 done
 
+if [ -n "$PROJECT_DIR" ] && [ -n "$TARGET_PATH" ]; then
+    echo "[ERROR] Choose --directory or an explicit path." >&2
+    exit 1
+fi
+
 if [ ! -d "$CACHE_DIR" ]; then
-    echo "[INFO] Internal cache directory not found: $CACHE_DIR"
+    echo "[INFO] No cached lockfiles found."
     exit 0
 fi
 
@@ -88,16 +111,20 @@ fi
 # ACTION: COPY
 # ==========================================
 if [ "$ACTION" = "copy" ]; then
-    # If the provided path is a directory, append /renv.lock
-    if [ -d "$TARGET_PATH" ]; then
+    if [ -z "$TARGET_PATH" ]; then
+        TARGET_PATH="$(CDPATH='' cd -- "${PROJECT_DIR:-.}" &&
+            Rscript --no-init-file --no-site-file /usr/local/share/renv-cache/check-paths.R lockfile)"
+        if [ -z "$TARGET_PATH" ]; then
+            echo "[ERROR] Could not resolve the project's lockfile path." >&2
+            exit 1
+        fi
+    elif [ -d "$TARGET_PATH" ]; then
+        # Keep the existing positional directory form.
         TARGET_PATH="${TARGET_PATH%/}/renv.lock"
     fi
 
-    # Check for existence and --overwrite flag
-    if [ -f "$TARGET_PATH" ] && [ "$OVERWRITE" = "false" ]; then
-        echo "[ERROR] File '$TARGET_PATH' already exists."
-        echo "To overwrite, use the --overwrite flag:"
-        echo "  renv-cache-copy-lockfile \"$TARGET_PATH\" --overwrite"
+    if [[ ( -e "$TARGET_PATH" || -L "$TARGET_PATH" ) && "$OVERWRITE" = "false" ]]; then
+        echo "[ERROR] Destination '$TARGET_PATH' already exists. Use --overwrite to replace it." >&2
         exit 1
     fi
 
@@ -127,8 +154,8 @@ if [ "$ACTION" = "copy" ]; then
     fi
 
     if [ ! -d "$PROJ_DIR" ]; then
-        echo "[ERROR] Project '$SELECTED_PROJECT' not found in cache."
-        echo "Run 'renv-cache-copy-lockfile --list' to see available projects."
+        echo "[ERROR] Project '$SELECTED_PROJECT' not found in cache." >&2
+        echo "Run 'renv-cache-copy-lockfile --list' to see available projects." >&2
         exit 1
     fi
 
@@ -136,7 +163,7 @@ if [ "$ACTION" = "copy" ]; then
     UPDATE_FILE="$PROJ_DIR/update/renv.lock"
 
     if [ ! -f "$RESTORE_FILE" ] && [ ! -f "$UPDATE_FILE" ]; then
-        echo "[ERROR] No renv.lock files were cached for project '$SELECTED_PROJECT'."
+        echo "[ERROR] No renv.lock files were cached for project '$SELECTED_PROJECT'." >&2
         exit 1
     fi
 
@@ -165,10 +192,30 @@ if [ "$ACTION" = "copy" ]; then
         fi
     fi
 
-    # Ensure parent directories exist
-    mkdir -p "$(dirname "$TARGET_PATH")"
+    publish_path="$TARGET_PATH"
+    if [[ "$OVERWRITE" == "true" && -L "$TARGET_PATH" ]]; then
+        # Replace the existing referent without replacing the symbolic link.
+        publish_path="$(realpath -e -- "$TARGET_PATH")"
+    fi
+    target_dir="$(dirname -- "$publish_path")"
+    mkdir -p -- "$target_dir"
 
-    # Execute the copy
-    cp "$SOURCE_FILE" "$TARGET_PATH"
+    staging="$(mktemp -d -- "$target_dir/.renv-cache-copy.XXXXXXXX")"
+    trap 'rm -f -- "$staging/renv.lock"; rmdir -- "$staging"' EXIT
+    cp -- "$SOURCE_FILE" "$staging/renv.lock"
+
+    if [ "$OVERWRITE" = "true" ]; then
+        if [ -e "$publish_path" ]; then
+            if [[ ! -f "$publish_path" || ! -w "$publish_path" ]]; then
+                echo "[ERROR] Destination '$TARGET_PATH' must be a writable regular file." >&2
+                exit 1
+            fi
+            cp --attributes-only --preserve=mode,ownership -- "$publish_path" "$staging/renv.lock"
+        fi
+        mv -fT -- "$staging/renv.lock" "$publish_path"
+    elif ! ln -T -- "$staging/renv.lock" "$TARGET_PATH"; then
+        echo "[INFO] Copying without --overwrite requires hard link support from the destination filesystem." >&2
+        exit 1
+    fi
     echo "[OK] Successfully copied lockfile to $TARGET_PATH"
 fi
