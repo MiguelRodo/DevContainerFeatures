@@ -25,6 +25,18 @@ Explicit provisioning writes package entries and locks to the cache, downloads/b
 
 Older workspaces are not migrated or deleted. To continue using an existing project library, keep its old `RENV_PATHS_LIBRARY_ROOT` and make its existing cache targets visible at the same paths. For ordinary R packages, retain the old library via `R_LIBS` or `R_LIBS_USER` if needed. Otherwise restore from the unchanged lockfile into a fresh library before retiring the old one. Use separate writable directories for incompatible images; keep mount paths stable across executions so package symlinks still resolve. If a custom renv cache layout is not present in the image, omit `/renv/cache` from that project's cache list.
 
+### Dev Container lifecycle
+
+The image configures R's cache and library paths. On the first R session in an existing project, the site's bootstrap helper can supply the source-checked baked renv archive and let the project's activation install that exact pin. Subsequent sessions use the installed pin. Packages already linked into the project library remain available across restarts and rebuilds with the same runtime mount.
+
+Keep provisioning explicit so the editor can open while dependencies are incomplete. Run `renv-cache-restore --restore` from the project to restore exact versions, including cached packages, and request `--update` separately when you want an update. A development configuration can invoke the same explicit restore at a lifecycle stage it owns. A workspace without a lockfile can start R immediately and opt in to renv via `renv-cache-init`.
+
+The full `renv-cache` CI lane runs `bash test/renv-cache-lifecycle/test.sh` with Docker and Dev Container CLI 0.89.0. It creates, reconnects to, stops and restarts, and rebuilds non-root workspaces with a warm library, an absent dependency, and no lockfile under Docker's `none` network. It checks the resolved hooks, exact pin, compiled cache hit, workspace and home startup files, and the status of an explicit restore with a missing dependency. The runner records timings in `timings.tsv` in the printed scratch directory.
+
+In one local R 4.4.3 run, reconnecting to a running warm container took 0.70–1.05 s. A warm `Rscript` check took 2.28–2.97 s, including the CLI call, project activation and compiled-package checks. The same CLI check took 1.29–1.54 s in a workspace without a lockfile. The first R launch took 11.25 s with installation of the baked renv pin, and the explicit cached package restore took 5.68 s. Keep the lifecycle on image configuration alone and pay the pin bootstrap cost when a project first opens R.
+
+To reproduce container behavior for a Codespace configuration, run its workspace locally with the same CLI and workspace settings. On plain Docker and Apptainer the same R startup files apply, and the immutable SIF lane below covers Apptainer activation.
+
 ### Immutable Apptainer images
 
 Convert the feature-built OCI image without changing its contents: `apptainer build r.sif docker-daemon:local/renv-r:latest`. Run it as the regular user, without `--writable` or a writable overlay. Keep `/renv/cache` from the image. Provide writable storage for project libraries, downloads and the sandbox using either approach:
@@ -538,6 +550,14 @@ R, OS, Bioconductor, or renv releases:
 | --- | --- | --- | --- | --- |
 | `rocker/r-ver:4.0.0@sha256:b535e8fa40eb474914d9c7fd73263b28a5c8c239ca88b53982b839055c087be8` | Ubuntu 20.04 / amd64 | 4.0.0 / not installed | 1.15.7 | Build bootstrap: renv 1.3.1, renvvv 0.5.1. Runtime: renv 1.0.0, native package restore and cache reuse as a non-root user. |
 | `ghcr.io/rocker-org/devcontainer/r-ver:4.4@sha256:4e73f112147c9befd417b926e988a68f47128eb0827c582189e7eff1cc86d72f` | Ubuntu 24.04 / amd64 | 4.4.3 / not installed | 1.15.6 | Existing native `renv-cache-restore` scenario: renv 1.3.1, renvvv 0.5.1; runtime download and offline cache reuse. It exercises native renv, not the CLI. |
+| `ghcr.io/rocker-org/devcontainer/r-ver:4.4@sha256:4e73f112147c9befd417b926e988a68f47128eb0827c582189e7eff1cc86d72f` | Ubuntu 24.04 / amd64 | 4.4.3 / not installed | 1.16.0 to 1.17.0 | With project renv 1.0.3, ordinary R, Rscript and the exact restore CLI reuse the same compiled package after an offline rebuild with the workspace and writable cache mounted. |
+| `rocker/r-ver:4.6.2@sha256:b344cf44c8cfb787d9e091cb88a9694fbc771e7600edaa7b545030babfc05bf3` | Ubuntu 26.04 / amd64 | 4.6.2 / not installed | 1.17.0 | The same workspace activates renv 1.0.3 in a separate library. A local source restore creates an R 4.6 build and subsequent offline reuse preserves both R versions' caches. |
+
+Run the [retained-workspace regression](../../test/renv-cache-rebuild/README.md)
+with `bash test/renv-cache-rebuild/test.sh`. It uses real Docker devcontainer
+rebuilds with the runtime network disabled and keeps the mounted workspace and
+cache intact. It checks the compiled package, lockfile and startup files on both
+R versions and again after rebuilding on the original R version (#319, #321).
 
 R 4.0.0 is the oldest configuration exercised here. Ubuntu 20.04 requires
 appropriate security maintenance; this test is not a recommendation to deploy

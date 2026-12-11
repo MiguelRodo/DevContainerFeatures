@@ -1,0 +1,8 @@
+Package: dcRetained
+Title: Retained Runtime Cache Fixture
+Version: 1.0.0
+Authors@R: person("Test", "Fixture", email = "test@example.org", role = c("aut", "cre"))
+Description: Exposes the compile-time R version through a small native routine.
+License: GPL-3
+Repository: Fixture
+RemoteRepos: file:///fixture-repository
