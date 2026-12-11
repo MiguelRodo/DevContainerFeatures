@@ -264,7 +264,7 @@ You can use a standard image and pass the repository targets directly to the fea
   "image": "bioconductor/bioconductor_docker:RELEASE_3_21-r-4.5.2",
   "features": {
     "ghcr.io/MiguelRodo/DevContainerFeatures/renv-cache:1": {
-      "repositories": "MiguelRodo/projr@main,MiguelRodo/renvvv"
+      "repositories": "MiguelRodo/projr@main"
     }
   }
 }
@@ -274,10 +274,10 @@ By default, the feature assumes there is a standard `renv.lock` file located at 
 
 #### Targeting Branches and Profiles
 
-You can target specific branches or `renv` profiles within your remote repositories using the syntax `user/repo@branch:profile`.
-If you append `@branch` (e.g., `MiguelRodo/projr@v2`), the feature will clone that specific branch instead of the default branch.
-If you append `:profile` (e.g., `MiguelRodo/projr:dev`), the feature will restore using that specific `renv` profile, expecting the lockfile to be located at `renv/profiles/<profile>/renv.lock`.
-You can combine both options using the full syntax (e.g., `MiguelRodo/projr@main:dev`).
+Separate multiple repositories with commas. Append `@branch` to choose a
+branch and `:profile` to select `renv/profiles/<profile>/renv.lock`.
+For example, `owner/repo@main:analysis` looks for
+`renv/profiles/analysis/renv.lock` on the `main` branch.
 
 ### Final Step: Initialize Your Workspace
 
