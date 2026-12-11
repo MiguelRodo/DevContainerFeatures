@@ -82,7 +82,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-5de16f5e46225c21e2daa90d340bf64f.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-c6cdd28bb455fb2e53e8d7b125ba43e9.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-41985d161af3c6505be722d383ae3c1c.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -265,7 +265,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     <h2 id="toc-title">On this page</h2>
    
   <ul>
-  <li><a href="#example-usage" id="toc-example-usage" class="nav-link active" data-scroll-target="#example-usage">Example Usage</a></li>
+  <li><a href="#upgrading-to-1.18.0" id="toc-upgrading-to-1.18.0" class="nav-link active" data-scroll-target="#upgrading-to-1.18.0">Upgrading to 1.18.0</a></li>
+  <li><a href="#example-usage" id="toc-example-usage" class="nav-link" data-scroll-target="#example-usage">Example Usage</a></li>
   <li><a href="#options" id="toc-options" class="nav-link" data-scroll-target="#options">Options</a></li>
   <li><a href="#how-it-works" id="toc-how-it-works" class="nav-link" data-scroll-target="#how-it-works">How It Works</a>
   <ul class="collapse">
@@ -321,7 +322,15 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </header>
 
 
-<p>Configure R for development in VS Code, including library paths, GitHub token management, and package restoration via renv cache. Packages are installed once during the image build and reused on every container start, dramatically speeding up rebuilds.</p>
+<p>Prewarm an renv package cache during the image build and reuse it when provisioning an R project. The image configures storage and startup defaults. Run restore or init explicitly once the workspace is mounted, or add the command to a lifecycle hook you control.</p>
+<section id="upgrading-to-1.18.0" class="level2">
+<h2 class="anchored" data-anchor-id="upgrading-to-1.18.0">Upgrading to 1.18.0</h2>
+<ul>
+<li>Rebuild the dev container to pick up the new CLI. <code>renv-cache-restore</code> now defaults to an exact restore of the active profile. Pass <code>--update</code> explicitly to update packages.</li>
+<li>Image builds use <a href="https://github.com/MiguelRodo/renvvv/releases/tag/v0.9.0">renvvv 0.9.0</a> to produce <a href="#unified-lockfile-control">combined snapshots</a>. In the default <code>auto</code> mode, incompatible inputs still prewarm independently.</li>
+<li><code>renv-cache-copy-lockfile --overwrite</code> replaces a lockfile atomically after staging the new snapshot. An existing symlink continues to point to its original target.</li>
+</ul>
+</section>
 <section id="example-usage" class="level2">
 <h2 class="anchored" data-anchor-id="example-usage">Example Usage</h2>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode json code-with-copy"><code class="sourceCode json"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span></span>
@@ -332,7 +341,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    <span class="fu">}</span></span>
 <span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">}</span></span>
 <span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>With a custom renv directory and selective package exclusion:</p>
+<p>With multiple inputs and selective package exclusion:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode json code-with-copy"><code class="sourceCode json"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span></span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>  <span class="dt">"features"</span><span class="fu">:</span> <span class="fu">{</span></span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">"ghcr.io/MiguelRodo/DevContainerFeatures/renv-cache:1"</span><span class="fu">:</span> <span class="fu">{</span></span>
@@ -349,121 +358,121 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <h2 class="anchored" data-anchor-id="options">Options</h2>
 <table class="caption-top table">
 <colgroup>
-<col style="width: 25%">
-<col style="width: 25%">
-<col style="width: 25%">
+<col style="width: 22%">
+<col style="width: 36%">
+<col style="width: 16%">
 <col style="width: 25%">
 </colgroup>
 <thead>
 <tr class="header">
-<th>Options Id</th>
+<th>Option</th>
 <th>Description</th>
 <th>Type</th>
-<th>Default Value</th>
+<th>Default</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td>repositories</td>
+<td><code>repositories</code></td>
 <td>Comma-separated list of GitHub repos whose <code>renv.lock</code> files it will restore, e.g.&nbsp;<code>myUsername/repo1,myUsername/repo2</code>. By default, uses the <code>renv.lock</code> file at the root of the repository. Can specify branch (e.g., <code>myUsername/repo1@branch</code>), <code>renv</code> profile (e.g., <code>myUsername/repo1:renvProfile</code>) or both (e.g., <code>myUsername/repo1@branch:renvProfile</code>)</td>
 <td>string</td>
 <td>-</td>
 </tr>
 <tr class="even">
-<td>pkg</td>
+<td><code>pkg</code></td>
 <td>Comma-separated list of specific packages to cache explicitly.</td>
 <td>string</td>
 <td>-</td>
 </tr>
 <tr class="odd">
-<td>pkgExclude</td>
+<td><code>pkgExclude</code></td>
 <td>Comma-separated list of packages to exclude from the renv snapshot restore process.</td>
 <td>string</td>
 <td>-</td>
 </tr>
 <tr class="even">
-<td>restore</td>
+<td><code>restore</code></td>
 <td>Whether to run package restoration using renvvv::renvvv_restore(). Default is true.</td>
 <td>boolean</td>
-<td>true</td>
+<td><code>true</code></td>
 </tr>
 <tr class="odd">
-<td>update</td>
+<td><code>update</code></td>
 <td>Whether to run package update using renvvv::renvvv_update(). If both restore and update are true, renvvv::renvvv_restore_and_update() is used. Default is false.</td>
 <td>boolean</td>
-<td>false</td>
+<td><code>false</code></td>
 </tr>
 <tr class="even">
-<td>createUnifiedLockfile</td>
-<td>Whether to create a single unified <code>renv.lock</code> file combining dependencies. ‘auto’ creates it only if multiple lockfiles or explicit packages are provided. ‘true’ always creates it. ‘false’ skips creation.</td>
+<td><code>createUnifiedLockfile</code></td>
+<td>Whether to create a unified <code>renv.lock</code> with renvvv. The last input lockfile takes precedence when packages conflict. ‘auto’ tries when multiple lockfiles or explicit packages are provided and skips incompatible inputs with a warning. ‘true’ requires a unified lockfile. ‘false’ skips creation.</td>
 <td>string</td>
-<td>auto</td>
+<td><code>auto</code></td>
 </tr>
 <tr class="odd">
-<td>purgePostUnification</td>
-<td>Determines which package versions to keep when purging the global cache to save disk space (if a unified lockfile is created). ‘none’ disables purging. ‘keep-one’ retains the update-based lockfile packages if <code>update</code> is true and the restore-based lockfile otherwise. ‘keep-both’ retains both. If no unified lockfile is create, this option is ignored.</td>
+<td><code>purgePostUnification</code></td>
+<td>Determines which package versions to keep when purging the global cache to save disk space (if a unified lockfile is created). ‘none’ disables purging. ‘keep-one’ retains the update-based lockfile packages if <code>update</code> is true and the restore-based lockfile otherwise. ‘keep-both’ retains both. This option is ignored when no unified lockfile is created.</td>
 <td>string</td>
-<td>none</td>
+<td><code>none</code></td>
 </tr>
 <tr class="even">
-<td>setRLibPaths</td>
-<td>Set image-owned renv path defaults without changing R library environment variables or user/project startup files.</td>
+<td><code>setRLibPaths</code></td>
+<td>Set image-owned renv path defaults without changing R library variables or user/project startup files. False removes any inherited feature-owned defaults.</td>
 <td>boolean</td>
-<td>true</td>
+<td><code>true</code></td>
 </tr>
 <tr class="odd">
-<td>overrideTokensAtInstall</td>
+<td><code>overrideTokensAtInstall</code></td>
 <td>If true, temporarily override GITHUB_TOKEN and set GITHUB_PAT from the best available token (priority: GITHUB_PAT &gt; GH_TOKEN &gt; GITHUB_TOKEN) during the renv package install phase. Tokens are reset to their original values after install completes. Disable if you want to manage tokens manually.</td>
 <td>boolean</td>
-<td>true</td>
+<td><code>true</code></td>
 </tr>
 <tr class="even">
-<td>lockfileDir</td>
+<td><code>lockfileDir</code></td>
 <td>Path to the directory containing subdirectories with <code>renv.lock</code> files. Defaults to <code>/usr/local/share/renv-cache/lockfiles</code>.</td>
 <td>string</td>
-<td>/usr/local/share/renv-cache/lockfiles</td>
+<td><code>/usr/local/share/renv-cache/lockfiles</code></td>
 </tr>
 <tr class="odd">
-<td>usePak</td>
-<td>Request <code>pak</code> for image provisioning. Falls back to native renv if the selected renv lacks pak cache support or no compatible pak is available.</td>
+<td><code>usePak</code></td>
+<td>Request pak for image-build package installation. Native renv is the default and is used if the selected renv lacks pak cache support or a compatible pak is unavailable.</td>
 <td>boolean</td>
-<td>false</td>
+<td><code>false</code></td>
 </tr>
 <tr class="even">
-<td>pakRecovery</td>
-<td>Require cache-aware pak when prewarming. Eligible single-repository lockfiles otherwise warm best-effort with the selected backend. Requires <code>usePak</code> and <code>devProvisioningRenv</code>.</td>
+<td><code>pakRecovery</code></td>
+<td>Require the isolated cache-aware pak prewarmer. Eligible single-repository locks otherwise prewarm best-effort with the selected build backend. Requires usePak and devProvisioningRenv; incompatible with updates, exclusions or cache purging.</td>
 <td>boolean</td>
-<td>false</td>
+<td><code>false</code></td>
 </tr>
 <tr class="odd">
-<td>pakRecoverySplitDepth</td>
-<td>Maximum pak split rounds per unresolved branch during image prewarming (<code>0</code>–<code>3</code>).</td>
+<td><code>pakRecoverySplitDepth</code></td>
+<td>Maximum pak split rounds per unresolved branch when pakRecovery is enabled. Use 0 to go directly to native renv after the first pak attempt.</td>
 <td>string</td>
 <td><code>3</code></td>
 </tr>
 <tr class="even">
-<td>devProvisioningRenv</td>
-<td>Install an experimental, commit-pinned renv in a separate tool library. Opt in at runtime with <code>--dev-renv</code>.</td>
+<td><code>devProvisioningRenv</code></td>
+<td>Use an experimental, commit-pinned renv from a separate tool library for image provisioning. At runtime opt in with renv-cache-restore –dev-renv; select pak separately.</td>
 <td>boolean</td>
-<td>false</td>
+<td><code>false</code></td>
 </tr>
 <tr class="odd">
-<td>debugRenv</td>
+<td><code>debugRenv</code></td>
 <td>Whether to use verbose renv output. Sets <code>RENV_CONFIG_INSTALL_VERBOSE</code> and <code>RENV_VERBOSE</code> to true when enabled.</td>
 <td>boolean</td>
-<td>false</td>
+<td><code>false</code></td>
 </tr>
 <tr class="even">
-<td>installSystemRequirements</td>
+<td><code>installSystemRequirements</code></td>
 <td>Uses the Posit API to install apt-dependencies.</td>
 <td>boolean</td>
-<td>true</td>
+<td><code>true</code></td>
 </tr>
 <tr class="odd">
-<td>cranMirror</td>
-<td>-</td>
+<td><code>cranMirror</code></td>
+<td>CRAN mirror used for image provisioning.</td>
 <td>string</td>
-<td>https://cloud.r-project.org</td>
+<td><code>https://cloud.r-project.org</code></td>
 </tr>
 </tbody>
 </table>
@@ -511,10 +520,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="the-renv-cache-restore-cli" class="level2">
 <h2 class="anchored" data-anchor-id="the-renv-cache-restore-cli">The <code>renv-cache-restore</code> CLI</h2>
-<p>This feature also installs a built-in CLI tool, <code>renv-cache-restore</code>, which serves as a robust wrapper around <code>renvvv::renvvv_restore()</code>. It handles environment activation, ensures the correct version of <code>renv</code> is synced, and provides advanced cache-targeting capabilities.</p>
-<blockquote class="blockquote">
-<p><strong>Upgrade note.</strong> Running <code>renv-cache-restore</code> without flags now performs an exact restore. Pass <code>--update</code> when you want to update packages.</p>
-</blockquote>
+<p><code>renv-cache-restore</code> activates the selected project and checks that the exact renv version in the active lockfile is available. Restore and update preserve the workspace lockfile and its renv pin.</p>
 <p><strong>Basic usage:</strong></p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Restore the project in the current directory</span></span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="ex">renv-cache-restore</span></span>
@@ -526,13 +532,14 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a><span class="ex">renv-cache-restore</span> <span class="at">--update</span></span>
 <span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a><span class="ex">renv-cache-restore</span> <span class="at">--restore</span> <span class="at">--update</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Exact restore uses native renv by default and can run offline when the pinned renv and all required packages are available locally. If the active profile has no lockfile, restore prints a warning and exits successfully without changing the project. Use <code>renv-cache-init</code> to initialise that profile.</p>
+<p>Exit status is <code>0</code> for a complete operation, <code>2</code> for a partial or failed package result, and <code>1</code> for a configuration or provisioning error. For <code>--restore --update</code>, the update result determines the status.</p>
 <section id="forced-cache-usage" class="level3">
 <h3 class="anchored" data-anchor-id="forced-cache-usage">Forced Cache Usage</h3>
 <p>Use <code>--force-cache-version</code> to allow a cached version when the locked version of a repository package is absent from the cache.</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="ex">renv-cache-restore</span> <span class="at">-c</span></span>
 <span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="co"># or</span></span>
 <span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="ex">renv-cache-restore</span> <span class="at">--force-cache-version</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>renvvv uses the locked version when it is cached, otherwise it can substitute an available version from the same repository. Without a usable cache entry, normal restore can still require a download. The command reports substitutions and preserves the lockfile. Use <code>renv::snapshot()</code> to record them deliberately.</p>
+<p>renvvv uses the locked version when it is cached, otherwise it can substitute an available version from the same repository. Without a usable cache entry, normal restore can still require a download. The command reports substitutions and exits <code>0</code> if they are the only deviations. Use <code>renv::snapshot()</code> to record them deliberately.</p>
 <p><strong>Other useful options:</strong> * <code>-u, --update</code>: Run <code>renvvv_update()</code> alongside or instead of a standard restore. * <code>-e, --exclude &lt;pkg1,pkg2&gt;</code>: Temporarily skip specific packages during the restoration process. * <code>-p, --pak</code>: Request pak independently of the image-build backend. Native renv is the default. * <code>--dev-renv</code>: Use the separate provisioning renv for exact R package restores without replacing the project pin or lockfile. Requires <code>devProvisioningRenv</code>; does not combine with <code>--update</code> or <code>--force-cache-version</code>. * <code>--relaxed</code>: With <code>--restore</code>, prefer exact cache entries, then allow same-repository version substitutions. Uses the isolated cache-aware provisioner automatically; does not overwrite existing packages. * <code>--skip-incompatible</code>: With <code>--relaxed</code>, do not link absent cached packages whose hard dependencies (<code>Depends</code>, <code>Imports</code>, <code>LinkingTo</code>) fail in the final library. Builds, cache contents, compatible substitutions and existing packages are unchanged; skipped candidates are reported.</p>
 <p>On R 4.4 and later, projects pinned to renv before 1.1.0 must explicitly set <code>RENV_PATHS_PREFIX</code> or <code>RENV_PATHS_PREFIX_AUTO</code> to match their current library layout when using <code>--dev-renv</code>.</p>
 <p>For best-effort dependency recovery, use <code>renv-cache-restore --restore --pak --dev-renv --recover</code>. It keeps existing packages and only adds loadable packages with verified source, locked version, and compatible hard dependencies. Image prewarming uses disposable libraries, not a single project: it can cache mutually incompatible dependency variants from the same origin, even from one inconsistent lock. After a failed pak solve, recovery retries compatible requests together when pak’s repository metadata identifies a contradictory hard dependency. If the metadata is unavailable or inconclusive, recovery bisects the unresolved requests. It splits at most three times per branch before native fallback. Each batch retains its locked dependencies, even when another batch shares them. Use <code>--recover-split-depth 0</code> to skip splitting at runtime, or <code>1</code> or <code>2</code> to limit it. Partial results exit with status 2. <code>renv-cache-restore --restore --relaxed</code> can add otherwise blocked identities without changing the lockfile; it reports installed, loadable, incompatible and substituted packages separately. Status 2 is expected even when all identities are installed if they are not all exact and usable. By default relaxed restore also links cached packages whose dependencies are incompatible with the final library; add <code>--skip-incompatible</code> to leave those absent. Either way, a final report inspects the real project library: same-origin cache entries (not counted as usable builds), installed versions, transitive dependency compatibility and a separate namespace load probe. Each incompatibility names the package, dependency, constraint, the version in the library and any cached versions that would satisfy it. A dependency whose origin cannot be verified is reported as unverified, and nothing that depends on it is load-probed or published as compatible. Relaxation requires a single-repository R lockfile and a compatible isolated provisioner; it is not an update, exclusion or remote-source policy.</p>
@@ -570,10 +577,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a><span class="co"># Copy the unified lockfile to a specific path</span></span>
 <span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a><span class="ex">renv-cache-copy-lockfile</span> ./my-project/renv.lock</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <ul>
-<li><code>--list</code>: Lists all available cached projects (including the default <code>renv-cache-overall</code> combined lockfile and any specific remote repos/local subdirectories) and whether they have updated versions available.</li>
+<li><code>--list</code>: Lists available snapshots, including the combined snapshot (<code>renv-cache-unified</code>) when present.</li>
 <li><code>-p, --project &lt;name&gt;</code>: Copy a specific project’s lockfile instead of the overall combined one (e.g., <code>-p M72_CITEseqHIVE_scRNAseq_Pipeline</code>).</li>
 <li><code>--update</code>: If <code>update: true</code> was set in the feature options, prefer copying the updated lockfile over the originally restored one.</li>
-<li><code>--overwrite</code>: Stage the snapshot beside the existing lockfile before replacing it. The lockfile and its parent directory must be writable. Existing symbolic links keep pointing to the lockfile.</li>
+<li><code>--overwrite</code>: Stage the snapshot beside the existing lockfile before atomically replacing it. The lockfile and its parent directory must be writable. When the destination is a symlink, its target is replaced and the link is preserved.</li>
 </ul>
 </section>
 <section id="how-to-use-this-feature" class="level2">
@@ -589,12 +596,13 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>Finally, reference this Dockerfile and the feature in your <code>devcontainer.json</code>:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode json code-with-copy"><code class="sourceCode json"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span></span>
 <span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>  <span class="dt">"build"</span><span class="fu">:</span> <span class="fu">{</span></span>
-<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">"dockerfile"</span><span class="fu">:</span> <span class="st">"Dockerfile"</span></span>
-<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">},</span></span>
-<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>  <span class="dt">"features"</span><span class="fu">:</span> <span class="fu">{</span></span>
-<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a>    <span class="dt">"ghcr.io/MiguelRodo/DevContainerFeatures/renv-cache:1"</span><span class="fu">:</span> <span class="fu">{}</span></span>
-<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">}</span></span>
-<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">"dockerfile"</span><span class="fu">:</span> <span class="st">"Dockerfile"</span><span class="fu">,</span></span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">"context"</span><span class="fu">:</span> <span class="st">".."</span></span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">},</span></span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a>  <span class="dt">"features"</span><span class="fu">:</span> <span class="fu">{</span></span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a>    <span class="dt">"ghcr.io/MiguelRodo/DevContainerFeatures/renv-cache:1"</span><span class="fu">:</span> <span class="fu">{}</span></span>
+<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a>  <span class="fu">}</span></span>
+<span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 <section id="method-b-using-remote-repositories" class="level3">
 <h3 class="anchored" data-anchor-id="method-b-using-remote-repositories">Method B: Using Remote Repositories</h3>
@@ -603,26 +611,26 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>  <span class="dt">"image"</span><span class="fu">:</span> <span class="st">"bioconductor/bioconductor_docker:RELEASE_3_21-r-4.5.2"</span><span class="fu">,</span></span>
 <span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>  <span class="dt">"features"</span><span class="fu">:</span> <span class="fu">{</span></span>
 <span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">"ghcr.io/MiguelRodo/DevContainerFeatures/renv-cache:1"</span><span class="fu">:</span> <span class="fu">{</span></span>
-<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>      <span class="dt">"repositories"</span><span class="fu">:</span> <span class="st">"MiguelRodo/projr@main,MiguelRodo/renvvv"</span></span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>      <span class="dt">"repositories"</span><span class="fu">:</span> <span class="st">"MiguelRodo/projr@main"</span></span>
 <span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>    <span class="fu">}</span></span>
 <span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">}</span></span>
 <span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>By default, the feature assumes there is a standard <code>renv.lock</code> file located at the root of the cloned repository.</p>
 <section id="targeting-branches-and-profiles" class="level4">
 <h4 class="anchored" data-anchor-id="targeting-branches-and-profiles">Targeting Branches and Profiles</h4>
-<p>You can target specific branches or <code>renv</code> profiles within your remote repositories using the syntax <code>user/repo@branch:profile</code>. If you append <code>@branch</code> (e.g., <code>MiguelRodo/projr@v2</code>), the feature will clone that specific branch instead of the default branch. If you append <code>:profile</code> (e.g., <code>MiguelRodo/projr:dev</code>), the feature will restore using that specific <code>renv</code> profile, expecting the lockfile to be located at <code>renv/profiles/&lt;profile&gt;/renv.lock</code>. You can combine both options using the full syntax (e.g., <code>MiguelRodo/projr@main:dev</code>).</p>
+<p>Separate multiple repositories with commas. Append <code>@branch</code> to choose a branch and <code>:profile</code> to select <code>renv/profiles/&lt;profile&gt;/renv.lock</code>. For example, <code>owner/repo@main:analysis</code> looks for <code>renv/profiles/analysis/renv.lock</code> on the <code>main</code> branch.</p>
 </section>
 </section>
 <section id="final-step-initialize-your-workspace" class="level3">
 <h3 class="anchored" data-anchor-id="final-step-initialize-your-workspace">Final Step: Initialize Your Workspace</h3>
-<p>Once the container finishes building and starts, your dependencies are securely cached inside the image. To activate them in your current workspace, run the copy command to extract the pre-warmed, unified lockfile and restore the project:</p>
+<p>For a workspace with a lockfile, run <code>renv-cache-restore</code> against that lockfile. For a new workspace that should adopt the combined build snapshot, copy it first, then restore:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="ex">renv-cache-copy-lockfile</span></span>
-<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a><span class="ex">Rscript</span> <span class="at">-e</span> <span class="st">"renv::restore()"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a><span class="ex">renv-cache-restore</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 </section>
 <section id="package-restoration" class="level2">
 <h2 class="anchored" data-anchor-id="package-restoration">Package Restoration</h2>
-<p>This feature uses <code>renvvv::renvvv_restore()</code> for package restoration instead of the default <code>renv::restore()</code>. This provides more robust restoration logic that continues past individual package failures, retries failed packages individually, and reports what couldn’t be installed. It also handles GitHub, CRAN, and Bioconductor packages while providing better error recovery. Additionally, it supports skipping specific packages via the <code>pkgExclude</code> option. The <code>renvvv</code> package is automatically installed during feature setup.</p>
+<p>The feature installs renvvv at image build time. Restore-only builds prewarm packages in disposable libraries, so different versions can coexist in the image cache. At runtime, the restore command provisions a project library and reports whether the locked versions and their dependencies are usable. See the <a href="https://github.com/MiguelRodo/DevContainerFeatures/blob/main/src/renv-cache/NOTES.md#cache-coverage-exact-restore-and-relaxed-restore">provisioning and compatibility notes</a> for backend selection, offline activation and the verification tests.</p>
 </section>
 <section id="skipping-packages" class="level2">
 <h2 class="anchored" data-anchor-id="skipping-packages">Skipping Packages</h2>
@@ -636,13 +644,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="unified-lockfile-control" class="level2">
 <h2 class="anchored" data-anchor-id="unified-lockfile-control">Unified Lockfile Control</h2>
-<p>By default, the feature intelligently decides whether to create a single, master <code>renv.lock</code> file based on how many environments you pass it. You can explicitly override this behavior using the <code>createUnifiedLockfile</code> option:</p>
-<ul>
-<li><code>"auto"</code> (default): Creates the unified lockfile <em>only</em> if multiple sources (e.g., multiple lockfiles across local subdirectories or remotes) or explicit packages via <code>pkg</code> are provided.</li>
-<li><code>"true"</code>: Always creates a unified lockfile, even if you only provided a single project.</li>
-<li><code>"false"</code>: Disables unified lockfile generation entirely.</li>
-</ul>
-<p>If disabled, the <code>renv-cache-copy-lockfile</code> CLI tool will automatically default to serving the lockfile of your single cached project.</p>
+<p>Set <code>createUnifiedLockfile</code> to <code>"auto"</code> (the default) to try combining multiple lockfiles or explicit packages from <code>pkg</code>, <code>"true"</code> to require a snapshot, or <code>"false"</code> to skip unification.</p>
+<p>The feature calls <code>renvvv::renvvv_unify()</code> with inputs in sorted subdirectory order. Later lockfiles take precedence where the requested versions can coexist, and <code>pkg</code> adds packages outside the inputs. The restore snapshot records what is usable together. With <code>update: true</code>, a separate snapshot records the updated environment.</p>
+<p>Python sections, local or project-relative package sources, and conflicting Bioconductor releases are incompatible with unification. In <code>"auto"</code> mode, the build warns and skips the combined snapshot and its cache purge. Individual prewarming still runs. With <code>"true"</code>, the build stops.</p>
+<p>When only one project’s snapshot is available, the copy command can select it automatically. Otherwise use <code>--list</code> and <code>--project</code> to choose a snapshot.</p>
 </section>
 <section id="cache-size-optimization-purging" class="level2">
 <h2 class="anchored" data-anchor-id="cache-size-optimization-purging">Cache Size Optimization (Purging)</h2>

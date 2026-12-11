@@ -1,5 +1,83 @@
 [
   {
+    "objectID": "index.html",
+    "href": "index.html",
+    "title": "DevContainer Features",
+    "section": "",
+    "text": "A collection of reusable Dev Container Features for development tools and workflows, published to the GitHub Container Registry."
+  },
+  {
+    "objectID": "index.html#features",
+    "href": "index.html#features",
+    "title": "DevContainer Features",
+    "section": "Features",
+    "text": "Features\nEach feature can be added to devcontainer.json from ghcr.io/MiguelRodo/DevContainerFeatures/&lt;feature-name&gt;. This catalogue is generated from src/&lt;feature&gt;/devcontainer-feature.json.\n\n\n\n\nFeature\nVersion\nStatus\nDescription\n\n\n\n\napptainer\n1.1.7\nCurrent\nInstall Apptainer, a container system for HPC\n\n\nbuild-info\n1.4.2\nCurrent\nBakes build-time release version and date metadata directly into a system-wide command.\n\n\ncmdstan\n1.1.4\nCurrent\nInstalls CmdStan (the Stan probabilistic programming system command-line interface) from the official GitHub release, compiles it during image build, and configures the CMDSTAN environment variable system-wide so the installation survives container rebuilds.\n\n\nfit-sne\n1.1.5\nCurrent\nInstalls FIt-SNE (Fast Interpolation-based t-SNE) by compiling from source.\n\n\ngithub-tokens\n1.1.0\nCurrent\nManage GitHub authentication tokens (GITHUB_PAT, GITHUB_TOKEN) on each shell startup\n\n\nmermaid\n1.5.5\nCurrent\nInstalls Mermaid CLI to generate diagrams. Sets up a non-root user and Puppeteer configuration.\n\n\nrenv-cache\n1.18.0\nCurrent\nConfigure R with renv cache\n\n\nrepos\n3.1.0\nDeprecated\n(DEPRECATED: Use the ‘utils’ feature instead) Installs the ‘repos’ CLI tool to manage multiple Git repositories. Optionally runs ‘repos clone’ when the container starts to clone repositories defined in repos.list.\n\n\nutils\n1.2.2\nCurrent\nInstalls Miguel Rodo’s utilities like ‘repos’ and ‘setupmjr’.\n\n\n\n\nThe deprecated repos feature remains available for existing configurations. Use utils for new work."
+  },
+  {
+    "objectID": "index.html#quick-start",
+    "href": "index.html#quick-start",
+    "title": "DevContainer Features",
+    "section": "Quick Start",
+    "text": "Quick Start\n{\n  \"image\": \"mcr.microsoft.com/devcontainers/base:ubuntu\",\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/utils:1\": {}\n  }\n}\nFeature pages document the available options. Their option names and defaults are checked against the canonical feature metadata in CI.\nUse a full version tag to pin a feature, for example utils:1.2.2. The major tag utils:1 follows releases in that major version. See the published feature tags for available pins."
+  },
+  {
+    "objectID": "index.html#source",
+    "href": "index.html#source",
+    "title": "DevContainer Features",
+    "section": "Source",
+    "text": "Source\nSource code and issue tracker: https://github.com/MiguelRodo/DevContainerFeatures"
+  },
+  {
+    "objectID": "features/build-info.html",
+    "href": "features/build-info.html",
+    "title": "build-info",
+    "section": "",
+    "text": "Bake build-time release version and date metadata into the system-wide container-info command.",
+    "crumbs": [
+      "build-info"
+    ]
+  },
+  {
+    "objectID": "features/build-info.html#example-usage",
+    "href": "features/build-info.html#example-usage",
+    "title": "build-info",
+    "section": "Example Usage",
+    "text": "Example Usage\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/build-info:1\": {\n      \"imageVersion\": \"${localEnv:IMAGE_VERSION}\",\n      \"buildDate\": \"${localEnv:IMAGE_BUILD_DATE}\"\n    }\n  }\n}",
+    "crumbs": [
+      "build-info"
+    ]
+  },
+  {
+    "objectID": "features/build-info.html#options",
+    "href": "features/build-info.html#options",
+    "title": "build-info",
+    "section": "Options",
+    "text": "Options\n\n\n\n\n\n\n\n\n\nOption\nType\nDefault\nDescription\n\n\n\n\nimageVersion\nstring\n-\nThe automated version number injected from the runner host environment. Valid formats include 1, v1.2, 1.2.3.4, and v2.0-12.\n\n\nbuildDate\nstring\n-\nIf left empty, automatically sets to the current date and time formatted as an ISO 8601 UTC timestamp.",
+    "crumbs": [
+      "build-info"
+    ]
+  },
+  {
+    "objectID": "features/build-info.html#usage",
+    "href": "features/build-info.html#usage",
+    "title": "build-info",
+    "section": "Usage",
+    "text": "Usage\nAfter the container is built, run:\ncontainer-info\nThe command reports the version and build date embedded during the image build.",
+    "crumbs": [
+      "build-info"
+    ]
+  },
+  {
+    "objectID": "features/build-info.html#source",
+    "href": "features/build-info.html#source",
+    "title": "build-info",
+    "section": "Source",
+    "text": "Source\nsrc/build-info",
+    "crumbs": [
+      "build-info"
+    ]
+  },
+  {
     "objectID": "features/utils.html",
     "href": "features/utils.html",
     "title": "utils",
@@ -50,103 +128,173 @@
     ]
   },
   {
-    "objectID": "features/mermaid.html",
-    "href": "features/mermaid.html",
-    "title": "mermaid",
+    "objectID": "features/renv-cache.html",
+    "href": "features/renv-cache.html",
+    "title": "renv-cache",
     "section": "",
-    "text": "Install Mermaid CLI (mmdc) to generate diagrams from .mmd files. Sets up a non-root user and Puppeteer configuration for headless rendering.",
+    "text": "Prewarm an renv package cache during the image build and reuse it when provisioning an R project. The image configures storage and startup defaults. Run restore or init explicitly once the workspace is mounted, or add the command to a lifecycle hook you control.",
     "crumbs": [
-      "mermaid"
+      "renv-cache"
     ]
   },
   {
-    "objectID": "features/mermaid.html#example-usage",
-    "href": "features/mermaid.html#example-usage",
-    "title": "mermaid",
+    "objectID": "features/renv-cache.html#upgrading-to-1.18.0",
+    "href": "features/renv-cache.html#upgrading-to-1.18.0",
+    "title": "renv-cache",
+    "section": "Upgrading to 1.18.0",
+    "text": "Upgrading to 1.18.0\n\nRebuild the dev container to pick up the new CLI. renv-cache-restore now defaults to an exact restore of the active profile. Pass --update explicitly to update packages.\nImage builds use renvvv 0.9.0 to produce combined snapshots. In the default auto mode, incompatible inputs still prewarm independently.\nrenv-cache-copy-lockfile --overwrite replaces a lockfile atomically after staging the new snapshot. An existing symlink continues to point to its original target.",
+    "crumbs": [
+      "renv-cache"
+    ]
+  },
+  {
+    "objectID": "features/renv-cache.html#example-usage",
+    "href": "features/renv-cache.html#example-usage",
+    "title": "renv-cache",
     "section": "Example Usage",
-    "text": "Example Usage\n{\n  \"image\": \"mcr.microsoft.com/devcontainers/base:ubuntu\",\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/mermaid:1\": {}\n  }\n}\nWith a custom user and Node.js version:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/mermaid:1\": {\n      \"userName\": \"mermaiduser\",\n      \"nodeVersion\": \"20\"\n    }\n  }\n}",
+    "text": "Example Usage\n{\n  \"image\": \"ghcr.io/rocker-org/devcontainer/r-ver:4.4\",\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/renv-cache:1\": {\n        \"repositories\": \"MiguelRodo/projr@main\"\n    }\n  }\n}\nWith multiple inputs and selective package exclusion:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/renv-cache:1\": {\n      \"repositories\": \"myUsername/repo1,myUsername/repo2@dev:shiny\",\n      \"pkg\": \"dplyr,ggplot2\",\n      \"createUnifiedLockfile\": \"true\",\n      \"purgePostUnification\": \"keep-one\",\n      \"pkgExclude\": \"problematicPkg\"\n    }\n  }\n}",
     "crumbs": [
-      "mermaid"
+      "renv-cache"
     ]
   },
   {
-    "objectID": "features/mermaid.html#options",
-    "href": "features/mermaid.html#options",
-    "title": "mermaid",
+    "objectID": "features/renv-cache.html#options",
+    "href": "features/renv-cache.html#options",
+    "title": "renv-cache",
     "section": "Options",
-    "text": "Options\n\n\n\n\n\n\n\n\n\nOption\nType\nDefault\nDescription\n\n\n\n\nuserName\nstring\n\"mermaiduser\"\nUsername under which Mermaid CLI will run.\n\n\npuppeteerConfigDir\nstring\n\"/usr/local/share/mermaid-config\"\nDirectory to store Puppeteer configuration files.\n\n\nnodeVersion\nstring\n\"lts\"\nNode.js version to install if not present (e.g., \"lts\", \"20\", \"18\").",
+    "text": "Options\n\n\n\n\n\n\n\n\n\nOption\nDescription\nType\nDefault\n\n\n\n\nrepositories\nComma-separated list of GitHub repos whose renv.lock files it will restore, e.g. myUsername/repo1,myUsername/repo2. By default, uses the renv.lock file at the root of the repository. Can specify branch (e.g., myUsername/repo1@branch), renv profile (e.g., myUsername/repo1:renvProfile) or both (e.g., myUsername/repo1@branch:renvProfile)\nstring\n-\n\n\npkg\nComma-separated list of specific packages to cache explicitly.\nstring\n-\n\n\npkgExclude\nComma-separated list of packages to exclude from the renv snapshot restore process.\nstring\n-\n\n\nrestore\nWhether to run package restoration using renvvv::renvvv_restore(). Default is true.\nboolean\ntrue\n\n\nupdate\nWhether to run package update using renvvv::renvvv_update(). If both restore and update are true, renvvv::renvvv_restore_and_update() is used. Default is false.\nboolean\nfalse\n\n\ncreateUnifiedLockfile\nWhether to create a unified renv.lock with renvvv. The last input lockfile takes precedence when packages conflict. ‘auto’ tries when multiple lockfiles or explicit packages are provided and skips incompatible inputs with a warning. ‘true’ requires a unified lockfile. ‘false’ skips creation.\nstring\nauto\n\n\npurgePostUnification\nDetermines which package versions to keep when purging the global cache to save disk space (if a unified lockfile is created). ‘none’ disables purging. ‘keep-one’ retains the update-based lockfile packages if update is true and the restore-based lockfile otherwise. ‘keep-both’ retains both. This option is ignored when no unified lockfile is created.\nstring\nnone\n\n\nsetRLibPaths\nSet image-owned renv path defaults without changing R library variables or user/project startup files. False removes any inherited feature-owned defaults.\nboolean\ntrue\n\n\noverrideTokensAtInstall\nIf true, temporarily override GITHUB_TOKEN and set GITHUB_PAT from the best available token (priority: GITHUB_PAT &gt; GH_TOKEN &gt; GITHUB_TOKEN) during the renv package install phase. Tokens are reset to their original values after install completes. Disable if you want to manage tokens manually.\nboolean\ntrue\n\n\nlockfileDir\nPath to the directory containing subdirectories with renv.lock files. Defaults to /usr/local/share/renv-cache/lockfiles.\nstring\n/usr/local/share/renv-cache/lockfiles\n\n\nusePak\nRequest pak for image-build package installation. Native renv is the default and is used if the selected renv lacks pak cache support or a compatible pak is unavailable.\nboolean\nfalse\n\n\npakRecovery\nRequire the isolated cache-aware pak prewarmer. Eligible single-repository locks otherwise prewarm best-effort with the selected build backend. Requires usePak and devProvisioningRenv; incompatible with updates, exclusions or cache purging.\nboolean\nfalse\n\n\npakRecoverySplitDepth\nMaximum pak split rounds per unresolved branch when pakRecovery is enabled. Use 0 to go directly to native renv after the first pak attempt.\nstring\n3\n\n\ndevProvisioningRenv\nUse an experimental, commit-pinned renv from a separate tool library for image provisioning. At runtime opt in with renv-cache-restore –dev-renv; select pak separately.\nboolean\nfalse\n\n\ndebugRenv\nWhether to use verbose renv output. Sets RENV_CONFIG_INSTALL_VERBOSE and RENV_VERBOSE to true when enabled.\nboolean\nfalse\n\n\ninstallSystemRequirements\nUses the Posit API to install apt-dependencies.\nboolean\ntrue\n\n\ncranMirror\nCRAN mirror used for image provisioning.\nstring\nhttps://cloud.r-project.org",
     "crumbs": [
-      "mermaid"
+      "renv-cache"
     ]
   },
   {
-    "objectID": "features/mermaid.html#notes",
-    "href": "features/mermaid.html#notes",
-    "title": "mermaid",
-    "section": "Notes",
-    "text": "Notes\n\nRequires Node.js — the feature will install it if not already present.\nInstalls system libraries required by Puppeteer (Chromium dependencies).\nThe non-root mermaiduser is used to run the headless browser safely inside the container.",
+    "objectID": "features/renv-cache.html#how-it-works",
+    "href": "features/renv-cache.html#how-it-works",
+    "title": "renv-cache",
+    "section": "How It Works",
+    "text": "How It Works\nThe build prewarms /renv/cache from selected lockfiles or packages; non-root users can read this cache at runtime. Build provisioning uses state under /renv/local. The image’s Renviron.site sets these runtime defaults only when a variable is unset:\n\n\n\nVariable\nDefault\n\n\n\n\nRENV_PATHS_CACHE\n/renv/runtime/cache:/renv/cache\n\n\nRENV_PATHS_ROOT\n/renv/runtime/state\n\n\nRENV_PATHS_LIBRARY_ROOT\n/renv/runtime/library\n\n\nRENV_PATHS_SANDBOX\n/renv/runtime/sandbox\n\n\nRENV_CONFIG_USER_ENVIRON\nFALSE\n\n\n\nOrdinary R and Rscript honor site settings and launch exports, then select one user environment file. R_ENVIRON_USER takes precedence, followed by the project .Renviron and then ~/.Renviron. The selected file may override the cache and library paths. The feature defaults renv to respect R’s selection of the home user file during activation and restores. Set RENV_CONFIG_USER_ENVIRON=TRUE to have renv also read the home user environment file during activation. --vanilla skips startup files. setRLibPaths=false skips the feature’s site defaults and storage setup.\nFor persistence across container rebuilds, a different runtime UID, or a read-only image, mount user-writable storage at /renv/runtime (not /renv/cache). Alternatively, set the four variables once in the devcontainer or launch environment using visible absolute paths and keep :/renv/cache as the cache fallback. The default Docker runtime storage is private to the image’s development user. To reuse an older project library, explicitly keep its old library root and preserve its cache link targets; otherwise restore from the same lockfile into a fresh library. No old libraries are moved or deleted.\n\nApptainer\nRun the converted SIF as a regular user without a writable overlay. Configure either visible scratch paths through the variables above or a private writable bind at /renv/runtime in the launch profile for this image. With --cleanenv, use APPTAINERENV_*, --env or --env-file for explicit path values. Keep /renv/cache visible from the image; no home or project startup file is needed. See the Apptainer examples and non-root integration lane.\nFor a fresh project, bootstrap its exact renv pin while online or make that version available offline before activation. Reusing installed analysis packages from the baked cache does not guarantee that renv itself can bootstrap without a download.",
     "crumbs": [
-      "mermaid"
+      "renv-cache"
     ]
   },
   {
-    "objectID": "features/mermaid.html#source",
-    "href": "features/mermaid.html#source",
-    "title": "mermaid",
-    "section": "Source",
-    "text": "Source\nsrc/mermaid",
+    "objectID": "features/renv-cache.html#the-renv-cache-restore-cli",
+    "href": "features/renv-cache.html#the-renv-cache-restore-cli",
+    "title": "renv-cache",
+    "section": "The renv-cache-restore CLI",
+    "text": "The renv-cache-restore CLI\nrenv-cache-restore activates the selected project and checks that the exact renv version in the active lockfile is available. Restore and update preserve the workspace lockfile and its renv pin.\nBasic usage:\n# Restore the project in the current directory\nrenv-cache-restore\n\n# Restore the analysis profile of a specific project\nRENV_PROFILE=analysis renv-cache-restore --directory './my project'\n\n# Update only, or restore and then update\nrenv-cache-restore --update\nrenv-cache-restore --restore --update\nExact restore uses native renv by default and can run offline when the pinned renv and all required packages are available locally. If the active profile has no lockfile, restore prints a warning and exits successfully without changing the project. Use renv-cache-init to initialise that profile.\nExit status is 0 for a complete operation, 2 for a partial or failed package result, and 1 for a configuration or provisioning error. For --restore --update, the update result determines the status.\n\nForced Cache Usage\nUse --force-cache-version to allow a cached version when the locked version of a repository package is absent from the cache.\nrenv-cache-restore -c\n# or\nrenv-cache-restore --force-cache-version\nrenvvv uses the locked version when it is cached, otherwise it can substitute an available version from the same repository. Without a usable cache entry, normal restore can still require a download. The command reports substitutions and exits 0 if they are the only deviations. Use renv::snapshot() to record them deliberately.\nOther useful options: * -u, --update: Run renvvv_update() alongside or instead of a standard restore. * -e, --exclude &lt;pkg1,pkg2&gt;: Temporarily skip specific packages during the restoration process. * -p, --pak: Request pak independently of the image-build backend. Native renv is the default. * --dev-renv: Use the separate provisioning renv for exact R package restores without replacing the project pin or lockfile. Requires devProvisioningRenv; does not combine with --update or --force-cache-version. * --relaxed: With --restore, prefer exact cache entries, then allow same-repository version substitutions. Uses the isolated cache-aware provisioner automatically; does not overwrite existing packages. * --skip-incompatible: With --relaxed, do not link absent cached packages whose hard dependencies (Depends, Imports, LinkingTo) fail in the final library. Builds, cache contents, compatible substitutions and existing packages are unchanged; skipped candidates are reported.\nOn R 4.4 and later, projects pinned to renv before 1.1.0 must explicitly set RENV_PATHS_PREFIX or RENV_PATHS_PREFIX_AUTO to match their current library layout when using --dev-renv.\nFor best-effort dependency recovery, use renv-cache-restore --restore --pak --dev-renv --recover. It keeps existing packages and only adds loadable packages with verified source, locked version, and compatible hard dependencies. Image prewarming uses disposable libraries, not a single project: it can cache mutually incompatible dependency variants from the same origin, even from one inconsistent lock. After a failed pak solve, recovery retries compatible requests together when pak’s repository metadata identifies a contradictory hard dependency. If the metadata is unavailable or inconclusive, recovery bisects the unresolved requests. It splits at most three times per branch before native fallback. Each batch retains its locked dependencies, even when another batch shares them. Use --recover-split-depth 0 to skip splitting at runtime, or 1 or 2 to limit it. Partial results exit with status 2. renv-cache-restore --restore --relaxed can add otherwise blocked identities without changing the lockfile; it reports installed, loadable, incompatible and substituted packages separately. Status 2 is expected even when all identities are installed if they are not all exact and usable. By default relaxed restore also links cached packages whose dependencies are incompatible with the final library; add --skip-incompatible to leave those absent. Either way, a final report inspects the real project library: same-origin cache entries (not counted as usable builds), installed versions, transitive dependency compatibility and a separate namespace load probe. Each incompatibility names the package, dependency, constraint, the version in the library and any cached versions that would satisfy it. A dependency whose origin cannot be verified is reported as unverified, and nothing that depends on it is load-probed or published as compatible. Relaxation requires a single-repository R lockfile and a compatible isolated provisioner; it is not an update, exclusion or remote-source policy.",
     "crumbs": [
-      "mermaid"
+      "renv-cache"
     ]
   },
   {
-    "objectID": "features/repos.html",
-    "href": "features/repos.html",
-    "title": "repos",
-    "section": "",
-    "text": "WarningDeprecated\n\n\n\nThe repos feature is retained for backwards compatibility. Use utils for new configurations; it installs the same repos CLI and can also install setupmjr.",
+    "objectID": "features/renv-cache.html#the-renv-cache-init-cli",
+    "href": "features/renv-cache.html#the-renv-cache-init-cli",
+    "title": "renv-cache",
+    "section": "The renv-cache-init CLI",
+    "text": "The renv-cache-init CLI\nUse renv-cache-init to initialise a project with no lockfile for its active profile. If the profile already has a lockfile, init exits with an error and points to renv-cache-restore.\nBasic usage:\n# Initialize the project in the current directory\nrenv-cache-init\n\n# Initialise the analysis profile of another project\nRENV_PROFILE=analysis renv-cache-init --directory './new project'\nHow it works: Instead of blindly downloading the latest packages from CRAN, this script acts as a “Cache-First Bootstrapper”:\n\nScaffolds Infrastructure: It automatically sets up the basic renv infrastructure (renv/activate.R, .Rprofile) if it isn’t already present.\nScans Dependencies: It uses renv::dependencies() to discover exactly which packages your project depends on.\nCross-References the Cache: It matches the list of discovered packages against the container’s global package cache.\nPrioritizes Cached Versions: If a required package is found inside the cache, it explicitly installs that specific cached version to save time and bandwidth. If a package is completely missing from the cache, it gracefully falls back to downloading and installing the latest available version from CRAN or Bioconductor.\nLocks the Environment: Once the local project library is fully populated, it triggers a fresh renv::snapshot() to generate an up-to-date renv.lock file for your workspace.",
     "crumbs": [
-      "repos"
+      "renv-cache"
     ]
   },
   {
-    "objectID": "features/repos.html#existing-usage",
-    "href": "features/repos.html#existing-usage",
-    "title": "repos",
-    "section": "Existing Usage",
-    "text": "Existing Usage\nExisting configurations can continue to use the feature:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/repos:3\": {\n      \"runOnStart\": false\n    }\n  }\n}",
+    "objectID": "features/renv-cache.html#the-renv-cache-copy-lockfile-cli",
+    "href": "features/renv-cache.html#the-renv-cache-copy-lockfile-cli",
+    "title": "renv-cache",
+    "section": "The renv-cache-copy-lockfile CLI",
+    "text": "The renv-cache-copy-lockfile CLI\nThis feature installs a built-in CLI tool, renv-cache-copy-lockfile, which allows you to easily copy the cached renv.lock files out of the internal cache and into your workspace.\nBy default, it copies the unified build snapshot to the active profile’s lockfile in your current project. An explicit path takes precedence over profile resolution and can name any destination file.\nBasic usage:\n# Copy the unified lockfile into the current project's active profile\nrenv-cache-copy-lockfile\n\n# Copy the unified lockfile to a specific project's analysis profile\nRENV_PROFILE=analysis renv-cache-copy-lockfile --directory './my project'\n\n# Copy the unified lockfile to a specific path\nrenv-cache-copy-lockfile ./my-project/renv.lock\n\n--list: Lists available snapshots, including the combined snapshot (renv-cache-unified) when present.\n-p, --project &lt;name&gt;: Copy a specific project’s lockfile instead of the overall combined one (e.g., -p M72_CITEseqHIVE_scRNAseq_Pipeline).\n--update: If update: true was set in the feature options, prefer copying the updated lockfile over the originally restored one.\n--overwrite: Stage the snapshot beside the existing lockfile before atomically replacing it. The lockfile and its parent directory must be writable. When the destination is a symlink, its target is replaced and the link is preserved.",
     "crumbs": [
-      "repos"
+      "renv-cache"
     ]
   },
   {
-    "objectID": "features/repos.html#options",
-    "href": "features/repos.html#options",
-    "title": "repos",
-    "section": "Options",
-    "text": "Options\n\n\n\n\n\n\n\n\n\nOption\nType\nDefault\nDescription\n\n\n\n\nrunOnStart\nboolean\nfalse\nAutomatically run repos clone when the container starts.",
+    "objectID": "features/renv-cache.html#how-to-use-this-feature",
+    "href": "features/renv-cache.html#how-to-use-this-feature",
+    "title": "renv-cache",
+    "section": "How to Use This Feature",
+    "text": "How to Use This Feature\nTo cache your dependencies during the image build phase, the feature needs access to your lockfiles before the VS Code workspace is mounted. You can provide these lockfiles using local directories, remote repositories, or a combination of both.\n\nMethod A: Using Local Lockfiles\nIf you have local renv.lock files, you must copy them into the image using a minimal Dockerfile so the feature can see them during the build. First, organize your lockfiles in a .devcontainer/renv/ directory (e.g., .devcontainer/renv/project1/renv.lock). Next, create a Dockerfile in your .devcontainer folder that copies this directory into the feature’s default internal path:\nFROM bioconductor/bioconductor_docker:RELEASE_3_21-r-4.5.2\n\n# Copy lockfiles so the feature can process them during the build\nCOPY .devcontainer/renv /usr/local/share/renv-cache/lockfiles\nFinally, reference this Dockerfile and the feature in your devcontainer.json:\n{\n  \"build\": {\n    \"dockerfile\": \"Dockerfile\",\n    \"context\": \"..\"\n  },\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/renv-cache:1\": {}\n  }\n}\n\n\nMethod B: Using Remote Repositories\nIf your dependencies are defined in remote GitHub repositories, you do not need a custom Dockerfile. You can use a standard image and pass the repository targets directly to the feature via the repositories option:\n{\n  \"image\": \"bioconductor/bioconductor_docker:RELEASE_3_21-r-4.5.2\",\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/renv-cache:1\": {\n      \"repositories\": \"MiguelRodo/projr@main\"\n    }\n  }\n}\nBy default, the feature assumes there is a standard renv.lock file located at the root of the cloned repository.\n\nTargeting Branches and Profiles\nSeparate multiple repositories with commas. Append @branch to choose a branch and :profile to select renv/profiles/&lt;profile&gt;/renv.lock. For example, owner/repo@main:analysis looks for renv/profiles/analysis/renv.lock on the main branch.\n\n\n\nFinal Step: Initialize Your Workspace\nFor a workspace with a lockfile, run renv-cache-restore against that lockfile. For a new workspace that should adopt the combined build snapshot, copy it first, then restore:\nrenv-cache-copy-lockfile\nrenv-cache-restore",
     "crumbs": [
-      "repos"
+      "renv-cache"
     ]
   },
   {
-    "objectID": "features/repos.html#migration-to-utils",
-    "href": "features/repos.html#migration-to-utils",
-    "title": "repos",
-    "section": "Migration to utils",
-    "text": "Migration to utils\nReplace the feature identifier and keep runOnStart if you use it:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/utils:1\": {\n      \"installRepos\": true,\n      \"runOnStart\": false\n    }\n  }\n}\nutils enables installRepos and installSetupmjr by default.",
+    "objectID": "features/renv-cache.html#package-restoration",
+    "href": "features/renv-cache.html#package-restoration",
+    "title": "renv-cache",
+    "section": "Package Restoration",
+    "text": "Package Restoration\nThe feature installs renvvv at image build time. Restore-only builds prewarm packages in disposable libraries, so different versions can coexist in the image cache. At runtime, the restore command provisions a project library and reports whether the locked versions and their dependencies are usable. See the provisioning and compatibility notes for backend selection, offline activation and the verification tests.",
     "crumbs": [
-      "repos"
+      "renv-cache"
     ]
   },
   {
-    "objectID": "features/repos.html#source",
-    "href": "features/repos.html#source",
-    "title": "repos",
-    "section": "Source",
-    "text": "Source\nsrc/repos",
+    "objectID": "features/renv-cache.html#skipping-packages",
+    "href": "features/renv-cache.html#skipping-packages",
+    "title": "renv-cache",
+    "section": "Skipping Packages",
+    "text": "Skipping Packages\nYou can exclude specific packages from being restored by using the pkgExclude option with a comma-separated list of package names:\n\"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/renv-cache:1\": {\n        \"pkgExclude\": \"package1,package2,package3\"\n    }\n}\nThis is useful when certain packages fail to install in your environment, you want to manually manage specific package versions, or some packages are simply not needed for your workflow.",
     "crumbs": [
-      "repos"
+      "renv-cache"
+    ]
+  },
+  {
+    "objectID": "features/renv-cache.html#unified-lockfile-control",
+    "href": "features/renv-cache.html#unified-lockfile-control",
+    "title": "renv-cache",
+    "section": "Unified Lockfile Control",
+    "text": "Unified Lockfile Control\nSet createUnifiedLockfile to \"auto\" (the default) to try combining multiple lockfiles or explicit packages from pkg, \"true\" to require a snapshot, or \"false\" to skip unification.\nThe feature calls renvvv::renvvv_unify() with inputs in sorted subdirectory order. Later lockfiles take precedence where the requested versions can coexist, and pkg adds packages outside the inputs. The restore snapshot records what is usable together. With update: true, a separate snapshot records the updated environment.\nPython sections, local or project-relative package sources, and conflicting Bioconductor releases are incompatible with unification. In \"auto\" mode, the build warns and skips the combined snapshot and its cache purge. Individual prewarming still runs. With \"true\", the build stops.\nWhen only one project’s snapshot is available, the copy command can select it automatically. Otherwise use --list and --project to choose a snapshot.",
+    "crumbs": [
+      "renv-cache"
+    ]
+  },
+  {
+    "objectID": "features/renv-cache.html#cache-size-optimization-purging",
+    "href": "features/renv-cache.html#cache-size-optimization-purging",
+    "title": "renv-cache",
+    "section": "Cache Size Optimization (Purging)",
+    "text": "Cache Size Optimization (Purging)\nWhen combining multiple projects with conflicting package versions, or heavily using the pkgExclude option to strip out certain dependencies, the global renv cache inside the Docker image can become bloated with unused package versions.\nTo minimize the size of your final Docker image, you can enable post-unification purging:\n\"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/renv-cache:1\": {\n        \"purgePostUnification\": \"keep-one\"\n    }\n}\n\nNote on purging strategies: * \"keep-one\": Retains only the updated package versions (if update is true) or the originally restored versions (if update is false). * \"keep-both\": Safely retains both the original and updated versions of the packages in the cache. * \"none\": Disables purging entirely. The default.",
+    "crumbs": [
+      "renv-cache"
+    ]
+  },
+  {
+    "objectID": "features/renv-cache.html#github-token-management",
+    "href": "features/renv-cache.html#github-token-management",
+    "title": "renv-cache",
+    "section": "GitHub Token Management",
+    "text": "GitHub Token Management",
+    "crumbs": [
+      "renv-cache"
+    ]
+  },
+  {
+    "objectID": "features/renv-cache.html#build-time-token-override-overridetokensatinstall",
+    "href": "features/renv-cache.html#build-time-token-override-overridetokensatinstall",
+    "title": "renv-cache",
+    "section": "Build-Time Token Override (overrideTokensAtInstall)",
+    "text": "Build-Time Token Override (overrideTokensAtInstall)\nDuring the image build phase, renv-cache temporarily overrides GitHub authentication tokens so that renv package installation can authenticate with GitHub. This is controlled by the overrideTokensAtInstall option (default: true).\nWhat it does:\n\nSaves the current values of GITHUB_TOKEN and GITHUB_PAT\nSets GITHUB_PAT from the best available token (priority: GITHUB_PAT &gt; GH_TOKEN &gt; GITHUB_TOKEN) if not already set\nOverrides GITHUB_TOKEN with the most permissive token available (priority: GITHUB_PAT &gt; GH_TOKEN) so R tools find it first\nRuns the renv package restore/install\nResets GITHUB_TOKEN and GITHUB_PAT to their original values (or unsets them if they were not set before)\n\nThis is a simple, blunt approach: it applies only during the feature install step and has no persistent effect on the container.\nTo opt out:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/renv-cache:1\": {\n      \"overrideTokensAtInstall\": false\n    }\n  }\n}",
+    "crumbs": [
+      "renv-cache"
+    ]
+  },
+  {
+    "objectID": "features/renv-cache.html#session-time-token-management",
+    "href": "features/renv-cache.html#session-time-token-management",
+    "title": "renv-cache",
+    "section": "Session-Time Token Management",
+    "text": "Session-Time Token Management\nIf you also want GitHub token elevation on every shell startup (e.g., for interactive R sessions), use the companion github-tokens feature:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/renv-cache:1\": {},\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/github-tokens:1\": {}\n  }\n}",
+    "crumbs": [
+      "renv-cache"
+    ]
+  },
+  {
+    "objectID": "features/renv-cache.html#acknowledgments",
+    "href": "features/renv-cache.html#acknowledgments",
+    "title": "renv-cache",
+    "section": "Acknowledgments",
+    "text": "Acknowledgments\nThis project incorporates code from AwesomeProject, which is licensed under the MIT License.",
+    "crumbs": [
+      "renv-cache"
     ]
   },
   {
@@ -198,84 +346,6 @@
     "crumbs": [
       "apptainer"
     ]
-  },
-  {
-    "objectID": "features/cmdstan.html",
-    "href": "features/cmdstan.html",
-    "title": "cmdstan",
-    "section": "",
-    "text": "Install CmdStan, the command-line interface to Stan — a state-of-the-art platform for Bayesian probabilistic programming and statistical inference.\nThe feature downloads the official CmdStan release tarball, pre-compiles the Stan C++ toolchain during the image build, and configures the CMDSTAN environment variable system-wide so that the installation survives container rebuilds without requiring any per-session setup.",
-    "crumbs": [
-      "cmdstan"
-    ]
-  },
-  {
-    "objectID": "features/cmdstan.html#example-usage",
-    "href": "features/cmdstan.html#example-usage",
-    "title": "cmdstan",
-    "section": "Example Usage",
-    "text": "Example Usage\n{\n  \"image\": \"mcr.microsoft.com/devcontainers/base:ubuntu\",\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/cmdstan:1\": {}\n  }\n}\nWith a specific version and R integration disabled:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/cmdstan:1\": {\n      \"version\": \"2.36.0\",\n      \"installRPackage\": false\n    }\n  }\n}\nWith Python integration disabled:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/cmdstan:1\": {\n      \"installPythonPackage\": false\n    }\n  }\n}",
-    "crumbs": [
-      "cmdstan"
-    ]
-  },
-  {
-    "objectID": "features/cmdstan.html#options",
-    "href": "features/cmdstan.html#options",
-    "title": "cmdstan",
-    "section": "Options",
-    "text": "Options\n\n\n\n\n\n\n\n\n\nOption\nType\nDefault\nDescription\n\n\n\n\nversion\nstring\n\"2.36.0\"\nCmdStan version to install (e.g. \"2.36.0\"). Use \"latest\" to always pull the newest release.\n\n\ninstallDir\nstring\n\"/opt/cmdstan\"\nBase directory under which the versioned CmdStan folder is created (e.g. /opt/cmdstan/cmdstan-2.36.0).\n\n\ninstallRPackage\nboolean\ntrue\nWhen true and R is present in the image, install the cmdstanr R package and configure it to use the system CmdStan installation.\n\n\ninstallPythonPackage\nboolean\ntrue\nWhen true and Python/pip is present in the image, install the cmdstanpy Python package and configure it to use the system CmdStan installation.",
-    "crumbs": [
-      "cmdstan"
-    ]
-  },
-  {
-    "objectID": "features/cmdstan.html#notes",
-    "href": "features/cmdstan.html#notes",
-    "title": "cmdstan",
-    "section": "Notes",
-    "text": "Notes\n\nHow the installation survives image builds\nStandard Stan/R workflows (e.g. cmdstanr::install_cmdstan()) download CmdStan into the user’s home directory (~/.cmdstan/), which is often not included in the container image or is overwritten on rebuild. This feature instead:\n\nInstalls CmdStan to &lt;installDir&gt;/cmdstan-&lt;version&gt;/ — a system-wide, persistent location.\nCreates a stable symlink at &lt;installDir&gt;/current for tooling that needs a version-independent path.\nExports CMDSTAN and updates PATH via /etc/profile.d/cmdstan.sh and /etc/environment, so every shell session automatically sees the correct path.\nIf R is available, writes CMDSTAN=&lt;path&gt; to R’s Renviron.site so that cmdstanr picks up the system installation without any runtime configuration.\n\n\n\nCompilation time\nmake build compiles the Stan Math library and several C++ utilities. Expect this step to take 3–10 minutes depending on the number of CPU cores available during the build.\n\n\nUsing CmdStan with R (cmdstanr)\nWhen installRPackage is true and R is present, the feature installs cmdstanr from the Stan universe and persists the path via Renviron.site. No additional R-side configuration is needed:\nlibrary(cmdstanr)\ncmdstan_path()   # returns /opt/cmdstan/cmdstan-&lt;version&gt;\n\n\nUsing CmdStan with Python (cmdstanpy)\nWhen installPythonPackage is true and Python/pip is present, the feature installs cmdstanpy via pip. Because the CMDSTAN environment variable is set system-wide, cmdstanpy automatically picks up the system installation:\nimport cmdstanpy\ncmdstanpy.cmdstan_path()   # returns /opt/cmdstan/cmdstan-&lt;version&gt;\n\n\nUsing CmdStan directly\nAfter the container starts, the stanc compiler and stansummary utility are on PATH:\nstanc --version\nstansummary --help",
-    "crumbs": [
-      "cmdstan"
-    ]
-  },
-  {
-    "objectID": "features/cmdstan.html#source",
-    "href": "features/cmdstan.html#source",
-    "title": "cmdstan",
-    "section": "Source",
-    "text": "Source\nsrc/cmdstan",
-    "crumbs": [
-      "cmdstan"
-    ]
-  },
-  {
-    "objectID": "index.html",
-    "href": "index.html",
-    "title": "DevContainer Features",
-    "section": "",
-    "text": "A collection of reusable Dev Container Features for development tools and workflows, published to the GitHub Container Registry."
-  },
-  {
-    "objectID": "index.html#features",
-    "href": "index.html#features",
-    "title": "DevContainer Features",
-    "section": "Features",
-    "text": "Features\nEach feature can be added to devcontainer.json from ghcr.io/MiguelRodo/DevContainerFeatures/&lt;feature-name&gt;. This catalogue is generated from src/&lt;feature&gt;/devcontainer-feature.json.\n\n\n\n\nFeature\nStatus\nDescription\n\n\n\n\napptainer\nCurrent\nInstall Apptainer, a container system for HPC\n\n\nbuild-info\nCurrent\nBakes build-time release version and date metadata directly into a system-wide command.\n\n\ncmdstan\nCurrent\nInstalls CmdStan (the Stan probabilistic programming system command-line interface) from the official GitHub release, compiles it during image build, and configures the CMDSTAN environment variable system-wide so the installation survives container rebuilds.\n\n\nfit-sne\nCurrent\nInstalls FIt-SNE (Fast Interpolation-based t-SNE) by compiling from source.\n\n\ngithub-tokens\nCurrent\nManage GitHub authentication tokens (GITHUB_PAT, GITHUB_TOKEN) on each shell startup\n\n\nmermaid\nCurrent\nInstalls Mermaid CLI to generate diagrams. Sets up a non-root user and Puppeteer configuration.\n\n\nrenv-cache\nCurrent\nConfigure R with renv cache\n\n\nrepos\nDeprecated\n(DEPRECATED: Use the ‘utils’ feature instead) Installs the ‘repos’ CLI tool to manage multiple Git repositories. Optionally runs ‘repos clone’ when the container starts to clone repositories defined in repos.list.\n\n\nutils\nCurrent\nInstalls Miguel Rodo’s utilities like ‘repos’ and ‘setupmjr’.\n\n\n\n\nThe deprecated repos feature remains available for existing configurations. Use utils for new work."
-  },
-  {
-    "objectID": "index.html#quick-start",
-    "href": "index.html#quick-start",
-    "title": "DevContainer Features",
-    "section": "Quick Start",
-    "text": "Quick Start\n{\n  \"image\": \"mcr.microsoft.com/devcontainers/base:ubuntu\",\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/&lt;feature-name&gt;:1\": {}\n  }\n}\nFeature pages document the available options. Their option names and defaults are checked against the canonical feature metadata in CI."
-  },
-  {
-    "objectID": "index.html#source",
-    "href": "index.html#source",
-    "title": "DevContainer Features",
-    "section": "Source",
-    "text": "Source\nSource code and issue tracker: https://github.com/MiguelRodo/DevContainerFeatures"
   },
   {
     "objectID": "features/fit-sne.html",
@@ -378,213 +448,153 @@
     ]
   },
   {
-    "objectID": "features/build-info.html",
-    "href": "features/build-info.html",
-    "title": "build-info",
+    "objectID": "features/repos.html",
+    "href": "features/repos.html",
+    "title": "repos",
     "section": "",
-    "text": "Bake build-time release version and date metadata into the system-wide container-info command.",
+    "text": "WarningDeprecated\n\n\n\nThe repos feature is retained for backwards compatibility. Use utils for new configurations; it installs the same repos CLI and can also install setupmjr.",
     "crumbs": [
-      "build-info"
+      "repos"
     ]
   },
   {
-    "objectID": "features/build-info.html#example-usage",
-    "href": "features/build-info.html#example-usage",
-    "title": "build-info",
-    "section": "Example Usage",
-    "text": "Example Usage\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/build-info:1\": {\n      \"imageVersion\": \"${localEnv:IMAGE_VERSION}\",\n      \"buildDate\": \"${localEnv:IMAGE_BUILD_DATE}\"\n    }\n  }\n}",
+    "objectID": "features/repos.html#existing-usage",
+    "href": "features/repos.html#existing-usage",
+    "title": "repos",
+    "section": "Existing Usage",
+    "text": "Existing Usage\nExisting configurations can continue to use the feature:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/repos:3\": {\n      \"runOnStart\": false\n    }\n  }\n}",
     "crumbs": [
-      "build-info"
+      "repos"
     ]
   },
   {
-    "objectID": "features/build-info.html#options",
-    "href": "features/build-info.html#options",
-    "title": "build-info",
+    "objectID": "features/repos.html#options",
+    "href": "features/repos.html#options",
+    "title": "repos",
     "section": "Options",
-    "text": "Options\n\n\n\n\n\n\n\n\n\nOption\nType\nDefault\nDescription\n\n\n\n\nimageVersion\nstring\n-\nThe automated version number injected from the runner host environment. Valid formats include 1, v1.2, 1.2.3.4, and v2.0-12.\n\n\nbuildDate\nstring\n-\nIf left empty, automatically sets to the current date and time formatted as an ISO 8601 UTC timestamp.",
+    "text": "Options\n\n\n\n\n\n\n\n\n\nOption\nType\nDefault\nDescription\n\n\n\n\nrunOnStart\nboolean\nfalse\nAutomatically run repos clone when the container starts.",
     "crumbs": [
-      "build-info"
+      "repos"
     ]
   },
   {
-    "objectID": "features/build-info.html#usage",
-    "href": "features/build-info.html#usage",
-    "title": "build-info",
-    "section": "Usage",
-    "text": "Usage\nAfter the container is built, run:\ncontainer-info\nThe command reports the version and build date embedded during the image build.",
+    "objectID": "features/repos.html#migration-to-utils",
+    "href": "features/repos.html#migration-to-utils",
+    "title": "repos",
+    "section": "Migration to utils",
+    "text": "Migration to utils\nReplace the feature identifier and keep runOnStart if you use it:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/utils:1\": {\n      \"installRepos\": true,\n      \"runOnStart\": false\n    }\n  }\n}\nutils enables installRepos and installSetupmjr by default.",
     "crumbs": [
-      "build-info"
+      "repos"
     ]
   },
   {
-    "objectID": "features/build-info.html#source",
-    "href": "features/build-info.html#source",
-    "title": "build-info",
+    "objectID": "features/repos.html#source",
+    "href": "features/repos.html#source",
+    "title": "repos",
     "section": "Source",
-    "text": "Source\nsrc/build-info",
+    "text": "Source\nsrc/repos",
     "crumbs": [
-      "build-info"
+      "repos"
     ]
   },
   {
-    "objectID": "features/renv-cache.html",
-    "href": "features/renv-cache.html",
-    "title": "renv-cache",
+    "objectID": "features/mermaid.html",
+    "href": "features/mermaid.html",
+    "title": "mermaid",
     "section": "",
-    "text": "Configure R for development in VS Code, including library paths, GitHub token management, and package restoration via renv cache. Packages are installed once during the image build and reused on every container start, dramatically speeding up rebuilds.",
+    "text": "Install Mermaid CLI (mmdc) to generate diagrams from .mmd files. Sets up a non-root user and Puppeteer configuration for headless rendering.",
     "crumbs": [
-      "renv-cache"
+      "mermaid"
     ]
   },
   {
-    "objectID": "features/renv-cache.html#example-usage",
-    "href": "features/renv-cache.html#example-usage",
-    "title": "renv-cache",
+    "objectID": "features/mermaid.html#example-usage",
+    "href": "features/mermaid.html#example-usage",
+    "title": "mermaid",
     "section": "Example Usage",
-    "text": "Example Usage\n{\n  \"image\": \"ghcr.io/rocker-org/devcontainer/r-ver:4.4\",\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/renv-cache:1\": {\n        \"repositories\": \"MiguelRodo/projr@main\"\n    }\n  }\n}\nWith a custom renv directory and selective package exclusion:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/renv-cache:1\": {\n      \"repositories\": \"myUsername/repo1,myUsername/repo2@dev:shiny\",\n      \"pkg\": \"dplyr,ggplot2\",\n      \"createUnifiedLockfile\": \"true\",\n      \"purgePostUnification\": \"keep-one\",\n      \"pkgExclude\": \"problematicPkg\"\n    }\n  }\n}",
+    "text": "Example Usage\n{\n  \"image\": \"mcr.microsoft.com/devcontainers/base:ubuntu\",\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/mermaid:1\": {}\n  }\n}\nWith a custom user and Node.js version:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/mermaid:1\": {\n      \"userName\": \"mermaiduser\",\n      \"nodeVersion\": \"20\"\n    }\n  }\n}",
     "crumbs": [
-      "renv-cache"
+      "mermaid"
     ]
   },
   {
-    "objectID": "features/renv-cache.html#options",
-    "href": "features/renv-cache.html#options",
-    "title": "renv-cache",
+    "objectID": "features/mermaid.html#options",
+    "href": "features/mermaid.html#options",
+    "title": "mermaid",
     "section": "Options",
-    "text": "Options\n\n\n\n\n\n\n\n\n\nOptions Id\nDescription\nType\nDefault Value\n\n\n\n\nrepositories\nComma-separated list of GitHub repos whose renv.lock files it will restore, e.g. myUsername/repo1,myUsername/repo2. By default, uses the renv.lock file at the root of the repository. Can specify branch (e.g., myUsername/repo1@branch), renv profile (e.g., myUsername/repo1:renvProfile) or both (e.g., myUsername/repo1@branch:renvProfile)\nstring\n-\n\n\npkg\nComma-separated list of specific packages to cache explicitly.\nstring\n-\n\n\npkgExclude\nComma-separated list of packages to exclude from the renv snapshot restore process.\nstring\n-\n\n\nrestore\nWhether to run package restoration using renvvv::renvvv_restore(). Default is true.\nboolean\ntrue\n\n\nupdate\nWhether to run package update using renvvv::renvvv_update(). If both restore and update are true, renvvv::renvvv_restore_and_update() is used. Default is false.\nboolean\nfalse\n\n\ncreateUnifiedLockfile\nWhether to create a single unified renv.lock file combining dependencies. ‘auto’ creates it only if multiple lockfiles or explicit packages are provided. ‘true’ always creates it. ‘false’ skips creation.\nstring\nauto\n\n\npurgePostUnification\nDetermines which package versions to keep when purging the global cache to save disk space (if a unified lockfile is created). ‘none’ disables purging. ‘keep-one’ retains the update-based lockfile packages if update is true and the restore-based lockfile otherwise. ‘keep-both’ retains both. If no unified lockfile is create, this option is ignored.\nstring\nnone\n\n\nsetRLibPaths\nSet image-owned renv path defaults without changing R library environment variables or user/project startup files.\nboolean\ntrue\n\n\noverrideTokensAtInstall\nIf true, temporarily override GITHUB_TOKEN and set GITHUB_PAT from the best available token (priority: GITHUB_PAT &gt; GH_TOKEN &gt; GITHUB_TOKEN) during the renv package install phase. Tokens are reset to their original values after install completes. Disable if you want to manage tokens manually.\nboolean\ntrue\n\n\nlockfileDir\nPath to the directory containing subdirectories with renv.lock files. Defaults to /usr/local/share/renv-cache/lockfiles.\nstring\n/usr/local/share/renv-cache/lockfiles\n\n\nusePak\nRequest pak for image provisioning. Falls back to native renv if the selected renv lacks pak cache support or no compatible pak is available.\nboolean\nfalse\n\n\npakRecovery\nRequire cache-aware pak when prewarming. Eligible single-repository lockfiles otherwise warm best-effort with the selected backend. Requires usePak and devProvisioningRenv.\nboolean\nfalse\n\n\npakRecoverySplitDepth\nMaximum pak split rounds per unresolved branch during image prewarming (0–3).\nstring\n3\n\n\ndevProvisioningRenv\nInstall an experimental, commit-pinned renv in a separate tool library. Opt in at runtime with --dev-renv.\nboolean\nfalse\n\n\ndebugRenv\nWhether to use verbose renv output. Sets RENV_CONFIG_INSTALL_VERBOSE and RENV_VERBOSE to true when enabled.\nboolean\nfalse\n\n\ninstallSystemRequirements\nUses the Posit API to install apt-dependencies.\nboolean\ntrue\n\n\ncranMirror\n-\nstring\nhttps://cloud.r-project.org",
+    "text": "Options\n\n\n\n\n\n\n\n\n\nOption\nType\nDefault\nDescription\n\n\n\n\nuserName\nstring\n\"mermaiduser\"\nUsername under which Mermaid CLI will run.\n\n\npuppeteerConfigDir\nstring\n\"/usr/local/share/mermaid-config\"\nDirectory to store Puppeteer configuration files.\n\n\nnodeVersion\nstring\n\"lts\"\nNode.js version to install if not present (e.g., \"lts\", \"20\", \"18\").",
     "crumbs": [
-      "renv-cache"
+      "mermaid"
     ]
   },
   {
-    "objectID": "features/renv-cache.html#how-it-works",
-    "href": "features/renv-cache.html#how-it-works",
-    "title": "renv-cache",
-    "section": "How It Works",
-    "text": "How It Works\nThe build prewarms /renv/cache from selected lockfiles or packages; non-root users can read this cache at runtime. Build provisioning uses state under /renv/local. The image’s Renviron.site sets these runtime defaults only when a variable is unset:\n\n\n\nVariable\nDefault\n\n\n\n\nRENV_PATHS_CACHE\n/renv/runtime/cache:/renv/cache\n\n\nRENV_PATHS_ROOT\n/renv/runtime/state\n\n\nRENV_PATHS_LIBRARY_ROOT\n/renv/runtime/library\n\n\nRENV_PATHS_SANDBOX\n/renv/runtime/sandbox\n\n\nRENV_CONFIG_USER_ENVIRON\nFALSE\n\n\n\nOrdinary R and Rscript honor site settings and launch exports, then select one user environment file. R_ENVIRON_USER takes precedence, followed by the project .Renviron and then ~/.Renviron. The selected file may override the cache and library paths. The feature defaults renv to respect R’s selection of the home user file during activation and restores. Set RENV_CONFIG_USER_ENVIRON=TRUE to have renv also read the home user environment file during activation. --vanilla skips startup files. setRLibPaths=false skips the feature’s site defaults and storage setup.\nFor persistence across container rebuilds, a different runtime UID, or a read-only image, mount user-writable storage at /renv/runtime (not /renv/cache). Alternatively, set the four variables once in the devcontainer or launch environment using visible absolute paths and keep :/renv/cache as the cache fallback. The default Docker runtime storage is private to the image’s development user. To reuse an older project library, explicitly keep its old library root and preserve its cache link targets; otherwise restore from the same lockfile into a fresh library. No old libraries are moved or deleted.\n\nApptainer\nRun the converted SIF as a regular user without a writable overlay. Configure either visible scratch paths through the variables above or a private writable bind at /renv/runtime in the launch profile for this image. With --cleanenv, use APPTAINERENV_*, --env or --env-file for explicit path values. Keep /renv/cache visible from the image; no home or project startup file is needed. See the Apptainer examples and non-root integration lane.\nFor a fresh project, bootstrap its exact renv pin while online or make that version available offline before activation. Reusing installed analysis packages from the baked cache does not guarantee that renv itself can bootstrap without a download.",
+    "objectID": "features/mermaid.html#notes",
+    "href": "features/mermaid.html#notes",
+    "title": "mermaid",
+    "section": "Notes",
+    "text": "Notes\n\nRequires Node.js — the feature will install it if not already present.\nInstalls system libraries required by Puppeteer (Chromium dependencies).\nSince 1.5.5, the feature installs the Chrome Headless Shell revision requested by the Puppeteer bundled with mmdc. Alpine and Fedora use the system Chromium.\nThe non-root mermaiduser is used to run the headless browser safely inside the container.",
     "crumbs": [
-      "renv-cache"
+      "mermaid"
     ]
   },
   {
-    "objectID": "features/renv-cache.html#the-renv-cache-restore-cli",
-    "href": "features/renv-cache.html#the-renv-cache-restore-cli",
-    "title": "renv-cache",
-    "section": "The renv-cache-restore CLI",
-    "text": "The renv-cache-restore CLI\nThis feature also installs a built-in CLI tool, renv-cache-restore, which serves as a robust wrapper around renvvv::renvvv_restore(). It handles environment activation, ensures the correct version of renv is synced, and provides advanced cache-targeting capabilities.\n\nUpgrade note. Running renv-cache-restore without flags now performs an exact restore. Pass --update when you want to update packages.\n\nBasic usage:\n# Restore the project in the current directory\nrenv-cache-restore\n\n# Restore the analysis profile of a specific project\nRENV_PROFILE=analysis renv-cache-restore --directory './my project'\n\n# Update only, or restore and then update\nrenv-cache-restore --update\nrenv-cache-restore --restore --update\nExact restore uses native renv by default and can run offline when the pinned renv and all required packages are available locally. If the active profile has no lockfile, restore prints a warning and exits successfully without changing the project. Use renv-cache-init to initialise that profile.\n\nForced Cache Usage\nUse --force-cache-version to allow a cached version when the locked version of a repository package is absent from the cache.\nrenv-cache-restore -c\n# or\nrenv-cache-restore --force-cache-version\nrenvvv uses the locked version when it is cached, otherwise it can substitute an available version from the same repository. Without a usable cache entry, normal restore can still require a download. The command reports substitutions and preserves the lockfile. Use renv::snapshot() to record them deliberately.\nOther useful options: * -u, --update: Run renvvv_update() alongside or instead of a standard restore. * -e, --exclude &lt;pkg1,pkg2&gt;: Temporarily skip specific packages during the restoration process. * -p, --pak: Request pak independently of the image-build backend. Native renv is the default. * --dev-renv: Use the separate provisioning renv for exact R package restores without replacing the project pin or lockfile. Requires devProvisioningRenv; does not combine with --update or --force-cache-version. * --relaxed: With --restore, prefer exact cache entries, then allow same-repository version substitutions. Uses the isolated cache-aware provisioner automatically; does not overwrite existing packages. * --skip-incompatible: With --relaxed, do not link absent cached packages whose hard dependencies (Depends, Imports, LinkingTo) fail in the final library. Builds, cache contents, compatible substitutions and existing packages are unchanged; skipped candidates are reported.\nOn R 4.4 and later, projects pinned to renv before 1.1.0 must explicitly set RENV_PATHS_PREFIX or RENV_PATHS_PREFIX_AUTO to match their current library layout when using --dev-renv.\nFor best-effort dependency recovery, use renv-cache-restore --restore --pak --dev-renv --recover. It keeps existing packages and only adds loadable packages with verified source, locked version, and compatible hard dependencies. Image prewarming uses disposable libraries, not a single project: it can cache mutually incompatible dependency variants from the same origin, even from one inconsistent lock. After a failed pak solve, recovery retries compatible requests together when pak’s repository metadata identifies a contradictory hard dependency. If the metadata is unavailable or inconclusive, recovery bisects the unresolved requests. It splits at most three times per branch before native fallback. Each batch retains its locked dependencies, even when another batch shares them. Use --recover-split-depth 0 to skip splitting at runtime, or 1 or 2 to limit it. Partial results exit with status 2. renv-cache-restore --restore --relaxed can add otherwise blocked identities without changing the lockfile; it reports installed, loadable, incompatible and substituted packages separately. Status 2 is expected even when all identities are installed if they are not all exact and usable. By default relaxed restore also links cached packages whose dependencies are incompatible with the final library; add --skip-incompatible to leave those absent. Either way, a final report inspects the real project library: same-origin cache entries (not counted as usable builds), installed versions, transitive dependency compatibility and a separate namespace load probe. Each incompatibility names the package, dependency, constraint, the version in the library and any cached versions that would satisfy it. A dependency whose origin cannot be verified is reported as unverified, and nothing that depends on it is load-probed or published as compatible. Relaxation requires a single-repository R lockfile and a compatible isolated provisioner; it is not an update, exclusion or remote-source policy.",
+    "objectID": "features/mermaid.html#source",
+    "href": "features/mermaid.html#source",
+    "title": "mermaid",
+    "section": "Source",
+    "text": "Source\nsrc/mermaid",
     "crumbs": [
-      "renv-cache"
+      "mermaid"
     ]
   },
   {
-    "objectID": "features/renv-cache.html#the-renv-cache-init-cli",
-    "href": "features/renv-cache.html#the-renv-cache-init-cli",
-    "title": "renv-cache",
-    "section": "The renv-cache-init CLI",
-    "text": "The renv-cache-init CLI\nUse renv-cache-init to initialise a project with no lockfile for its active profile. If the profile already has a lockfile, init exits with an error and points to renv-cache-restore.\nBasic usage:\n# Initialize the project in the current directory\nrenv-cache-init\n\n# Initialise the analysis profile of another project\nRENV_PROFILE=analysis renv-cache-init --directory './new project'\nHow it works: Instead of blindly downloading the latest packages from CRAN, this script acts as a “Cache-First Bootstrapper”:\n\nScaffolds Infrastructure: It automatically sets up the basic renv infrastructure (renv/activate.R, .Rprofile) if it isn’t already present.\nScans Dependencies: It uses renv::dependencies() to discover exactly which packages your project depends on.\nCross-References the Cache: It matches the list of discovered packages against the container’s global package cache.\nPrioritizes Cached Versions: If a required package is found inside the cache, it explicitly installs that specific cached version to save time and bandwidth. If a package is completely missing from the cache, it gracefully falls back to downloading and installing the latest available version from CRAN or Bioconductor.\nLocks the Environment: Once the local project library is fully populated, it triggers a fresh renv::snapshot() to generate an up-to-date renv.lock file for your workspace.",
+    "objectID": "features/cmdstan.html",
+    "href": "features/cmdstan.html",
+    "title": "cmdstan",
+    "section": "",
+    "text": "Install CmdStan, the command-line interface to Stan — a state-of-the-art platform for Bayesian probabilistic programming and statistical inference.\nThe feature downloads the official CmdStan release tarball, pre-compiles the Stan C++ toolchain during the image build, and configures the CMDSTAN environment variable system-wide so that the installation survives container rebuilds without requiring any per-session setup.",
     "crumbs": [
-      "renv-cache"
+      "cmdstan"
     ]
   },
   {
-    "objectID": "features/renv-cache.html#the-renv-cache-copy-lockfile-cli",
-    "href": "features/renv-cache.html#the-renv-cache-copy-lockfile-cli",
-    "title": "renv-cache",
-    "section": "The renv-cache-copy-lockfile CLI",
-    "text": "The renv-cache-copy-lockfile CLI\nThis feature installs a built-in CLI tool, renv-cache-copy-lockfile, which allows you to easily copy the cached renv.lock files out of the internal cache and into your workspace.\nBy default, it copies the unified build snapshot to the active profile’s lockfile in your current project. An explicit path takes precedence over profile resolution and can name any destination file.\nBasic usage:\n# Copy the unified lockfile into the current project's active profile\nrenv-cache-copy-lockfile\n\n# Copy the unified lockfile to a specific project's analysis profile\nRENV_PROFILE=analysis renv-cache-copy-lockfile --directory './my project'\n\n# Copy the unified lockfile to a specific path\nrenv-cache-copy-lockfile ./my-project/renv.lock\n\n--list: Lists all available cached projects (including the default renv-cache-overall combined lockfile and any specific remote repos/local subdirectories) and whether they have updated versions available.\n-p, --project &lt;name&gt;: Copy a specific project’s lockfile instead of the overall combined one (e.g., -p M72_CITEseqHIVE_scRNAseq_Pipeline).\n--update: If update: true was set in the feature options, prefer copying the updated lockfile over the originally restored one.\n--overwrite: Stage the snapshot beside the existing lockfile before replacing it. The lockfile and its parent directory must be writable. Existing symbolic links keep pointing to the lockfile.",
+    "objectID": "features/cmdstan.html#example-usage",
+    "href": "features/cmdstan.html#example-usage",
+    "title": "cmdstan",
+    "section": "Example Usage",
+    "text": "Example Usage\n{\n  \"image\": \"mcr.microsoft.com/devcontainers/base:ubuntu\",\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/cmdstan:1\": {}\n  }\n}\nWith a specific version and R integration disabled:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/cmdstan:1\": {\n      \"version\": \"2.36.0\",\n      \"installRPackage\": false\n    }\n  }\n}\nWith Python integration disabled:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/cmdstan:1\": {\n      \"installPythonPackage\": false\n    }\n  }\n}",
     "crumbs": [
-      "renv-cache"
+      "cmdstan"
     ]
   },
   {
-    "objectID": "features/renv-cache.html#how-to-use-this-feature",
-    "href": "features/renv-cache.html#how-to-use-this-feature",
-    "title": "renv-cache",
-    "section": "How to Use This Feature",
-    "text": "How to Use This Feature\nTo cache your dependencies during the image build phase, the feature needs access to your lockfiles before the VS Code workspace is mounted. You can provide these lockfiles using local directories, remote repositories, or a combination of both.\n\nMethod A: Using Local Lockfiles\nIf you have local renv.lock files, you must copy them into the image using a minimal Dockerfile so the feature can see them during the build. First, organize your lockfiles in a .devcontainer/renv/ directory (e.g., .devcontainer/renv/project1/renv.lock). Next, create a Dockerfile in your .devcontainer folder that copies this directory into the feature’s default internal path:\nFROM bioconductor/bioconductor_docker:RELEASE_3_21-r-4.5.2\n\n# Copy lockfiles so the feature can process them during the build\nCOPY .devcontainer/renv /usr/local/share/renv-cache/lockfiles\nFinally, reference this Dockerfile and the feature in your devcontainer.json:\n{\n  \"build\": {\n    \"dockerfile\": \"Dockerfile\"\n  },\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/renv-cache:1\": {}\n  }\n}\n\n\nMethod B: Using Remote Repositories\nIf your dependencies are defined in remote GitHub repositories, you do not need a custom Dockerfile. You can use a standard image and pass the repository targets directly to the feature via the repositories option:\n{\n  \"image\": \"bioconductor/bioconductor_docker:RELEASE_3_21-r-4.5.2\",\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/renv-cache:1\": {\n      \"repositories\": \"MiguelRodo/projr@main,MiguelRodo/renvvv\"\n    }\n  }\n}\nBy default, the feature assumes there is a standard renv.lock file located at the root of the cloned repository.\n\nTargeting Branches and Profiles\nYou can target specific branches or renv profiles within your remote repositories using the syntax user/repo@branch:profile. If you append @branch (e.g., MiguelRodo/projr@v2), the feature will clone that specific branch instead of the default branch. If you append :profile (e.g., MiguelRodo/projr:dev), the feature will restore using that specific renv profile, expecting the lockfile to be located at renv/profiles/&lt;profile&gt;/renv.lock. You can combine both options using the full syntax (e.g., MiguelRodo/projr@main:dev).\n\n\n\nFinal Step: Initialize Your Workspace\nOnce the container finishes building and starts, your dependencies are securely cached inside the image. To activate them in your current workspace, run the copy command to extract the pre-warmed, unified lockfile and restore the project:\nrenv-cache-copy-lockfile\nRscript -e \"renv::restore()\"",
+    "objectID": "features/cmdstan.html#options",
+    "href": "features/cmdstan.html#options",
+    "title": "cmdstan",
+    "section": "Options",
+    "text": "Options\n\n\n\n\n\n\n\n\n\nOption\nType\nDefault\nDescription\n\n\n\n\nversion\nstring\n\"2.36.0\"\nCmdStan version to install (e.g. \"2.36.0\"). Use \"latest\" to always pull the newest release.\n\n\ninstallDir\nstring\n\"/opt/cmdstan\"\nBase directory under which the versioned CmdStan folder is created (e.g. /opt/cmdstan/cmdstan-2.36.0).\n\n\ninstallRPackage\nboolean\ntrue\nWhen true and R is present in the image, install the cmdstanr R package and configure it to use the system CmdStan installation.\n\n\ninstallPythonPackage\nboolean\ntrue\nWhen true and Python/pip is present in the image, install the cmdstanpy Python package and configure it to use the system CmdStan installation.",
     "crumbs": [
-      "renv-cache"
+      "cmdstan"
     ]
   },
   {
-    "objectID": "features/renv-cache.html#package-restoration",
-    "href": "features/renv-cache.html#package-restoration",
-    "title": "renv-cache",
-    "section": "Package Restoration",
-    "text": "Package Restoration\nThis feature uses renvvv::renvvv_restore() for package restoration instead of the default renv::restore(). This provides more robust restoration logic that continues past individual package failures, retries failed packages individually, and reports what couldn’t be installed. It also handles GitHub, CRAN, and Bioconductor packages while providing better error recovery. Additionally, it supports skipping specific packages via the pkgExclude option. The renvvv package is automatically installed during feature setup.",
+    "objectID": "features/cmdstan.html#notes",
+    "href": "features/cmdstan.html#notes",
+    "title": "cmdstan",
+    "section": "Notes",
+    "text": "Notes\n\nHow the installation survives image builds\nStandard Stan/R workflows (e.g. cmdstanr::install_cmdstan()) download CmdStan into the user’s home directory (~/.cmdstan/), which is often not included in the container image or is overwritten on rebuild. This feature instead:\n\nInstalls CmdStan to &lt;installDir&gt;/cmdstan-&lt;version&gt;/ — a system-wide, persistent location.\nCreates a stable symlink at &lt;installDir&gt;/current for tooling that needs a version-independent path.\nExports CMDSTAN and updates PATH via /etc/profile.d/cmdstan.sh and /etc/environment, so every shell session automatically sees the correct path.\nIf R is available, writes CMDSTAN=&lt;path&gt; to R’s Renviron.site so that cmdstanr picks up the system installation without any runtime configuration.\n\n\n\nCompilation time\nmake build compiles the Stan Math library and several C++ utilities. Expect this step to take 3–10 minutes depending on the number of CPU cores available during the build.\n\n\nUsing CmdStan with R (cmdstanr)\nWhen installRPackage is true and R is present, the feature installs cmdstanr from the Stan universe and persists the path via Renviron.site. No additional R-side configuration is needed:\nlibrary(cmdstanr)\ncmdstan_path()   # returns /opt/cmdstan/cmdstan-&lt;version&gt;\n\n\nUsing CmdStan with Python (cmdstanpy)\nWhen installPythonPackage is true and Python/pip is present, the feature installs cmdstanpy via pip. Because the CMDSTAN environment variable is set system-wide, cmdstanpy automatically picks up the system installation:\nimport cmdstanpy\ncmdstanpy.cmdstan_path()   # returns /opt/cmdstan/cmdstan-&lt;version&gt;\n\n\nUsing CmdStan directly\nAfter the container starts, the stanc compiler and stansummary utility are on PATH:\nstanc --version\nstansummary --help",
     "crumbs": [
-      "renv-cache"
+      "cmdstan"
     ]
   },
   {
-    "objectID": "features/renv-cache.html#skipping-packages",
-    "href": "features/renv-cache.html#skipping-packages",
-    "title": "renv-cache",
-    "section": "Skipping Packages",
-    "text": "Skipping Packages\nYou can exclude specific packages from being restored by using the pkgExclude option with a comma-separated list of package names:\n\"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/renv-cache:1\": {\n        \"pkgExclude\": \"package1,package2,package3\"\n    }\n}\nThis is useful when certain packages fail to install in your environment, you want to manually manage specific package versions, or some packages are simply not needed for your workflow.",
+    "objectID": "features/cmdstan.html#source",
+    "href": "features/cmdstan.html#source",
+    "title": "cmdstan",
+    "section": "Source",
+    "text": "Source\nsrc/cmdstan",
     "crumbs": [
-      "renv-cache"
-    ]
-  },
-  {
-    "objectID": "features/renv-cache.html#unified-lockfile-control",
-    "href": "features/renv-cache.html#unified-lockfile-control",
-    "title": "renv-cache",
-    "section": "Unified Lockfile Control",
-    "text": "Unified Lockfile Control\nBy default, the feature intelligently decides whether to create a single, master renv.lock file based on how many environments you pass it. You can explicitly override this behavior using the createUnifiedLockfile option:\n\n\"auto\" (default): Creates the unified lockfile only if multiple sources (e.g., multiple lockfiles across local subdirectories or remotes) or explicit packages via pkg are provided.\n\"true\": Always creates a unified lockfile, even if you only provided a single project.\n\"false\": Disables unified lockfile generation entirely.\n\nIf disabled, the renv-cache-copy-lockfile CLI tool will automatically default to serving the lockfile of your single cached project.",
-    "crumbs": [
-      "renv-cache"
-    ]
-  },
-  {
-    "objectID": "features/renv-cache.html#cache-size-optimization-purging",
-    "href": "features/renv-cache.html#cache-size-optimization-purging",
-    "title": "renv-cache",
-    "section": "Cache Size Optimization (Purging)",
-    "text": "Cache Size Optimization (Purging)\nWhen combining multiple projects with conflicting package versions, or heavily using the pkgExclude option to strip out certain dependencies, the global renv cache inside the Docker image can become bloated with unused package versions.\nTo minimize the size of your final Docker image, you can enable post-unification purging:\n\"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/renv-cache:1\": {\n        \"purgePostUnification\": \"keep-one\"\n    }\n}\n\nNote on purging strategies: * \"keep-one\": Retains only the updated package versions (if update is true) or the originally restored versions (if update is false). * \"keep-both\": Safely retains both the original and updated versions of the packages in the cache. * \"none\": Disables purging entirely. The default.",
-    "crumbs": [
-      "renv-cache"
-    ]
-  },
-  {
-    "objectID": "features/renv-cache.html#github-token-management",
-    "href": "features/renv-cache.html#github-token-management",
-    "title": "renv-cache",
-    "section": "GitHub Token Management",
-    "text": "GitHub Token Management",
-    "crumbs": [
-      "renv-cache"
-    ]
-  },
-  {
-    "objectID": "features/renv-cache.html#build-time-token-override-overridetokensatinstall",
-    "href": "features/renv-cache.html#build-time-token-override-overridetokensatinstall",
-    "title": "renv-cache",
-    "section": "Build-Time Token Override (overrideTokensAtInstall)",
-    "text": "Build-Time Token Override (overrideTokensAtInstall)\nDuring the image build phase, renv-cache temporarily overrides GitHub authentication tokens so that renv package installation can authenticate with GitHub. This is controlled by the overrideTokensAtInstall option (default: true).\nWhat it does:\n\nSaves the current values of GITHUB_TOKEN and GITHUB_PAT\nSets GITHUB_PAT from the best available token (priority: GITHUB_PAT &gt; GH_TOKEN &gt; GITHUB_TOKEN) if not already set\nOverrides GITHUB_TOKEN with the most permissive token available (priority: GITHUB_PAT &gt; GH_TOKEN) so R tools find it first\nRuns the renv package restore/install\nResets GITHUB_TOKEN and GITHUB_PAT to their original values (or unsets them if they were not set before)\n\nThis is a simple, blunt approach: it applies only during the feature install step and has no persistent effect on the container.\nTo opt out:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/renv-cache:1\": {\n      \"overrideTokensAtInstall\": false\n    }\n  }\n}",
-    "crumbs": [
-      "renv-cache"
-    ]
-  },
-  {
-    "objectID": "features/renv-cache.html#session-time-token-management",
-    "href": "features/renv-cache.html#session-time-token-management",
-    "title": "renv-cache",
-    "section": "Session-Time Token Management",
-    "text": "Session-Time Token Management\nIf you also want GitHub token elevation on every shell startup (e.g., for interactive R sessions), use the companion github-tokens feature:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/renv-cache:1\": {},\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/github-tokens:1\": {}\n  }\n}",
-    "crumbs": [
-      "renv-cache"
-    ]
-  },
-  {
-    "objectID": "features/renv-cache.html#acknowledgments",
-    "href": "features/renv-cache.html#acknowledgments",
-    "title": "renv-cache",
-    "section": "Acknowledgments",
-    "text": "Acknowledgments\nThis project incorporates code from AwesomeProject, which is licensed under the MIT License.",
-    "crumbs": [
-      "renv-cache"
+      "cmdstan"
     ]
   }
 ]
