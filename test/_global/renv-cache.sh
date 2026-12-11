@@ -122,6 +122,75 @@ check "copy-lockfile help works" bash -c "/usr/local/bin/renv-cache-copy-lockfil
 check "build snapshot can be exported" renv-cache-copy-lockfile /tmp/renv-build.lock
 check "exported build snapshot is valid" Rscript -e 'lock <- renv::lockfile_read("/tmp/renv-build.lock"); stopifnot(length(lock$Packages) > 0)'
 
+(
+    fixture="$(mktemp -d /tmp/renv-cache-copy.XXXXXX)"
+    trap 'cd /; rm -rf -- "$fixture"' EXIT
+    destination="$fixture/profile workspace"
+    lockfile="$destination/renv/profiles/analysis/renv.lock"
+    mkdir -p "$destination" "$fixture/decoy"
+    printf 'RENV_PROFILE=analysis\nDCF_UNRELATED=retained\n' > "$destination/.Renviron"
+    cd "$fixture/decoy"
+    printf 'unrelated lockfile\n' > renv.lock
+    source_lock=/usr/local/share/renv-cache/lockfiles/_unified/restore/renv.lock
+    sha256sum renv.lock "$destination/.Renviron" "$source_lock" > input.sha256
+    umask 077
+    check "copy selects the requested build snapshot for another project's active profile" \
+        renv-cache-copy-lockfile --project renv-cache-unified --directory "$destination"
+    check "copy writes exact snapshot bytes to the profile" cmp -s "$source_lock" "$lockfile"
+    check "copy honours the caller's umask" bash -c 'test "$(stat -c %a "$1")" = 600' _ "$lockfile"
+    check "copy leaves a profile project's root lockfile and startup absent" bash -c \
+        'test ! -e "$1/renv.lock" && test ! -e "$1/.Rprofile"' _ "$destination"
+
+    printf 'existing profile lockfile\n' > "$lockfile"
+    chmod 640 "$lockfile"
+    cp "$lockfile" before.lock
+    if renv-cache-copy-lockfile --directory "$destination" > copy-again.log 2>&1; then
+        echo "[ERROR] Snapshot copy overwrote an existing profile lockfile"
+        exit 1
+    fi
+    check "copy points to the explicit overwrite flag" grep -Fq 'Use --overwrite' copy-again.log
+    check "copy preserves existing profile lockfile bytes" cmp -s before.lock "$lockfile"
+
+    # Apply the file-size limit to cp after the command resolves the profile.
+    mkdir "$fixture/fail-copy"
+    cat > "$fixture/fail-copy/cp" <<'EOF'
+#!/bin/bash
+touch "$COPY_ATTEMPTED"
+ulimit -c 0
+ulimit -f 0
+exec "$REAL_CP" "$@"
+EOF
+    chmod +x "$fixture/fail-copy/cp"
+    if COPY_ATTEMPTED="$fixture/copy-attempted" REAL_CP="$(command -v cp)" PATH="$fixture/fail-copy:$PATH" \
+        renv-cache-copy-lockfile --directory "$destination" --overwrite > overwrite-failed.log 2>&1; then
+        echo "[ERROR] Snapshot overwrite succeeded despite a zero file-size limit"
+        exit 1
+    fi
+    check "failed snapshot overwrite reached the copy" test -e "$fixture/copy-attempted"
+    check "failed snapshot overwrite preserves existing profile lockfile bytes" cmp -s before.lock "$lockfile"
+    check "failed snapshot overwrite cleans up staging" bash -c \
+        'test -z "$(find "$1" -name ".renv-cache-copy.*" -print -quit)"' _ "$(dirname "$lockfile")"
+    check "explicit overwrite writes the selected snapshot to the profile" \
+        renv-cache-copy-lockfile --directory "$destination" --overwrite
+    check "overwrite copies exact snapshot bytes" cmp -s "$source_lock" "$lockfile"
+    check "overwrite preserves destination permissions" bash -c 'test "$(stat -c %a "$1")" = 640' _ "$lockfile"
+
+    printf 'existing symlink target\n' > "$lockfile"
+    ln -s '../profile workspace/renv/profiles/analysis/renv.lock' explicit.lock
+    check "explicit overwrite accepts a symbolic link as before" renv-cache-copy-lockfile --overwrite explicit.lock
+    check "explicit overwrite preserves the link and copies exact bytes" bash -c \
+        'test -L explicit.lock && cmp -s "$1" explicit.lock' _ "$source_lock"
+
+    mkdir "$fixture/copy fault"
+    if (ulimit -f 0; renv-cache-copy-lockfile "$fixture/copy fault/renv.lock" >/dev/null 2>&1); then
+        echo "[ERROR] Snapshot copy succeeded despite a zero file-size limit"
+        exit 1
+    fi
+    check "failed copy leaves the destination and staging absent" bash -c \
+        'test -z "$(find "$1" -mindepth 1 -print -quit)"' _ "$fixture/copy fault"
+    check "copy preserves the source snapshot, decoy lockfile and user settings" sha256sum -c input.sha256
+)
+
 project_dir="$(mktemp -d)"
 cat > "$project_dir/renv.lock" <<'EOF'
 {"R":{"Version":"4.4.0","Repositories":[{"Name":"CRAN","URL":"https://cloud.r-project.org"}]},"Packages":{"renv":{"Package":"renv","Version":"999.0.0","Source":"Repository","Repository":"CRAN"}}}

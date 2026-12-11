@@ -162,6 +162,10 @@ jobs:
         if: matrix.feature != 'none'
         run: npm install -g @devcontainers/cli@0.89.0
 
+      - name: "Test renv-cache devcontainer lifecycle"
+        if: matrix.feature == 'renv-cache' && matrix.mode == 'full'
+        run: bash test/renv-cache-lifecycle/test.sh
+
       - name: "Test selected global scenarios"
         if: matrix.feature != 'none'
         env:
@@ -174,6 +178,10 @@ jobs:
             devcontainer features test --global-scenarios-only . --filter "$filter"
             echo "::endgroup::"
           done < <(jq -r '.[]' <<< "$FILTERS_JSON")
+
+      - name: "Test retained renv workspace across rebuilds"
+        if: matrix.feature == 'renv-cache' && matrix.mode == 'full'
+        run: bash test/renv-cache-rebuild/test.sh
 
   # Keep the existing stable check name for branch protection rules.
   test-global:

@@ -21,4 +21,9 @@ check "opt-out preserves native user startup and library selection" Rscript -e '
               file.path(getwd(), "user-library") %in% .libPaths())
 '
 check "opt-out leaves user settings untouched" cmp -s .Renviron original
+check "image fixture has no cached lockfile directory" test ! -d /usr/local/share/renv-cache/lockfiles
+check "bare snapshot copy can run with no cached lockfiles" renv-cache-copy-lockfile
+check "explicit updated snapshot copy can run with no cached lockfiles" renv-cache-copy-lockfile --update exported.lock
+check "copy leaves the workspace without a lockfile" bash -c 'test ! -e renv.lock && test ! -e exported.lock'
+check "invalid options still fail with no cached lockfiles" bash -c '! renv-cache-copy-lockfile --directory'
 reportResults

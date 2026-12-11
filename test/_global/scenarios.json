@@ -33,6 +33,37 @@
             }
         }
     },
+    "renv-cache-unified-build": {
+        "build": {
+            "dockerfile": "Dockerfile"
+        },
+        "remoteUser": "rstudio",
+        "updateRemoteUserUID": false,
+        "runArgs": ["--network=none", "--tmpfs=/opt/unified-fixture/repo"],
+        "features": {
+            "renv-cache": {
+                "update": true,
+                "pkg": "dcUnifiedExtra@1.0.0",
+                "purgePostUnification": "keep-one",
+                "installSystemRequirements": false
+            }
+        }
+    },
+    "renv-cache-unified-incompatible": {
+        "build": {
+            "dockerfile": "Dockerfile"
+        },
+        "remoteUser": "rstudio",
+        "updateRemoteUserUID": false,
+        "runArgs": ["--network=none", "--tmpfs=/opt/unification-auto/repo"],
+        "features": {
+            "renv-cache": {
+                "pkg": "file:///opt/unification-auto/repo/src/contrib/dcAutoExtra_1.0.0.tar.gz",
+                "purgePostUnification": "keep-one",
+                "installSystemRequirements": false
+            }
+        }
+    },
     "renv-cache-opt-out": {
         "build": {
             "dockerfile": "Dockerfile"

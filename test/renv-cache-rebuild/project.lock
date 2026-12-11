@@ -1,0 +1,24 @@
+{
+  "R": {
+    "Version": "4.4.3",
+    "Repositories": [
+      {"Name": "Fixture", "URL": "file:///fixture-repository"},
+      {"Name": "CRAN", "URL": "https://cloud.r-project.org"}
+    ]
+  },
+  "Packages": {
+    "dcRetained": {
+      "Package": "dcRetained",
+      "Version": "1.0.0",
+      "Source": "Repository",
+      "Repository": "Fixture",
+      "Requirements": ["R"]
+    },
+    "renv": {
+      "Package": "renv",
+      "Version": "1.0.3",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    }
+  }
+}

@@ -25,6 +25,18 @@ Explicit provisioning writes package entries and locks to the cache, downloads/b
 
 Older workspaces are not migrated or deleted. To continue using an existing project library, keep its old `RENV_PATHS_LIBRARY_ROOT` and make its existing cache targets visible at the same paths. For ordinary R packages, retain the old library via `R_LIBS` or `R_LIBS_USER` if needed. Otherwise restore from the unchanged lockfile into a fresh library before retiring the old one. Use separate writable directories for incompatible images; keep mount paths stable across executions so package symlinks still resolve. If a custom renv cache layout is not present in the image, omit `/renv/cache` from that project's cache list.
 
+### Dev Container lifecycle
+
+The image configures R's cache and library paths. On the first R session in an existing project, the site's bootstrap helper can supply the source-checked baked renv archive and let the project's activation install that exact pin. Subsequent sessions use the installed pin. Packages already linked into the project library remain available across restarts and rebuilds with the same runtime mount.
+
+Keep provisioning explicit so the editor can open while dependencies are incomplete. Run `renv-cache-restore --restore` from the project to restore exact versions, including cached packages, and request `--update` separately when you want an update. A development configuration can invoke the same explicit restore at a lifecycle stage it owns. A workspace without a lockfile can start R immediately and opt in to renv via `renv-cache-init`.
+
+The full `renv-cache` CI lane runs `bash test/renv-cache-lifecycle/test.sh` with Docker and Dev Container CLI 0.89.0. It creates, reconnects to, stops and restarts, and rebuilds non-root workspaces with a warm library, an absent dependency, and no lockfile under Docker's `none` network. It checks the resolved hooks, exact pin, compiled cache hit, workspace and home startup files, and the status of an explicit restore with a missing dependency. The runner records timings in `timings.tsv` in the printed scratch directory.
+
+In one local R 4.4.3 run, reconnecting to a running warm container took 0.70–1.05 s. A warm `Rscript` check took 2.28–2.97 s, including the CLI call, project activation and compiled-package checks. The same CLI check took 1.29–1.54 s in a workspace without a lockfile. The first R launch took 11.25 s with installation of the baked renv pin, and the explicit cached package restore took 5.68 s. Keep the lifecycle on image configuration alone and pay the pin bootstrap cost when a project first opens R.
+
+To reproduce container behavior for a Codespace configuration, run its workspace locally with the same CLI and workspace settings. On plain Docker and Apptainer the same R startup files apply, and the immutable SIF lane below covers Apptainer activation.
+
 ### Immutable Apptainer images
 
 Convert the feature-built OCI image without changing its contents: `apptainer build r.sif docker-daemon:local/renv-r:latest`. Run it as the regular user, without `--writable` or a writable overlay. Keep `/renv/cache` from the image. Provide writable storage for project libraries, downloads and the sandbox using either approach:
@@ -95,7 +107,7 @@ loadability) and reporting are renvvv's; see `?renvvv::renvvv_restore`,
 | Operation | renvvv call | What counts as success |
 | --- | --- | --- |
 | Image prewarming (`restore: true`, `update: false`) | `renvvv_prewarm(lockfile, backend, split_depth)` | Each locked identity is built in a disposable library, loaded and linked to the cache. Opposing dependency versions can both be cached; substitutes are reported. No library is published. |
-| `renv-cache-restore --restore` | `renvvv_restore(backend, details = TRUE)` | Every non-skipped record is exact in the project library. Non-exact installed packages are replaced (with backup and rollback). |
+| `renv-cache-restore` (or `--restore`) | `renvvv_restore(backend, details = TRUE)` | Every non-skipped record is exact in the project library. Non-exact installed packages are replaced (with backup and rollback). |
 | `... --relaxed` | `renvvv_restore(relaxed = TRUE, backend = "pak")` | Usable same-repository alternatives are accepted and reported, never counted as exact; existing packages are never replaced. |
 | `... --relaxed --skip-incompatible` | `skip_incompatible = TRUE` | Same builds and cache entries; absent cached candidates whose hard dependencies fail in the final library are not linked. |
 
@@ -220,11 +232,20 @@ CLI stops before attempting pin installation or activation.
 
 ```bash
 # Restore the project in the current directory
-renv-cache-restore --restore
+renv-cache-restore
 
-# Restore a project in a specific directory
-renv-cache-restore --restore -d ./my-project
+# Restore the analysis profile of a specific project
+RENV_PROFILE=analysis renv-cache-restore --directory './my project'
+
+# Update only, or restore and then update
+renv-cache-restore --update
+renv-cache-restore --restore --update
 ```
+
+Exact restore uses native renv by default and can run offline when the pinned
+renv and all required packages are available locally. If the active profile
+has no lockfile, restore prints a warning and exits successfully without
+changing the project. Use `renv-cache-init` to initialise that profile.
 
 #### Forced Cache Usage
 
@@ -282,7 +303,9 @@ pinned-version policy.
 
 ### The `renv-cache-init` CLI
 
-If you are starting a brand new project, or migrating an existing project that doesn't have an `renv.lock` file yet, you can use the `renv-cache-init` tool to bootstrap your environment end-to-end.
+Use `renv-cache-init` to initialise a project with no lockfile for its active
+profile. If the profile already has a lockfile, init exits with an error and
+points to `renv-cache-restore`.
 
 **Basic usage:**
 
@@ -290,8 +313,8 @@ If you are starting a brand new project, or migrating an existing project that d
 # Initialize the project in the current directory
 renv-cache-init
 
-# Initialize a project in a specific directory
-renv-cache-init -d ./my-new-project
+# Initialise the analysis profile of another project
+RENV_PROFILE=analysis renv-cache-init --directory './new project'
 ```
 
 **How it works:** the command runs `renvvv::renvvv_init()` for the project,
@@ -307,13 +330,18 @@ check the warnings and the lockfile.
 
 This feature installs a built-in CLI tool, `renv-cache-copy-lockfile`, which allows you to easily copy the cached `renv.lock` files out of the internal cache and into your workspace.
 
-By default, it copies the unified, combined lockfile (containing all dependencies from all projects and repos) to your current directory.
+By default, it copies the unified build snapshot to the active profile's
+lockfile in your current project. An explicit path takes precedence over
+profile resolution and can name any destination file.
 
 **Basic usage:**
 
 ```bash
-# Copy the unified lockfile to your current directory
+# Copy the unified lockfile into the current project's active profile
 renv-cache-copy-lockfile
+
+# Copy the unified lockfile to a specific project's analysis profile
+RENV_PROFILE=analysis renv-cache-copy-lockfile --directory './my project'
 
 # Copy the unified lockfile to a specific path
 renv-cache-copy-lockfile ./my-project/renv.lock
@@ -322,7 +350,7 @@ renv-cache-copy-lockfile ./my-project/renv.lock
 - `--list`: Lists all available cached projects (including the default `renv-cache-overall` combined lockfile and any specific remote repos/local subdirectories) and whether they have updated versions available.
 - `-p, --project <name>`: Copy a specific project's lockfile instead of the overall combined one (e.g., `-p M72_CITEseqHIVE_scRNAseq_Pipeline`).
 - `--update`: If `update: true` was set in the feature options, prefer copying the updated lockfile over the originally restored one.
-- `--overwrite`: Overwrite the destination file if it already exists.
+- `--overwrite`: Stage the snapshot beside the existing lockfile before replacing it. The lockfile and its parent directory must be writable. Existing symbolic links keep pointing to the lockfile.
 
 ### How to Use This Feature
 
@@ -416,11 +444,15 @@ This is useful when certain packages fail to install in your environment, you wa
 
 By default, the feature intelligently decides whether to create a single, master `renv.lock` file based on how many environments you pass it. You can explicitly override this behavior using the `createUnifiedLockfile` option:
 
-* `"auto"` (default): Creates the unified lockfile *only* if multiple sources (e.g., multiple lockfiles across local subdirectories or remotes) or explicit packages via `pkg` are provided.
-* `"true"`: Always creates a unified lockfile, even if you only provided a single project.
+* `"auto"` (default): Tries to create the unified lockfile when you provide multiple input lockfiles or explicit packages via `pkg`.
+* `"true"`: Requires a unified lockfile, even if you only provided a single project.
 * `"false"`: Disables unified lockfile generation entirely. 
 
 If disabled, the `renv-cache-copy-lockfile` CLI tool will automatically default to serving the lockfile of your single cached project.
+
+The combined build calls `renvvv::renvvv_unify()`. Input subdirectories are processed in sorted order, and the last lockfile takes precedence when the same package is requested in several inputs. Explicit `pkg` entries add packages that the inputs do not already request. Combined updates and extra installs use repositories from the input locks, with `cranMirror` as the fallback when none are recorded. Independent prewarming still uses `cranMirror` for explicit requests, including versions that differ from a selected input. The restore snapshot records the usable combined library before updates. With `update: true`, the feature writes a separate updated snapshot and attempts eligible packages across every input and explicit extra. The two snapshots can be exported with `renv-cache-copy-lockfile`, using `--update` to select the updated one.
+
+Unification keeps the original input lockfiles and their renv pins. As with individual prewarming, `pkgExclude` strips excluded packages and their dependents from the image's copied input lockfiles. The combined build reports package failures and stops if it cannot write a requested snapshot. In `auto` mode, Python sections, local or project-relative package sources, and conflicting recorded Bioconductor releases cause a warning and skip the unified snapshot and its cache purge. Individual prewarming still runs. With `createUnifiedLockfile: "true"`, these input incompatibilities stop the build.
 
 ### Cache Size Optimization (Purging)
 
@@ -444,6 +476,8 @@ To minimize the size of your final Docker image, you can enable post-unification
 > Purging uses `renvvv::renvvv_cache_purge()`: every cache entry whose
 > `package@version` is not in the selected unified lockfile(s) is removed, except
 > the provisioning tools (renv, renvvv, remotes, cli, jsonlite, yaml, pak).
+> If the selected unified snapshots contain no package records, the feature
+> skips purging and keeps the cache.
 > If a selected unified lockfile is missing or unreadable, renvvv stops before
 > deleting anything and the build fails.
 
@@ -457,12 +491,12 @@ configuration and bootstrap errors should not be treated as package failures.
 
 | Path | Backend and error policy |
 | --- | --- |
-| Build bootstrap | Global and build-local bootstrap install the released renvvv 0.8.0 archive (`renv_cache_renvvv` in `scripts/pak.R`). The build fails if that version cannot be loaded. Runtime bootstrap preserves an existing project provisioner. |
+| Build bootstrap | `scripts/bootstrap.R` installs and verifies the released renvvv 0.9.0 archive and the other image tools. Runtime provisioning reuses the baked namespaces or a compatible project copy. |
 | Build, per lockfile | `renvvv_prewarm` (restore only), `renvvv_update` or `renvvv_restore_and_update`, all with `backend`; an uncaught R error stops the build. Exclusions are recursively removed from the copied lockfile first. |
-| Build, explicit `pkg` | `renvvv_install`; the surrounding `try()` currently also suppresses unexpected errors. Explicit packages are not filtered by the lockfile exclusion step. |
-| Build, unified project | Each lockfile uses `renvvv_restore` (renv never cleans by default), explicit packages use `renvvv_install`, optional update uses `renvvv_update`, and `renv::snapshot` writes the unified snapshots. `purgePostUnification` uses `renvvv_cache_purge()` with the selected unified lockfiles, keeping the provisioning tools. Explicit-install errors are currently wrapped in `try()`. |
+| Build, explicit `pkg` prewarming | `renvvv_install`; the surrounding `try()` currently also suppresses unexpected errors. Explicit packages are not filtered by the lockfile exclusion step. |
+| Build, unified project | `renvvv_unify` handles the ordered inputs and explicit packages, and optionally writes a separate updated snapshot. `purgePostUnification` uses `renvvv_cache_purge()` with the selected unified snapshots, keeping the provisioning tools. |
 | Post-create/start | No lifecycle hook writes R configuration or provisions packages. |
-| renvvv version | Every run that calls renvvv checks the floor in `pak.R` (`renv_cache_renvvv[["minimum"]]`, 0.8.1). Provisioning uses the image copy when the project only has an older version. |
+| renvvv version | Every run that calls renvvv checks the floor in `pak.R` (`renv_cache_renvvv[["minimum"]]`, 0.9.0). Provisioning uses the image copy when the project only has an older version. |
 | `renv-cache-restore` | The ordinary path verifies activation and the project renv pin before and after provisioning. It loads the preinstalled tools and can bootstrap exact project pins from baked archives. The opt-in `--dev-renv` path uses the separate provisioning renv and a scratch lockfile. Activation and uncaught provisioning errors are fatal. |
 | `renv-cache-init` | `renvvv_init(details = TRUE)` from outside the project session. Exit status 0 when renvvv reports `complete`, 2 when package installation or the requested snapshot did not fully succeed (`partial`/`failed`), 1 for errors. |
 | `renv-cache-copy-lockfile` | Copies a selected build snapshot; it does not provision packages. |
@@ -538,6 +572,16 @@ R, OS, Bioconductor, or renv releases:
 | --- | --- | --- | --- | --- |
 | `rocker/r-ver:4.0.0@sha256:b535e8fa40eb474914d9c7fd73263b28a5c8c239ca88b53982b839055c087be8` | Ubuntu 20.04 / amd64 | 4.0.0 / not installed | 1.15.7 | Build bootstrap: renv 1.3.1, renvvv 0.5.1. Runtime: renv 1.0.0, native package restore and cache reuse as a non-root user. |
 | `ghcr.io/rocker-org/devcontainer/r-ver:4.4@sha256:4e73f112147c9befd417b926e988a68f47128eb0827c582189e7eff1cc86d72f` | Ubuntu 24.04 / amd64 | 4.4.3 / not installed | 1.15.6 | Existing native `renv-cache-restore` scenario: renv 1.3.1, renvvv 0.5.1; runtime download and offline cache reuse. It exercises native renv, not the CLI. |
+| `ghcr.io/rocker-org/devcontainer/r-ver:4.4@sha256:4e73f112147c9befd417b926e988a68f47128eb0827c582189e7eff1cc86d72f` | Ubuntu 24.04 / amd64 | 4.4.3 / not installed | 1.16.0 to 1.17.0 | With project renv 1.0.3, ordinary R, Rscript and the exact restore CLI reuse the same compiled package after an offline rebuild with the workspace and writable cache mounted. |
+| `rocker/r-ver:4.6.2@sha256:b344cf44c8cfb787d9e091cb88a9694fbc771e7600edaa7b545030babfc05bf3` | Ubuntu 26.04 / amd64 | 4.6.2 / not installed | 1.17.0 | The same workspace activates renv 1.0.3 in a separate library. A local source restore creates an R 4.6 build and subsequent offline reuse preserves both R versions' caches. |
+
+Run the [retained-workspace regression](../../test/renv-cache-rebuild/README.md)
+with `bash test/renv-cache-rebuild/test.sh`. It uses real Docker devcontainer
+rebuilds with the runtime network disabled and keeps the mounted workspace and
+cache intact. It checks the compiled package, lockfile and startup files on both
+R versions and again after rebuilding on the original R version (#319, #321).
+The versions in the table record the original validation. The regression starts
+with released 1.16.0 and uses the checked-out feature for each rebuild.
 
 R 4.0.0 is the oldest configuration exercised here. Ubuntu 20.04 requires
 appropriate security maintenance; this test is not a recommendation to deploy
