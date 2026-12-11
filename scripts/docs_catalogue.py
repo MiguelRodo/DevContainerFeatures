@@ -25,15 +25,16 @@ def load_features() -> list[dict]:
 
 def catalogue(features: list[dict], link_prefix: str) -> str:
     rows = [
-        "| Feature | Status | Description |",
-        "|---------|--------|-------------|",
+        "| Feature | Version | Status | Description |",
+        "|---------|---------|--------|-------------|",
     ]
     for feature in features:
         feature_id = feature["id"]
         status = "Deprecated" if feature.get("deprecated") else "Current"
         description = feature["description"].replace("|", "\\|")
         rows.append(
-            f"| [`{feature_id}`]({link_prefix}{feature_id}.qmd) | {status} | {description} |"
+            f"| [`{feature_id}`]({link_prefix}{feature_id}.qmd) | "
+            f"`{feature['version']}` | {status} | {description} |"
         )
     return "\n".join(rows)
 

@@ -382,10 +382,10 @@ RENV_PROFILE=analysis renv-cache-copy-lockfile --directory './my project'
 renv-cache-copy-lockfile ./my-project/renv.lock
 ```
 
-- `--list`: Lists all available cached projects (including the default `renv-cache-overall` combined lockfile and any specific remote repos/local subdirectories) and whether they have updated versions available.
+- `--list`: Lists available snapshots, including the combined snapshot (`renv-cache-unified`) when present.
 - `-p, --project <name>`: Copy a specific project's lockfile instead of the overall combined one (e.g., `-p M72_CITEseqHIVE_scRNAseq_Pipeline`).
 - `--update`: If `update: true` was set in the feature options, prefer copying the updated lockfile over the originally restored one.
-- `--overwrite`: Stage the snapshot beside the existing lockfile before replacing it. The lockfile and its parent directory must be writable. Existing symbolic links keep pointing to the lockfile.
+- `--overwrite`: Stage the snapshot beside the existing lockfile before atomically replacing it. The lockfile and its parent directory must be writable. When the destination is a symlink, its target is replaced and the link is preserved.
 
 ### How to Use This Feature
 
@@ -410,7 +410,8 @@ Finally, reference this Dockerfile and the feature in your `devcontainer.json`:
 ```json
 {
   "build": {
-    "dockerfile": "Dockerfile"
+    "dockerfile": "Dockerfile",
+    "context": ".."
   },
   "features": {
     "ghcr.io/MiguelRodo/DevContainerFeatures/renv-cache:1": {}
@@ -428,7 +429,7 @@ You can use a standard image and pass the repository targets directly to the fea
   "image": "bioconductor/bioconductor_docker:RELEASE_3_21-r-4.5.2",
   "features": {
     "ghcr.io/MiguelRodo/DevContainerFeatures/renv-cache:1": {
-      "repositories": "MiguelRodo/projr@main,MiguelRodo/renvvv"
+      "repositories": "MiguelRodo/projr@main"
     }
   }
 }
@@ -438,19 +439,20 @@ By default, the feature assumes there is a standard `renv.lock` file located at 
 
 ##### Targeting Branches and Profiles
 
-You can target specific branches or `renv` profiles within your remote repositories using the syntax `user/repo@branch:profile`.
-If you append `@branch` (e.g., `MiguelRodo/projr@v2`), the feature will clone that specific branch instead of the default branch.
-If you append `:profile` (e.g., `MiguelRodo/projr:dev`), the feature will restore using that specific `renv` profile, expecting the lockfile to be located at `renv/profiles/<profile>/renv.lock`.
-You can combine both options using the full syntax (e.g., `MiguelRodo/projr@main:dev`).
+Separate multiple repositories with commas. Append `@branch` to choose a
+branch and `:profile` to select `renv/profiles/<profile>/renv.lock`.
+For example, `owner/repo@main:analysis` looks for
+`renv/profiles/analysis/renv.lock` on the `main` branch.
 
 #### Final Step: Initialize Your Workspace
 
-Once the container finishes building and starts, your dependencies are securely cached inside the image.
-To activate them in your current workspace, run the copy command to extract the pre-warmed, unified lockfile and restore the project:
+For a workspace with a lockfile, run `renv-cache-restore` against that lockfile.
+For a new workspace that should adopt the combined build snapshot, copy it
+first, then restore:
 
 ```bash
 renv-cache-copy-lockfile
-Rscript -e "renv::restore()"
+renv-cache-restore
 ```
 
 ## Package Restoration
