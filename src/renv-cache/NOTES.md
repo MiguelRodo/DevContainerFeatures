@@ -546,6 +546,8 @@ with `bash test/renv-cache-rebuild/test.sh`. It uses real Docker devcontainer
 rebuilds with the runtime network disabled and keeps the mounted workspace and
 cache intact. It checks the compiled package, lockfile and startup files on both
 R versions and again after rebuilding on the original R version (#319, #321).
+The versions in the table record the original validation. The regression starts
+with released 1.16.0 and uses the checked-out feature for each rebuild.
 
 R 4.0.0 is the oldest configuration exercised here. Ubuntu 20.04 requires
 appropriate security maintenance; this test is not a recommendation to deploy
