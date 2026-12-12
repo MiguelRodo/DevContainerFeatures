@@ -50,7 +50,19 @@ measure() {
 }
 
 case=image operation=feature-build
-measure devcontainer build --workspace-folder "$work/feature" --image-name "$image"
+# --no-cache also forces a pull, which fails for local base overrides.
+build_flags=()
+if [[ -z ${RENV_LIFECYCLE_BASE:-} ]]; then build_flags+=(--no-cache); fi
+measure devcontainer build "${build_flags[@]}" --workspace-folder "$work/feature" --image-name "$image"
+{
+    printf 'base=%s\ncli=%s\n' "$base" "$(devcontainer --version)"
+    docker image inspect --format 'image_bytes={{.Size}}' "$image"
+    docker run --rm --network none --entrypoint sh "$image" -ec '
+        Rscript --version
+        du -sb /renv/cache | sed "s/^[[:digit:]]*/cache_bytes=&/"
+    '
+} | tee "$work/image.txt"
+printf 'workspace\thits\tmisses\n' > "$work/cache.tsv"
 baked=/usr/local/share/renv-cache/bootstrap/renv_1.0.3.tar.gz
 docker run --rm --network none --entrypoint tar "$image" \
     -xOzf "$baked" renv/inst/resources/activate.R |
@@ -130,11 +142,21 @@ check_r() {
                 stopifnot(!file.exists(file.path(lib, "digest")))
             }
             stopifnot(!file.exists(file.path(lib, "dcLifecycleMissing")))
+            if (mode %in% c("warm", "partial")) {
+                requested <- setdiff(names(renv::lockfile_read("renv.lock")[["Packages"]]), "renv")
+                hits <- sum(startsWith(normalizePath(file.path(lib, requested), mustWork = FALSE), "/renv/cache/"))
+                cat(sprintf("cache\t%d\t%d\n", hits, length(requested) - hits))
+            }
         }
     '
+    if [[ "$operation" == check-created && "$mode" == warm || "$mode" == partial ]]; then
+        grep -m1 $'^cache\t' "$work/$case-$operation.log" | sed "s/^cache/$case/" | tee -a "$work/cache.tsv"
+    fi
 }
 
 home_startup_state() {
+    # Expand HOME inside the container.
+    # shellcheck disable=SC2016
     devcontainer exec --workspace-folder "$workspace" sh -c '
         for file in "$HOME/.Renviron" "$HOME/.Rprofile"; do
             if [ -f "$file" ]; then

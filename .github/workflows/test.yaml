@@ -162,6 +162,10 @@ jobs:
         if: matrix.feature != 'none'
         run: npm install -g @devcontainers/cli@0.89.0
 
+      - name: "Test native renv-cache failure recovery and layer exclusions"
+        if: matrix.feature == 'renv-cache' && matrix.mode == 'full'
+        run: bash test/renv-cache-native/test.sh
+
       - name: "Test renv-cache devcontainer lifecycle"
         if: matrix.feature == 'renv-cache' && matrix.mode == 'full'
         run: bash test/renv-cache-lifecycle/test.sh
