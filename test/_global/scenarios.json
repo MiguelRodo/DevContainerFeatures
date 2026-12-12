@@ -3,7 +3,7 @@
         "image": "rocker/r-ver:4.4.3",
         "features": { "r-packages": {} }
     },
-    "r_packages_prewarm": {
+    "r-packages-prewarm": {
         "image": "rocker/r-ver:4.4.3",
         "features": {
             "r-packages": {
