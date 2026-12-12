@@ -7,6 +7,12 @@ toc-depth: 3
 
 Prewarm an renv package cache during the image build and reuse it when provisioning an R project. The image configures storage and startup defaults. Run restore or init explicitly once the workspace is mounted, or add the command to a lifecycle hook you control.
 
+## Use a prebuilt image
+
+The [production R and Bioconductor image](https://miguelrodo.github.io/devcontainers/) includes renv-cache 1.18.0. The [comp template](https://miguelrodo.github.io/comp/) selects that image directly. Add the feature yourself when starting from a base that does not already include it.
+
+For a SIF built from the image, [apptainermjr](https://miguelrodo.github.io/apptainermjr/) can bind a private directory at `/renv/runtime`. Keep the project activation files and the same runtime across launches. Test the real project lockfile before going offline.
+
 ## Upgrading to 1.18.0
 
 - Rebuild the dev container to pick up the new CLI. `renv-cache-restore` now defaults to an exact restore of the active profile. Pass `--update` explicitly to update packages.
