@@ -53,7 +53,7 @@ renv_cache_require_renvvv <- function(use_pak = FALSE) {
     else
         renv_cache_load_tool("renvvv", paths)
     version <- getNamespaceVersion("renvvv")
-    if (version < minimum)
+    if (package_version(version) < minimum)
         stop("Loaded renvvv ", version, " is older than ", minimum,
              "; unload it in project startup before running the feature.", call. = FALSE)
     invisible(version)

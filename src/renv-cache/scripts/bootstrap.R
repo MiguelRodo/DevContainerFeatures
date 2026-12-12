@@ -67,7 +67,7 @@ verify_tools <- function() {
             ns <- getNamespace(package)
             if (!identical(normalizePath(getNamespaceInfo(ns, "path")), paths[[package]]))
                 stop("namespace is loaded from a different library")
-            if (optional && getNamespaceVersion(ns) < "0.11.2") stop("requires pak 0.11.2 or newer")
+            if (optional && package_version(getNamespaceVersion(ns)) < "0.11.2") stop("requires pak 0.11.2 or newer")
             ns
         }, error = function(e) {
             if (!optional) stop("Image tool ", package, ": ", conditionMessage(e), call. = FALSE)
