@@ -1,7 +1,14 @@
 # The released renvvv provisioner baked into the image. `minimum` is the oldest
 # project copy the feature can reuse.
-renv_cache_renvvv <- c(version = "0.9.0", minimum = "0.9.0",
-                       url = "https://github.com/MiguelRodo/renvvv/releases/download/v0.9.0/renvvv_0.9.0.tar.gz")
+renv_cache_release <- function(version) {
+    minimum <- "0.9.0"
+    if (!grepl("^[0-9]+[.][0-9]+[.][0-9]+$", version) || package_version(version) < minimum)
+        stop("renvvvVersion requires a released X.Y.Z version >= ", minimum, call. = FALSE)
+    c(version = version, minimum = minimum,
+      url = paste0("https://github.com/MiguelRodo/renvvv/releases/download/v", version,
+                   "/renvvv_", version, ".tar.gz"))
+}
+renv_cache_renvvv <- renv_cache_release("0.9.0")
 renv_cache_share <- "/usr/local/share/renv-cache"
 renv_cache_dev_ref <- "f7cc5022e8d17558d9f4fa4840365e8339a11964"
 
@@ -320,10 +327,10 @@ renv_cache_pak_dir <- function() {
 
 # Report a renvvv details result in the feature's CLI format; TRUE only when complete.
 # `substitutions`: requested cache substitutions (--force-cache-version) count as success.
-renv_cache_development_args <- function(args, restore, engine = renv::restore) {
+renv_cache_development_args <- function(args, restore, policy, engine = renv::restore) {
     if ("binary_policy" %in% names(formals(restore)) &&
         all(c("strict", "retry") %in% names(formals(engine)))) {
-        args$binary_policy <- Sys.getenv("RENVVV_BINARY_POLICY")
+        args$binary_policy <- policy
         args$prefer_binaries <- TRUE
         message("[INFO] Development binary policy: ", args$binary_policy)
     } else {
@@ -396,11 +403,24 @@ renv_cache_summary <- function(result, hint = FALSE, substitutions = FALSE) {
                 if (length(deviations)) paste0(" (", paste(deviations, collapse = ", "), ")"))
     }
     unresolved <- states[states != "exact"]
-    complete <- identical(result$status, "complete") ||
+    # A development environment can be usable while the lock remains
+    # non-exact. Only the staged engine can verify a newer substitution.
+    development <- identical(recovery$mode, "exact_or_newer") &&
+        identical(result$status, "partial") && length(unresolved) > 0L &&
+        all(vapply(rows[states != "exact"], function(row) {
+            identical(row$outcome, "substituted") &&
+                identical(row$recovery$origin, "verified") &&
+                identical(row$usability$dependency_origins, "verified") &&
+                identical(row$usability$dependencies, "compatible") &&
+                identical(row$usability$loadability, "loadable") &&
+                isTRUE(utils::compareVersion(row$actual_version, row$requested_version) > 0L)
+        }, TRUE))
+    complete <- development || identical(result$status, "complete") ||
         (substitutions && identical(result$status, "partial") && length(unresolved) &&
          all(startsWith(unresolved, "cached@")))
     if (length(unresolved) || !complete) {
         message("[WARN] ", if (identical(result$operation, "prewarm")) "Cache deviations: "
+                else if (development) "Usable development upgrades (lockfile unchanged): "
                 else if (complete) "Cached substitutions (lockfile unchanged): "
                 else paste0("Partial ", result$operation, "; unresolved: "),
                 paste(names(unresolved), unresolved, sep = "=", collapse = "; "))

@@ -299,7 +299,7 @@ restore() {
             args <- list(skip = skip_packages, prefer_binaries = FALSE, backend = '${BACKEND}',
                          prefer_cache = force, details = TRUE)
             if ('$DEVELOPMENT' == 'true')
-                args <- renv_cache_development_args(args, renvvv::renvvv_restore)
+                args <- renv_cache_development_args(args, renvvv::renvvv_restore, '$RENVVV_BINARY_POLICY')
             result <- tryCatch(
                 do.call(renvvv::renvvv_restore, args),
                 error = function(e) stop('renvvv operation failed: ', conditionMessage(e), call. = FALSE))

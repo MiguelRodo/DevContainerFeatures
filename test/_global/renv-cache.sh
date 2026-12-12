@@ -55,7 +55,9 @@ check "renv is installed" Rscript -e "if (!requireNamespace('renv', quietly = TR
                   startsWith(cache[2L], "/renv/cache/"),
                   file.exists(file.path(cache[2L], ".renvignore")),
                   startsWith(renv::paths$library(project = getwd()), "/renv/runtime/library/"),
-                  identical(renv::paths$root(), "/renv/runtime/state"),
+                  startsWith(renv::paths$root(), "/renv/runtime/state/"),
+                  grepl(R.version$platform, basename(renv::paths$root()), fixed = TRUE),
+                  identical(basename(renv::paths$root()), basename(Sys.getenv("RENV_PATHS_LIBRARY_ROOT"))),
                   Sys.getenv("R_LIBS") %in% .libPaths())
     '
     check "plain Rscript uses image defaults without a home startup file" Rscript -e "$defaults"
@@ -67,6 +69,33 @@ check "renv is installed" Rscript -e "if (!requireNamespace('renv', quietly = TR
                       startsWith(renv::paths$library(), file.path(root, "library/")),
                       startsWith(renv::paths$sandbox(), file.path(root, "sandbox/")),
                       startsWith(renv::paths$root(), file.path(root, "state")))
+        '
+    check "development gates binaries on supported APIs and rejects invalid tool pins" \
+        Rscript -e '
+            source("/usr/local/share/renv-cache/pak.R")
+            policy <- function(binary_policy) NULL
+            engine <- function(strict, retry) NULL
+            args <- list(prefer_binaries = FALSE)
+            dev <- renv_cache_development_args(args, policy, "exact_or_newer", engine)
+            stopifnot(dev$binary_policy == "exact_or_newer", dev$prefer_binaries,
+                      identical(renv_cache_development_args(args, policy, "exact", function() NULL), args),
+                      identical(renv_cache_development_args(args, function() NULL, "exact", engine), args),
+                      endsWith(renv_cache_release("1.2.3")[["url"]], "/v1.2.3/renvvv_1.2.3.tar.gz"))
+            row <- list(package = "example", outcome = "substituted", acquisition = "cache",
+                        actual_version = "1.1", requested_version = "1.0",
+                        recovery = list(state = "different@1.1", origin = "verified"),
+                        usability = list(dependencies = "compatible", dependency_origins = "verified",
+                                         loadability = "loadable"))
+            result <- list(operation = "restore", status = "partial", recovery = list(mode = "exact_or_newer"),
+                           packages = list(row), versions = list(renv = "1.3.1"))
+            stopifnot(renv_cache_summary(result))
+            result$recovery$mode <- "exact"
+            stopifnot(!renv_cache_summary(result))
+            result$recovery$mode <- "exact_or_newer"
+            result$packages[[1]]$usability$loadability <- "unloadable"
+            stopifnot(!renv_cache_summary(result))
+            for (pin in c("0.8.0", "1.0.0/main", "latest"))
+                stopifnot(inherits(try(renv_cache_release(pin), silent = TRUE), "try-error"))
         '
     printf 'RENV_TEST_HOME=home\n' > "$HOME/.Renviron"
     cp "$HOME/.Renviron" "$fixture/home.before"

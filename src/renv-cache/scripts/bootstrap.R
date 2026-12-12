@@ -212,6 +212,8 @@ stage_renv_pin <- function(project, destination) {
 }
 
 args <- commandArgs(TRUE)
+if (args[[1L]] %in% c("install", "verify"))
+    renv_cache_renvvv <- renv_cache_release(Sys.getenv("RENVVVVERSION", renv_cache_renvvv[["version"]]))
 switch(args[[1L]],
        install = install_tools(identical(args[[2L]], "true")),
        verify = verify_tools(),

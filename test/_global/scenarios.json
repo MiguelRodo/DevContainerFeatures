@@ -16,6 +16,7 @@
         "features": {
             "renv-cache": {
                 "restore": false,
+                "partitionRuntime": true,
                 "createUnifiedLockfile": "true"
             }
         }
