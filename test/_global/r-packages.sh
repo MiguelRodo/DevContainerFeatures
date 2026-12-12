@@ -9,9 +9,12 @@ mkdir -p probe/R
 printf 'Package: rpProbe\nVersion: 1.0\nTitle: Test\nDescription: Test.\nAuthor: Test\nMaintainer: Test <test@example.org>\nLicense: MIT\n' > probe/DESCRIPTION
 echo 'export(value)' > probe/NAMESPACE
 echo 'value <- function() 42L' > probe/R/value.R
-unset R_LIBS R_LIBS_USER
+unset R_LIBS R_LIBS_USER RENVVV_RESTORE_POLICY
+Rscript -e 'stopifnot(Sys.getenv("RENVVV_RESTORE_POLICY") == "exact_or_newer",
+                      is.null(getOption("renvvv.restore_policy")), !"renvvv" %in% loadedNamespaces())'
+RENVVV_RESTORE_POLICY=exact Rscript -e 'stopifnot(Sys.getenv("RENVVV_RESTORE_POLICY") == "exact")'
 Rscript -e 'stopifnot(startsWith(.libPaths()[1], file.path(getwd(),".r-packages/library/"))); install.packages("probe", repos=NULL, type="source")'
 Rscript -e 'stopifnot(rpProbe::value()==42L, startsWith(Sys.getenv("RENV_PATHS_LIBRARY_ROOT"), "/r-packages/renv/library/"), !grepl(":",Sys.getenv("RENV_PATHS_CACHE")))'
 mkdir custom
 R_LIBS_USER=$PWD/custom RENV_PATHS_CACHE=/a:/b Rscript -e 'stopifnot(file.path(getwd(),"custom") %in% .libPaths(), Sys.getenv("R_LIBS_USER")==file.path(getwd(),"custom"), !requireNamespace("rpProbe", quietly=TRUE), Sys.getenv("RENV_PATHS_CACHE")=="/a:/b")'
-R_PACKAGES_MODE=off Rscript -e 'stopifnot(!nzchar(Sys.getenv("RENV_PATHS_ROOT")), !requireNamespace("rpProbe", quietly=TRUE))'
+R_PACKAGES_MODE=off Rscript -e 'stopifnot(is.na(Sys.getenv("RENVVV_RESTORE_POLICY", unset = NA_character_)), !nzchar(Sys.getenv("RENV_PATHS_ROOT")), !requireNamespace("rpProbe", quietly=TRUE))'

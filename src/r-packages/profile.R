@@ -3,6 +3,7 @@ local({
     root <- "/r-packages"
     abi <- readLines("/usr/local/share/r-packages/abi", n = 1L)
     unset <- function(key) is.na(Sys.getenv(key, unset = NA_character_))
+    if (unset("RENVVV_RESTORE_POLICY")) Sys.setenv(RENVVV_RESTORE_POLICY = "exact_or_newer")
     path <- function(kind) file.path(root, "renv", kind, abi)
     if (file.access(root, 3L) != 0L) {
         warning("Bind writable storage to /r-packages or set R_PACKAGES_MODE=off.")

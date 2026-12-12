@@ -60,6 +60,20 @@ This requires `repositories`. Only compatible locked assets participate,
 and the catalogue is scoped to the build. No provider or registry settings
 are added to R startup.
 
+## Development restores
+
+At R startup the Feature sets `RENVVV_RESTORE_POLICY=exact_or_newer` only
+if the variable is unset. Versions of renvvv that support this setting use
+it when `renvvv::renvvv_restore()` omits the policy. An explicit argument
+wins, followed by the R option `options(renvvv.restore_policy = "exact")`,
+then the environment. For reproducible runs set `RENVVV_RESTORE_POLICY=exact`
+before R starts, for example with
+`"containerEnv": {"RENVVV_RESTORE_POLICY": "exact"}` in devcontainer.json.
+
+`R_PACKAGES_MODE=off` skips this default and leaves your own settings
+intact. This does not install renvvv, run a restore, change
+`renv::restore()` or affect build-time warming.
+
 ## Workspace storage
 
 The create hook runs in the workspace, creates a private .r-packages directory with
