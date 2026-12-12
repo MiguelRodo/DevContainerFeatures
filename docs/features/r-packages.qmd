@@ -67,17 +67,17 @@ are added to R startup.
 
 ## Development restores
 
-At R startup the Feature sets `RENVVV_RESTORE_POLICY=exact_or_newer` only
-if the variable is unset. Versions of renvvv that support this setting use
-it when `renvvv::renvvv_restore()` omits the policy. An explicit argument
-wins, followed by the R option `options(renvvv.restore_policy = "exact")`,
-then the environment. For reproducible runs set `RENVVV_RESTORE_POLICY=exact`
-before R starts, for example with
-`"containerEnv": {"RENVVV_RESTORE_POLICY": "exact"}` in devcontainer.json.
+From Feature 1.0.1, the installed version of renvvv chooses the default
+restore policy. With renvvv 0.11.0, `exact_then_newer` tries the locked
+versions first and allows compatible newer versions for unresolved
+packages. Older renvvv versions keep their own defaults.
 
-`R_PACKAGES_MODE=off` skips this default and leaves your own settings
-intact. This does not install renvvv, run a restore, change
-`renv::restore()` or affect build-time warming.
+An explicit argument wins, followed by the R option
+`options(renvvv.restore_policy = "exact")`, then the environment. For
+reproducible runs set `RENVVV_RESTORE_POLICY=exact` before R starts, for
+example with `"containerEnv": {"RENVVV_RESTORE_POLICY": "exact"}` in
+devcontainer.json. The Feature does not install renvvv for runtime use,
+run a restore or change `renv::restore()`. Build-time warming is separate.
 
 For a locked project, review `renvvv::renvvv_restore(details = TRUE)`
 before analysis. The separate `prefer_cache = TRUE` restore mode can

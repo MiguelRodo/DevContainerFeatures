@@ -1,7 +1,7 @@
 {
     "name": "R package storage",
     "id": "r-packages",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "description": "Keep ordinary R libraries and isolated renv projects on writable storage.",
     "options": {
         "bioconductor": {
