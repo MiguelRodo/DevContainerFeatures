@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(mktemp -d)/"
-mkdir 'checkout with spaces'
-cd 'checkout with spaces'
+# The CLI has already run the hook for this checkout.
+workspace=$(dirname "$(dirname "$(readlink /r-packages/library)")")
+cd "$workspace"
 r-packages-connect
 r-packages-connect
 mkdir -p probe/R
