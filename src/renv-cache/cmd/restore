@@ -12,6 +12,8 @@ usage() {
     echo "Options:"
     echo "  -d, --directory DIRECTORY        Project directory. Default is current directory."
     echo "  -r, --restore                    Restore the active profile's lockfile. The default unless --update is given."
+    echo "      --development                Prefer exact or newer compatible packages at startup."
+    echo "                                   CI and RENVVV_BINARY_POLICY=exact keep exact restoration."
     echo "  -u, --update                     Update packages. Add --restore to restore first."
     echo "  -e, --exclude PKG1,PKG2          Comma-separated list of packages to exclude from restore/update."
     echo "  -p, --pak                        Request pak for restore/update; fall back to native if unavailable or unsupported."
@@ -36,6 +38,7 @@ usage() {
 
 PROJECT_DIR="."
 RESTORE=false
+DEVELOPMENT=false
 UPDATE=false
 PKG_EXCLUDE="${PKGEXCLUDE:-""}"
 USE_PAK=false
@@ -52,6 +55,10 @@ while [ "$#" -gt 0 ]; do
     case "$1" in
         -r|--restore)
             RESTORE=true
+            shift
+            ;;
+        --development)
+            DEVELOPMENT=true
             shift
             ;;
         -u|--update)
@@ -289,9 +296,11 @@ restore() {
                 skip_packages <- union(skip_packages, 'renv')
             if (length(skip_packages) > 0) message('Skipping packages: ', paste(skip_packages, collapse = ', '))
             force <- Sys.getenv('FORCE_CACHE_VERSION') == 'true'
+            args <- list(skip = skip_packages, prefer_binaries = FALSE, backend = '${BACKEND}',
+                         prefer_cache = force, details = TRUE)
             result <- tryCatch(
-                renvvv::renvvv_restore(skip = skip_packages, prefer_binaries = FALSE, backend = '${BACKEND}',
-                                       prefer_cache = force, details = TRUE),
+                if ('$DEVELOPMENT' == 'true') renv_cache_development_restore(args, '$RENVVV_BINARY_POLICY')
+                else do.call(renvvv::renvvv_restore, args),
                 error = function(e) stop('renvvv operation failed: ', conditionMessage(e), call. = FALSE))
             # Before an update, a partial restore is expected and is not the final state.
             if (!renv_cache_summary(result, hint = !force, substitutions = force) && '$UPDATE' != 'true') quit(status = 2L)
@@ -325,6 +334,24 @@ restore() {
 }
 
 main() {
+    if $DEVELOPMENT; then
+        if $RESTORE || $UPDATE || $FORCE_CACHE_VERSION || $DEV_RENV || $RECOVER; then
+            echo "[ERROR] --development is a separate startup mode. Use --restore for exact restoration." >&2
+            exit 1
+        fi
+        case ${RENVVV_BINARY_POLICY:-exact_or_newer} in
+            exact|exact_or_newer) ;;
+            *) echo "[ERROR] Expected RENVVV_BINARY_POLICY=exact or exact_or_newer." >&2; exit 1 ;;
+        esac
+        export RENVVV_BINARY_POLICY=${RENVVV_BINARY_POLICY:-exact_or_newer}
+        case ${CI:-} in
+            ""|0|false|FALSE) ;;
+            *) export RENVVV_BINARY_POLICY=exact ;;
+        esac
+    else
+        # A development environment must never relax a manual invocation.
+        export RENVVV_BINARY_POLICY=exact
+    fi
     if [ "$SKIP_INCOMPATIBLE" = "true" ] && [ "$RELAXED" != "true" ]; then
         echo "[ERROR] --skip-incompatible requires --restore --relaxed." >&2
         exit 1

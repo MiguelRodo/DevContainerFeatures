@@ -232,9 +232,51 @@ check "jsonlite can be loaded and used" Rscript -e "library(jsonlite); x <- toJS
                   !length(find.package("gitcreds", quiet = TRUE)))
     '
     check "repeat offline restore reuses the project pin and warmed package" "${OFFLINE[@]}" renv-cache-restore --restore
+    before=$(stat -c '%i %Y' "$fresh_lib/assertthat")
+    "${OFFLINE[@]}" env CI=false renv-cache-restore --development > development.log 2>&1
+    check "development reports acquisitions, failures and deviations" grep -E \
+        'Restore: installed=.* cache=.* binary=.* source=0 compiled=0 .* failures=0 skipped=.* deviations=0' development.log
+    check "warm development avoids relinking the package" test "$(stat -c '%i %Y' "$fresh_lib/assertthat")" = "$before"
+    check "development retains a loadable package from the image" "${OFFLINE[@]}" Rscript -e '
+        stopifnot(assertthat::is.string("warm"), startsWith(normalizePath(find.package("assertthat")), "/renv/cache/"))
+    '
     check "tool reuse keeps existing startup and lockfile bytes" sha256sum -c startup.sha256
     check "tool reuse keeps the baked package metadata unchanged" sha256sum -c tools.sha256
 )
+
+# Test released image tools against pinned renv versions that lack strict/retry.
+for pin in 1.1.4 1.1.5; do
+(
+    mkdir -p "$pin/renv"
+    cd "$pin"
+    cp "/usr/local/share/renv-cache/lockfiles/bootstrap/renv/profiles/$pin/renv.lock" .
+    tar -xOzf "/usr/local/share/renv-cache/bootstrap/renv_${pin}.tar.gz" renv/inst/resources/activate.R |
+        sed 's/[.][.]version[.][.]/"'"$pin"'"/g; s/[.][.]sha[.][.]/NULL/g' > renv/activate.R
+    echo 'source("renv/activate.R")' > .Rprofile
+    sha256sum renv.lock .Rprofile renv/activate.R > startup.sha
+    "${OFFLINE[@]}" env CI=false renv-cache-restore --development > restore.log 2>&1 ||
+        { cat restore.log; exit 1; }
+    check "development isolates old renv $pin" grep -F "project renv remains $pin" restore.log
+    check "development uses the image cache with $pin" grep -F "cache=1" restore.log
+    check "development requests compatible upgrades with $pin" grep -F "binary policy: exact_or_newer" restore.log
+
+    # The lock stays the same while an explicit policy or CI disables upgrades.
+    if [[ $pin == 1.1.4 ]]; then
+        override=(CI=true RENVVV_BINARY_POLICY=exact_or_newer)
+    else
+        override=(CI=false RENVVV_BINARY_POLICY=exact)
+    fi
+    "${OFFLINE[@]}" "${override[@]}" renv-cache-restore --development > exact.log 2>&1 ||
+        { cat exact.log; exit 1; }
+    check "development honors ${override[*]}" grep -E 'binary policy: exact$' exact.log
+    check "ordinary R keeps its pin and uses the cached package with $pin" "${OFFLINE[@]}" Rscript -e '
+        stopifnot(getNamespaceVersion("renv") == commandArgs(TRUE)[1L],
+                  assertthat::is.string("warm"),
+                  startsWith(normalizePath(find.package("assertthat")), "/renv/cache/"))
+    ' "$pin"
+    check "development preserves activation and lock bytes with $pin" sha256sum -c startup.sha
+)
+done
 
 for mode in pinned unpinned; do
 (
@@ -584,6 +626,18 @@ NATIVE_OUTPUT="$(RENV_CONFIG_PAK_ENABLED=TRUE renv-cache-restore -r -d "$TEST_PR
 echo "$NATIVE_OUTPUT"
 check "runtime native restore installs the uncached locked package" \
     Rscript -e "source('renv/activate.R'); stopifnot(as.character(packageVersion('digest')) == '0.6.37')"
+check "compiled source count distinguishes installed native code, pure R and cache hits" Rscript -e '
+    source("renv/activate.R")
+    source("/usr/local/share/renv-cache/pak.R")
+    row <- list(acquisition = "source", library = dirname(find.package("digest")), package = "digest")
+    stopifnot(renv_cache_compiled(row))
+    row$acquisition <- "cache"
+    stopifnot(!renv_cache_compiled(row))
+    row$acquisition <- "source"
+    row$library <- .Library
+    row$package <- "datasets"
+    stopifnot(!renv_cache_compiled(row))
+'
 check "runtime native restore does not invoke pak" \
     bash -c '! grep -Fq "[TEST] pak::pkg_install invoked" <<< "$1"' _ "$NATIVE_OUTPUT"
 

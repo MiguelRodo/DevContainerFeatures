@@ -67,7 +67,7 @@ verify_tools <- function() {
             ns <- getNamespace(package)
             if (!identical(normalizePath(getNamespaceInfo(ns, "path")), paths[[package]]))
                 stop("namespace is loaded from a different library")
-            if (optional && getNamespaceVersion(ns) < "0.11.2") stop("requires pak 0.11.2 or newer")
+            if (optional && package_version(getNamespaceVersion(ns)) < "0.11.2") stop("requires pak 0.11.2 or newer")
             ns
         }, error = function(e) {
             if (!optional) stop("Image tool ", package, ": ", conditionMessage(e), call. = FALSE)
@@ -212,6 +212,8 @@ stage_renv_pin <- function(project, destination) {
 }
 
 args <- commandArgs(TRUE)
+if (args[[1L]] %in% c("install", "verify"))
+    renv_cache_renvvv <- renv_cache_release(Sys.getenv("RENVVVVERSION", renv_cache_renvvv[["version"]]))
 switch(args[[1L]],
        install = install_tools(identical(args[[2L]], "true")),
        verify = verify_tools(),

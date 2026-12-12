@@ -1,7 +1,14 @@
 # The released renvvv provisioner baked into the image. `minimum` is the oldest
 # project copy the feature can reuse.
-renv_cache_renvvv <- c(version = "0.9.0", minimum = "0.9.0",
-                       url = "https://github.com/MiguelRodo/renvvv/releases/download/v0.9.0/renvvv_0.9.0.tar.gz")
+renv_cache_release <- function(version) {
+    minimum <- "0.9.0"
+    if (!grepl("^[0-9]+[.][0-9]+[.][0-9]+$", version) || package_version(version) < minimum)
+        stop("renvvvVersion requires a released X.Y.Z version >= ", minimum, call. = FALSE)
+    c(version = version, minimum = minimum,
+      url = paste0("https://github.com/MiguelRodo/renvvv/releases/download/v", version,
+                   "/renvvv_", version, ".tar.gz"))
+}
+renv_cache_renvvv <- renv_cache_release("0.10.1")
 renv_cache_share <- "/usr/local/share/renv-cache"
 renv_cache_dev_ref <- "f7cc5022e8d17558d9f4fa4840365e8339a11964"
 
@@ -46,7 +53,7 @@ renv_cache_require_renvvv <- function(use_pak = FALSE) {
     else
         renv_cache_load_tool("renvvv", paths)
     version <- getNamespaceVersion("renvvv")
-    if (version < minimum)
+    if (package_version(version) < minimum)
         stop("Loaded renvvv ", version, " is older than ", minimum,
              "; unload it in project startup before running the feature.", call. = FALSE)
     invisible(version)
@@ -318,12 +325,83 @@ renv_cache_pak_dir <- function() {
         Sys.setenv(R_PKG_CACHE_DIR = cache)
 }
 
-# Report a renvvv details result in the feature's CLI format; TRUE only when complete.
-# `substitutions`: requested cache substitutions (--force-cache-version) count as success.
+# A historical project pin may not expose the staged restore API. Load the
+# released image tools in a fresh process, never over the project's namespace.
+renv_cache_image_restore <- function(request) {
+    paths <- renv_cache_tool_paths()
+    for (pkg in c("renv", "cli", "renvvv"))
+        renv_cache_load_tool(pkg, paths)
+    args <- renv_cache_development_args(request$args, renvvv::renvvv_restore, request$policy)
+    if (is.null(args$binary_policy)) return(NULL)
+
+    args$args_restore <- request$target
+    args$skip <- union(args$skip, "renv")
+    args$backend <- "native"
+    options(repos = request$repos, renv.config.user.profile = FALSE)
+    metadata <- tempfile("renv-cache-image-")
+    stopifnot(dir.create(metadata, mode = "0700"))
+    Sys.unsetenv("RENV_PROJECT")
+    Sys.setenv(RENV_PATHS_RENV = metadata, RENV_PATHS_LOCKFILE = request$target$lockfile)
+    if (file.exists(request$settings)) {
+        destination <- renv::paths$settings(project = request$target$project)
+        if (!startsWith(destination, paste0(metadata, "/")))
+            stop("Cannot isolate the project settings file.", call. = FALSE)
+        dir.create(dirname(destination), recursive = TRUE, showWarnings = FALSE)
+        stopifnot(file.copy(request$settings, destination))
+    }
+    message("[INFO] Provisioning with image renv ", getNamespaceVersion("renv"),
+            " and renvvv ", getNamespaceVersion("renvvv"), "; project renv remains ", request$pin)
+    do.call(renvvv::renvvv_restore, args)
+}
+
+renv_cache_development_restore <- function(args, policy) {
+    if (all(c("strict", "retry") %in% names(formals(renv::restore)))) {
+        args <- renv_cache_development_args(args, renvvv::renvvv_restore, policy)
+    } else {
+        request <- tempfile("renv-cache-request-")
+        result <- tempfile("renv-cache-result-")
+        target <- list(project = getwd(), library = Sys.getenv("RENV_PROJECT_LIBRARY"),
+                       lockfile = Sys.getenv("RENV_PROJECT_LOCKFILE"))
+        saveRDS(list(args = args, policy = policy, target = target, pin = getNamespaceVersion("renv"),
+                     repos = getOption("repos"), settings = renv::paths$settings(project = getwd())), request)
+        worker <- 'source("/usr/local/share/renv-cache/pak.R")
+            files <- commandArgs(TRUE)
+            saveRDS(renv_cache_image_restore(readRDS(files[[1L]])), files[[2L]])'
+        status <- system2(file.path(R.home("bin"), "Rscript"),
+                          c("--vanilla", "-e", shQuote(worker), shQuote(c(request, result))))
+        if (status != 0L) stop("Image provisioning failed.", call. = FALSE)
+        details <- readRDS(result)
+        if (!is.null(details)) return(details)
+    }
+    do.call(renvvv::renvvv_restore, args)
+}
+
+renv_cache_development_args <- function(args, restore, policy, engine = renv::restore) {
+    if ("binary_policy" %in% names(formals(restore)) &&
+        all(c("strict", "retry") %in% names(formals(engine)))) {
+        args$binary_policy <- policy
+        args$prefer_binaries <- TRUE
+        message("[INFO] Development binary policy: ", args$binary_policy)
+    } else {
+        message("[WARN] The selected renv/renvvv pair lacks binary_policy support. Restoring exact versions with existing repositories.")
+    }
+    args
+}
+
+# A source install can be pure R. Count packages with native output once,
+# independently of the number of libraries they install.
+renv_cache_compiled <- function(row) {
+    if (!identical(row$acquisition, "source") || !length(row$library)) return(FALSE)
+    libs <- file.path(row$library, row$package, "libs", .Platform$r_arch)
+    any(endsWith(list.files(libs), .Platform$dynlib.ext))
+}
+
+# Report exact and explicitly accepted alternatives separately.
 renv_cache_summary <- function(result, hint = FALSE, substitutions = FALSE) {
     if (!is.list(result))
         stop("renvvv returned no provisioning details.", call. = FALSE)
     rows <- result$packages
+    skipped <- sum(vapply(rows, function(row) identical(row$outcome, "skipped"), TRUE))
     rows <- Filter(function(row) !identical(row$outcome, "skipped"), rows)
     # Updates and init installs: renvvv's successful outcomes (see its provisioning results) are resolved.
     by_outcome <- !result$operation %in% c("restore", "prewarm")
@@ -361,11 +439,45 @@ renv_cache_summary <- function(result, hint = FALSE, substitutions = FALSE) {
     if (length(recovery$publication))
         message("[INFO] Target library: ", counts(recovery$publication), "; namespaces: ", counts(recovery$loadability))
     unresolved <- states[states != "exact"]
-    complete <- identical(result$status, "complete") ||
+    # Only verified upgrades can satisfy development without an exact match.
+    upgrades <- vapply(rows, function(row) {
+        identical(recovery$mode, "exact_or_newer") && identical(row$outcome, "substituted") &&
+            identical(row$recovery$origin, "verified") &&
+            identical(row$usability$dependency_origins, "verified") &&
+            identical(row$usability$dependencies, "compatible") &&
+            identical(row$usability$loadability, "loadable") &&
+            isTRUE(utils::compareVersion(row$actual_version, row$requested_version) > 0L)
+    }, TRUE)
+    development <- identical(result$status, "partial") && any(upgrades) && all(states == "exact" | upgrades)
+    if (identical(result$operation, "restore")) {
+        methods <- vapply(rows, function(row) {
+            if (length(row$acquisition)) return(row$acquisition)
+            if (startsWith(row$outcome, "cache_hit_")) return("cache")
+            if (identical(row$outcome, "already_satisfied")) return("installed")
+            "unknown"
+        }, "")
+        deviations <- vapply(rows, function(row) {
+            requested <- c(row$requested_version, row$lockfile$version)[1L]
+            actual <- c(row$actual_version, row$after$version)[1L]
+            if (!length(requested) || !length(actual) || is.na(requested) || is.na(actual) || requested == actual)
+                return("")
+            paste0(row$package, " ", requested, " -> ", actual)
+        }, "")
+        deviations <- deviations[nzchar(deviations)]
+        message("[INFO] Restore: installed=", sum(methods == "installed"),
+                " cache=", sum(methods == "cache"), " binary=", sum(methods == "binary"),
+                " source=", sum(methods == "source"), " compiled=", sum(vapply(rows, renv_cache_compiled, TRUE)),
+                " unknown=", sum(methods == "unknown"),
+                " failures=", sum(states != "exact" & !upgrades & !(substitutions & startsWith(states, "cached@"))),
+                " skipped=", skipped, " deviations=", length(deviations),
+                if (length(deviations)) paste0(" (", paste(deviations, collapse = ", "), ")"))
+    }
+    complete <- development || identical(result$status, "complete") ||
         (substitutions && identical(result$status, "partial") && length(unresolved) &&
          all(startsWith(unresolved, "cached@")))
     if (length(unresolved) || !complete) {
         message("[WARN] ", if (identical(result$operation, "prewarm")) "Cache deviations: "
+                else if (development) "Usable development upgrades (lockfile unchanged): "
                 else if (complete) "Cached substitutions (lockfile unchanged): "
                 else paste0("Partial ", result$operation, "; unresolved: "),
                 paste(names(unresolved), unresolved, sep = "=", collapse = "; "))

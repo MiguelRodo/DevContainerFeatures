@@ -3,6 +3,42 @@
 This feature configures the container to use renv's global package cache, which allows packages to be installed once during the image build and reused when the container runs.
 This significantly speeds up container rebuilds by avoiding repeated package downloads and installations.
 
+### Development startup
+
+Use one `.devcontainer/devcontainer.json` with renv-cache 1.19.0 or later.
+
+```json
+{
+  "image": "ghcr.io/rocker-org/devcontainer/r-ver:4.4",
+  "features": {
+    "ghcr.io/miguelrodo/devcontainerfeatures/renv-cache:1.19.0": {
+      "partitionRuntime": true
+    }
+  },
+  "mounts": ["source=renv-runtime,target=/renv/runtime,type=volume"],
+  "remoteEnv": {
+    "RENV_CACHE_RUNTIME": "${localEnv:RENV_CACHE_RUNTIME:/workspaces/.renv-runtime}"
+  },
+  "postCreateCommand": ["renv-cache-restore", "--development"]
+}
+```
+
+* On Docker and WSL, export `RENV_CACHE_RUNTIME=/renv/runtime` in the host environment that launches the editor or CLI. Keep the named volume private to one trusted user. Reuse it across rebuilds on that Docker host. The image development UID must own the volume.
+* On Codespaces, leave that host variable unset. The workspace drive keeps `/workspaces/.renv-runtime` outside the checkout across rebuilds of the same codespace. A new codespace or a new machine starts without that data. Run R through the editor or Dev Container CLI so `remoteEnv` applies.
+* On Apptainer use [apptainermjr](https://github.com/MiguelRodo/apptainermjr#use-a-private-renv-runtime) with private persistent scratch and the same startup command. Keep `/renv/cache` visible on all platforms.
+
+`RENV_CACHE_RUNTIME` is an absolute directory supplied before R starts. Explicit `RENV_PATHS_*` settings take precedence. For a new shared runtime, `partitionRuntime` separates writable storage by distribution and release, R platform and series, and the BiocVersion release detected at build time (or `BIOCONDUCTOR_VERSION`, otherwise plain R). renv keeps project libraries separate by path and profile. Keep the project path stable and use separate volumes when system library ABIs differ. Existing unpartitioned layouts remain the default. Enabling partitioning starts with fresh writable storage and leaves older entries intact.
+
+`--development` requests `exact_or_newer`. Set `RENVVV_BINARY_POLICY=exact` for a locked run. CI, bare `renv-cache-restore` and `--restore` stay exact. The policy needs renvvv with `binary_policy` and renv with `restore(strict, retry)`.
+
+For older pins such as renv 1.1.4 and 1.1.5, the CLI first verifies the project namespace and library. A fresh R process uses the released image tools for development provisioning with the explicit project library and lockfile, skips renv itself and isolates activation metadata. Ordinary R still loads the project pin. If the image tools also lack policy support, the CLI reports an exact fallback in the project process. Worker errors stop the operation. Explicit `--restore` continues to use the project pin directly.
+
+Image builds install [renvvv 0.10.1](https://github.com/MiguelRodo/renvvv/releases/tag/v0.10.1) by default. To use another published X.Y.Z version, set `renvvvVersion` and rebuild. The CLI checks the loaded versions for policy support. With renvvv 0.9.0 it warns and restores exactly.
+
+The summary counts existing installations, cache hits, binary and source installs, unresolved packages and version deviations. Of the successful source installs, `compiled` counts packages containing a native shared library in their installed `libs` directory. This excludes pure R packages and counts each package once. It does not count compiler invocations or failed builds. Older tools can leave the acquisition method unknown. Development startup exits 0 for an exact result or verified usable upgrades. Upgrades remain visible as a partial lockfile match. Exact mode requires an exact result. Other partial results exit 2 and may stop later lifecycle commands. Inspect the report before analysis. No restore writes the lockfile.
+
+For provider-aware renvvv, set `RENVVV_PROVIDER_PROFILE=none` to disable optional providers, or choose `custom` with comma-separated `RENVVV_PROVIDER_URLS`. See [renvvv](https://miguelrodo.github.io/renvvv/) for compatibility and [the optional SATVI catalogue](https://github.com/SATVILab/r-binaries) for availability.
+
 ### Configuration and storage
 
 At build time, the feature adds a marked block to `file.path(R.home(), "etc", "Renviron.site")`. It preserves the base file and uses these defaults only if each variable is unset after the preceding site settings:
@@ -499,7 +535,7 @@ configuration and bootstrap errors should not be treated as package failures.
 
 | Path | Backend and error policy |
 | --- | --- |
-| Build bootstrap | `scripts/bootstrap.R` installs and verifies the released renvvv 0.9.0 archive and the other image tools. Runtime provisioning reuses the baked namespaces or a compatible project copy. |
+| Build bootstrap | `scripts/bootstrap.R` installs and verifies the selected renvvv release archive and the other image tools. Runtime provisioning reuses the baked namespaces or a compatible project copy. |
 | Build, per lockfile | `renvvv_prewarm` (restore only), `renvvv_update` or `renvvv_restore_and_update`, all with `backend`; an uncaught R error stops the build. Exclusions are recursively removed from the copied lockfile first. |
 | Build, explicit `pkg` prewarming | `renvvv_install`; the surrounding `try()` currently also suppresses unexpected errors. Explicit packages are not filtered by the lockfile exclusion step. |
 | Build, unified project | `renvvv_unify` handles the ordered inputs and explicit packages, and optionally writes a separate updated snapshot. `purgePostUnification` uses `renvvv_cache_purge()` with the selected unified snapshots, keeping the provisioning tools. |

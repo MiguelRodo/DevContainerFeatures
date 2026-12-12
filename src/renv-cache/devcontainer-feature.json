@@ -1,7 +1,7 @@
 {
     "name": "renv cache",
     "id": "renv-cache",
-    "version": "1.18.1",
+    "version": "1.19.0",
     "description": "Configure R with renv cache",
     "options": {
         "repositories": {
@@ -48,6 +48,16 @@
             ],
             "description": "Determines which package versions to keep when purging the global cache to save disk space (if a unified lockfile is created). 'none' disables purging. 'keep-one' retains the update-based lockfile packages if `update` is true and the restore-based lockfile otherwise. 'keep-both' retains both. This option is ignored when no unified lockfile is created.",
             "default": "none"
+        },
+        "renvvvVersion": {
+            "type": "string",
+            "description": "Exact published MiguelRodo/renvvv release to install as an image tool (X.Y.Z, minimum 0.9.0). Does not change project pins.",
+            "default": "0.10.1"
+        },
+        "partitionRuntime": {
+            "type": "boolean",
+            "description": "Separate writable renv storage by Linux distribution, architecture, R series and installed Bioconductor release. Enable for new shared runtimes. Existing unpartitioned paths remain the default.",
+            "default": false
         },
         "setRLibPaths": {
             "type": "boolean",
