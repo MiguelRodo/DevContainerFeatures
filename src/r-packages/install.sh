@@ -36,3 +36,26 @@ line='source("/usr/local/share/r-packages/profile.R", local = TRUE)'
 if ! grep -Fqx "$line" "$etc/Rprofile.site" 2>/dev/null; then
     printf '\n%s\n' "$line" >> "$etc/Rprofile.site"
 fi
+
+# Only build-time tools and downloaded locks live in this directory.
+if [[ -n ${RELEASECATALOGUE:-} && -z ${REPOSITORIES:-} ]]; then
+    echo 'releaseCatalogue requires repositories' >&2
+    exit 1
+fi
+if [[ -n ${REPOSITORIES:-} || -d /renv/cache ]]; then
+    umask 022
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir "$work/home"
+    export HOME="$work/home" TMPDIR="$work"
+    export XDG_CACHE_HOME="$work/cache" R_USER_CACHE_DIR="$work/cache/R"
+    export RENV_PATHS_ROOT="$work/state" RENV_PATHS_CACHE=/renv/cache
+    if [[ -n ${REPOSITORIES:-} ]]; then
+        mkdir "$work/library"
+        export R_LIBS="$work/library" R_LIBS_USER="$work/library"
+        Rscript --vanilla prewarm.R
+    fi
+    # Some renv versions create this hierarchy even for secondary caches.
+    # Do it before the image becomes read-only, without loading renv at startup.
+    Rscript --vanilla prepare-cache.R /usr/local/share/r-packages
+fi

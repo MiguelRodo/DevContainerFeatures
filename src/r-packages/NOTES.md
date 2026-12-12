@@ -1,16 +1,66 @@
-## Dev Containers, Docker on WSL and Codespaces
+## One file for Dev Containers, Docker on WSL and Codespaces
 
-Add this Feature to an image with R installed. Use a single devcontainer.json.
-This example assumes the first release has been published.
+Use `.devcontainer/devcontainer.json` with a base image containing R. This
+example uses a small, pinned public lockfile to prewarm digest 0.6.37. It
+needs the published Feature and no project Dockerfile.
 
 ```json
 {
   "image": "rocker/r-ver:4.4.3",
   "features": {
-    "ghcr.io/miguelrodo/devcontainerfeatures/r-packages:1": {}
+    "ghcr.io/miguelrodo/devcontainerfeatures/r-packages:1": {
+      "repositories": "MiguelRodo/DevContainerFeatures@78f889ae2ee50b88a06459a85281263898e5444e:test/renv-cache-sif/renv.lock",
+      "relaxedPrewarm": true
+    }
   }
 }
 ```
+
+For storage alone, replace the Feature options with `{}`. That path does
+not download lockfiles or install tools. Use an official Bioconductor
+image matching the project release when Bioconductor is required.
+
+## Choose which lockfile to use
+
+* **Remote at image build.** Set `repositories` to comma-separated public
+  GitHub references. Each `owner/repo` selects `renv.lock` at the default
+  branch tip. Append `@<40-hex-commit>` to pin it and optionally
+  `:path/to/renv.lock` to select a nested lock. Pin every input for a
+  repeatable build. A moving tip can change between builds or stay cached
+  until a no-cache rebuild.
+* **Checkout at creation.** The Feature's create hook connects storage to
+  the mounted workspace. It does not restore, update or snapshot the
+  checkout. If the project supplies renv and should restore automatically,
+  add `"postCreateCommand": ["Rscript", "-e", "renv::restore(prompt = FALSE)"]`
+  at the top level. Otherwise restore explicitly when ready.
+* **Local files baked into an image.** The Feature cannot see the future
+  checkout during a build. A custom Dockerfile or image pipeline can
+  `COPY` a local lock or use a build-time bind, then run its own prewarm
+  step before adding this Feature. Keep the image cache at `/renv/cache`
+  and provide renv in that image so the Feature can prepare its paths.
+
+Use only trusted lockfiles, repositories and catalogues. Building packages
+can execute their installation code. The Feature downloads lockfiles only,
+logs their SHA-256 digests and uses a temporary build library with verified
+tool archives. It does not run repository setup scripts or install renvvv
+into the runtime. Supply system dependencies in the base image as needed.
+Project renv installation and activation remain separate.
+
+The default build tries exact packages first. It can try compatible newer
+binaries for unresolved records. Set `relaxedPrewarm` to `false` for exact
+warming only. Both settings keep useful partial caches and report missing
+packages and version differences in the build log. Review these before
+use. A failed input download, invalid catalogue or failed integrity check
+stops the build. Warming never changes the lock or commits a project to
+the cached alternatives.
+
+Optionally set `releaseCatalogue` to a trusted public HTTPS URL for a
+[renvvv release catalogue](https://github.com/MiguelRodo/renvvv).
+This requires `repositories`. Only compatible locked assets participate,
+and the catalogue is scoped to the build. No provider or registry settings
+are added to R startup.
+
+## Workspace storage
 
 The create hook runs in the workspace, creates a private .r-packages directory with
 its own Git ignore file and links its library and renv subdirectories into
@@ -21,7 +71,10 @@ from the workspace to repeat the hook. Native WSL needs no Feature.
 R uses /r-packages/library for ordinary installs. Install renv in the image
 or activate it as usual in the project. The Feature supplies separate state,
 sandbox, project library root and writable cache under /r-packages/renv.
-A readable /renv/cache comes second. It never restores or updates a lockfile.
+A prepared, readable `/renv/cache` comes second. The build initializes the
+versioned cache directory when renv is available. Startup ignores uninitialized
+empty roots and does not load renv to discover the cache. Keep writable
+storage on `/r-packages`. Never mount over the baked cache.
 Use this Feature on its own, outside images already configured by renv-cache.
 
 The storage key includes the OS release, R platform and major.minor version,

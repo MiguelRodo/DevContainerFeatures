@@ -8,6 +8,21 @@
             "type": "string",
             "default": "auto",
             "description": "Bioconductor release, e.g. 3.20. Auto detects BiocVersion or BIOCONDUCTOR_VERSION, otherwise uses plain R."
+        },
+        "repositories": {
+            "type": "string",
+            "default": "",
+            "description": "Comma-separated trusted public GitHub repositories to prewarm at build time. Use owner/repo, optionally @full-commit and :path/to/renv.lock."
+        },
+        "releaseCatalogue": {
+            "type": "string",
+            "default": "",
+            "description": "Optional trusted HTTPS release catalogue for prewarming compatible locked binaries. Requires repositories."
+        },
+        "relaxedPrewarm": {
+            "type": "boolean",
+            "default": true,
+            "description": "Allow relaxed recovery after exact prewarming. Set false to warm only exact matches."
         }
     },
     "onCreateCommand": ["/usr/local/bin/r-packages-connect"]

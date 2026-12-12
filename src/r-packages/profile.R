@@ -19,7 +19,9 @@ local({
     if (unset("RENV_PATHS_CACHE")) {
         cache <- path("cache")
         baked <- "/renv/cache"
-        if (dir.exists(baked) && file.access(baked, 5L) == 0L &&
+        marker <- "/usr/local/share/r-packages/baked-cache"
+        if (file.exists(marker) && file.exists(readLines(marker, n = 1L)) &&
+            file.access(baked, 5L) == 0L &&
             normalizePath(cache, mustWork = FALSE) != normalizePath(baked))
             cache <- paste(cache, baked, sep = .Platform$path.sep)
         Sys.setenv(RENV_PATHS_CACHE = cache)
