@@ -6,7 +6,8 @@ repo=$(cd "$(dirname "$0")/../.." && pwd)
 base=${SCRATCH:-/scratch/$(id -un)}
 [[ $base == /* && -d $base && -w $base && -x $base ]]
 d=$(mktemp -d "$base/r-packages-smoke.XXXXXXXX")
-trap 'rm -rf -- "$d"' EXIT
+# renv makes sandbox directories read-only. Never follow their library symlinks.
+trap 'find "$d" -type d -exec chmod u+rwx {} +; rm -rf -- "$d"' EXIT
 cd "$d"
 mkdir tmp cache explicit home scratch probe
 export APPTAINER_HOME="$d/home"
