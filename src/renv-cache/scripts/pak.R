@@ -186,6 +186,23 @@ renv_cache_bioc_cran_record <- function(record, repositories) {
     renv_cache_cran_record(record, repositories)
 }
 
+# Source installs from a tarball retain only "Repository: CRAN". Record the
+# public mirror we actually used so a staged restore can verify provenance.
+# Only call this on the fresh installation, never a cache or existing copy.
+renv_cache_record_bioc_origin <- function(path, mirror) {
+    if (!grepl("^https://[a-zA-Z0-9.-]+(/[a-zA-Z0-9._/-]*)?$", mirror) ||
+        !renv_cache_cran_repository(mirror, NULL) || nzchar(Sys.readlink(path))) return(invisible(NULL))
+    file <- file.path(path, "DESCRIPTION")
+    meta <- file.path(path, "Meta", "package.rds")
+    desc <- read.dcf(file)[1L, ]
+    if (!identical(unname(desc["Repository"]), "CRAN") || !is.na(desc["RemoteRepos"]))
+        return(invisible(NULL))
+    package <- readRDS(meta)
+    package$DESCRIPTION["RemoteRepos"] <- mirror
+    saveRDS(package, meta)
+    cat("RemoteRepos: ", mirror, "\n", sep = "", file = file, append = TRUE)
+}
+
 renv_cache_bioc_manager_dir <- function(pin) {
     file.path(renv_cache_share, "bootstrap", "BiocManager", pin)
 }
@@ -218,10 +235,12 @@ renv_cache_seed_bioc <- function(lock, lib) {
     } else if (!is.null(pin)) {
         renv_cache_load_tool("remotes", paths)
         message("[INFO] No baked BiocManager ", pin, "; attempting the exact CRAN version.")
+        mirror <- "https://cloud.r-project.org"
         remotes::install_version("BiocManager", version = pin, lib = lib, dependencies = FALSE,
-                                 upgrade = FALSE, repos = "https://cloud.r-project.org")
+                                 upgrade = FALSE, repos = mirror)
         if (utils::packageVersion("BiocManager", lib.loc = lib) != pin)
             stop("Failed to install pinned BiocManager ", pin, " into ", lib, ".", call. = FALSE)
+        renv_cache_record_bioc_origin(path, mirror)
     } else {
         stop("Image tool BiocManager is unavailable; rebuild the image with the renv-cache feature.", call. = FALSE)
     }

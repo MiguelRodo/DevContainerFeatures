@@ -249,7 +249,9 @@ in its own versioned image directory. Some historical BiocManager records
 use `RSPM` or `PPM` without declaring a repository by that name. The build
 and CLI accept such a record only when the lockfile declares a recognized
 public CRAN mirror and the remaining source fields agree. An explicit
-repository mapping takes precedence. Before activation, the restore CLI
+repository mapping takes precedence. For a new source installation, the
+Feature records the public HTTPS mirror in BiocManager's installed metadata
+so that renvvv can verify it offline. Before activation, the restore CLI
 links the required package into an empty slot in the project library. It
 uses the site BiocManager when the lockfile leaves that tool unpinned. An
 existing project copy is handled by the normal restore or update.

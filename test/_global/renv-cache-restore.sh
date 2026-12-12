@@ -288,8 +288,12 @@ check "historical BiocManager labels require a declared public CRAN mirror" "${O
         lib <- tempfile()
         renv_cache_seed_bioc(lock, lib)
         pin <- lock$Packages$BiocManager$Version
+        path <- file.path(lib, "BiocManager")
+        origin <- read.dcf(file.path(path, "DESCRIPTION"))[1L, "RemoteRepos"]
         stopifnot(packageVersion("BiocManager", lib.loc = lib) == pin,
-                  identical(normalizePath(file.path(lib, "BiocManager")),
+                  renv_cache_cran_repository(origin, NULL),
+                  readRDS(file.path(path, "Meta", "package.rds"))$DESCRIPTION["RemoteRepos"] == origin,
+                  identical(normalizePath(path),
                             file.path(renv_cache_bioc_manager_dir(pin), "BiocManager")))
     }
     record <- lock$Packages$BiocManager
