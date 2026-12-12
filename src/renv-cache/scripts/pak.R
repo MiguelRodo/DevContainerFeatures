@@ -380,6 +380,17 @@ renv_cache_summary <- function(result, hint = FALSE, substitutions = FALSE) {
                 recovery$cache$total, " identities; ", recovery$cache$locked, " at locked versions.")
     if (length(recovery$publication))
         message("[INFO] Target library: ", counts(recovery$publication), "; namespaces: ", counts(recovery$loadability))
+    unresolved <- states[states != "exact"]
+    # Only verified upgrades can satisfy development without an exact match.
+    upgrades <- vapply(rows, function(row) {
+        identical(recovery$mode, "exact_or_newer") && identical(row$outcome, "substituted") &&
+            identical(row$recovery$origin, "verified") &&
+            identical(row$usability$dependency_origins, "verified") &&
+            identical(row$usability$dependencies, "compatible") &&
+            identical(row$usability$loadability, "loadable") &&
+            isTRUE(utils::compareVersion(row$actual_version, row$requested_version) > 0L)
+    }, TRUE)
+    development <- identical(result$status, "partial") && any(upgrades) && all(states == "exact" | upgrades)
     if (identical(result$operation, "restore")) {
         methods <- vapply(rows, function(row) {
             if (length(row$acquisition)) return(row$acquisition)
@@ -398,23 +409,10 @@ renv_cache_summary <- function(result, hint = FALSE, substitutions = FALSE) {
         message("[INFO] Restore: installed=", sum(methods == "installed"),
                 " cache=", sum(methods == "cache"), " binary=", sum(methods == "binary"),
                 " source=", sum(methods == "source"), " unknown=", sum(methods == "unknown"),
-                " failures=", sum(!grepl("^(exact$|different@|cached@)", states)),
+                " failures=", sum(states != "exact" & !upgrades & !(substitutions & startsWith(states, "cached@"))),
                 " skipped=", skipped, " deviations=", length(deviations),
                 if (length(deviations)) paste0(" (", paste(deviations, collapse = ", "), ")"))
     }
-    unresolved <- states[states != "exact"]
-    # A development environment can be usable while the lock remains
-    # non-exact. Only the staged engine can verify a newer substitution.
-    development <- identical(recovery$mode, "exact_or_newer") &&
-        identical(result$status, "partial") && length(unresolved) > 0L &&
-        all(vapply(rows[states != "exact"], function(row) {
-            identical(row$outcome, "substituted") &&
-                identical(row$recovery$origin, "verified") &&
-                identical(row$usability$dependency_origins, "verified") &&
-                identical(row$usability$dependencies, "compatible") &&
-                identical(row$usability$loadability, "loadable") &&
-                isTRUE(utils::compareVersion(row$actual_version, row$requested_version) > 0L)
-        }, TRUE))
     complete <- development || identical(result$status, "complete") ||
         (substitutions && identical(result$status, "partial") && length(unresolved) &&
          all(startsWith(unresolved, "cached@")))

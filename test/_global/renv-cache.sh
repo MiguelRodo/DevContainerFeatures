@@ -90,7 +90,8 @@ check "renv is installed" Rscript -e "if (!requireNamespace('renv', quietly = TR
                            packages = list(row), versions = list(renv = "1.3.1"))
             stopifnot(renv_cache_summary(result))
             result$recovery$mode <- "exact"
-            stopifnot(!renv_cache_summary(result))
+            log <- capture.output(stopifnot(!renv_cache_summary(result)), type = "message")
+            stopifnot(any(grepl("failures=1 skipped=0 deviations=1", log, fixed = TRUE)))
             result$recovery$mode <- "exact_or_newer"
             result$packages[[1]]$usability$loadability <- "unloadable"
             stopifnot(!renv_cache_summary(result))
