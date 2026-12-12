@@ -8,7 +8,7 @@ renv_cache_release <- function(version) {
       url = paste0("https://github.com/MiguelRodo/renvvv/releases/download/v", version,
                    "/renvvv_", version, ".tar.gz"))
 }
-renv_cache_renvvv <- renv_cache_release("0.10.1")
+renv_cache_renvvv <- renv_cache_release("0.10.2")
 renv_cache_share <- "/usr/local/share/renv-cache"
 renv_cache_dev_ref <- "f7cc5022e8d17558d9f4fa4840365e8339a11964"
 
@@ -176,6 +176,33 @@ renv_cache_bioc <- function(lock) {
     is.character(version) && length(version) == 1L && !is.na(version) && nzchar(version)
 }
 
+# Historical locks sometimes retain a Posit label on BiocManager while
+# declaring only its public CRAN mirror. Never override a named repository.
+renv_cache_bioc_cran_record <- function(record, repositories) {
+    label <- record$Repository
+    if (isTRUE(label %in% c("RSPM", "PPM")) && !label %in% names(repositories) &&
+        "CRAN" %in% names(repositories))
+        record$Repository <- "CRAN"
+    renv_cache_cran_record(record, repositories)
+}
+
+# Source installs from a tarball retain only "Repository: CRAN". Record the
+# public mirror we actually used so a staged restore can verify provenance.
+# Only call this on the fresh installation, never a cache or existing copy.
+renv_cache_record_bioc_origin <- function(path, mirror) {
+    if (!grepl("^https://[a-zA-Z0-9.-]+(/[a-zA-Z0-9._/-]*)?$", mirror) ||
+        !renv_cache_cran_repository(mirror, NULL) || nzchar(Sys.readlink(path))) return(invisible(NULL))
+    file <- file.path(path, "DESCRIPTION")
+    meta <- file.path(path, "Meta", "package.rds")
+    desc <- read.dcf(file)[1L, ]
+    if (!identical(unname(desc["Repository"]), "CRAN") || !is.na(desc["RemoteRepos"]))
+        return(invisible(NULL))
+    package <- readRDS(meta)
+    package$DESCRIPTION["RemoteRepos"] <- mirror
+    saveRDS(package, meta)
+    cat("RemoteRepos: ", mirror, "\n", sep = "", file = file, append = TRUE)
+}
+
 renv_cache_bioc_manager_dir <- function(pin) {
     file.path(renv_cache_share, "bootstrap", "BiocManager", pin)
 }
@@ -191,7 +218,7 @@ renv_cache_seed_bioc <- function(lock, lib) {
         stop("Existing BiocManager path is incomplete: ", path, ". Repair the project package first.", call. = FALSE)
     paths <- renv_cache_tool_paths()
     record <- lock$Packages$BiocManager
-    if (!is.null(record) && !renv_cache_cran_record(record, lock$R$Repositories))
+    if (!is.null(record) && !renv_cache_bioc_cran_record(record, lock$R$Repositories))
         stop("Install the project's exact non-CRAN BiocManager pin into ", lib,
              " before activating the Bioconductor project.", call. = FALSE)
     pin <- record$Version
@@ -208,10 +235,12 @@ renv_cache_seed_bioc <- function(lock, lib) {
     } else if (!is.null(pin)) {
         renv_cache_load_tool("remotes", paths)
         message("[INFO] No baked BiocManager ", pin, "; attempting the exact CRAN version.")
+        mirror <- "https://cloud.r-project.org"
         remotes::install_version("BiocManager", version = pin, lib = lib, dependencies = FALSE,
-                                 upgrade = FALSE, repos = "https://cloud.r-project.org")
+                                 upgrade = FALSE, repos = mirror)
         if (utils::packageVersion("BiocManager", lib.loc = lib) != pin)
             stop("Failed to install pinned BiocManager ", pin, " into ", lib, ".", call. = FALSE)
+        renv_cache_record_bioc_origin(path, mirror)
     } else {
         stop("Image tool BiocManager is unavailable; rebuild the image with the renv-cache feature.", call. = FALSE)
     }

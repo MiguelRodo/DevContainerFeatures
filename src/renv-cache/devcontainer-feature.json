@@ -1,7 +1,7 @@
 {
     "name": "renv cache",
     "id": "renv-cache",
-    "version": "1.19.0",
+    "version": "1.19.1",
     "description": "Configure R with renv cache",
     "options": {
         "repositories": {
@@ -52,7 +52,7 @@
         "renvvvVersion": {
             "type": "string",
             "description": "Exact published MiguelRodo/renvvv release to install as an image tool (X.Y.Z, minimum 0.9.0). Does not change project pins.",
-            "default": "0.10.1"
+            "default": "0.10.2"
         },
         "partitionRuntime": {
             "type": "boolean",

@@ -5,13 +5,13 @@ This significantly speeds up container rebuilds by avoiding repeated package dow
 
 ### Development startup
 
-Use one `.devcontainer/devcontainer.json` with renv-cache 1.19.0 or later.
+Use one `.devcontainer/devcontainer.json` with renv-cache 1.19.1 or later.
 
 ```json
 {
   "image": "ghcr.io/rocker-org/devcontainer/r-ver:4.4",
   "features": {
-    "ghcr.io/miguelrodo/devcontainerfeatures/renv-cache:1.19.0": {
+    "ghcr.io/miguelrodo/devcontainerfeatures/renv-cache:1.19.1": {
       "partitionRuntime": true
     }
   },
@@ -33,7 +33,7 @@ Use one `.devcontainer/devcontainer.json` with renv-cache 1.19.0 or later.
 
 For older pins such as renv 1.1.4 and 1.1.5, the CLI first verifies the project namespace and library. A fresh R process uses the released image tools for development provisioning with the explicit project library and lockfile, skips renv itself and isolates activation metadata. Ordinary R still loads the project pin. If the image tools also lack policy support, the CLI reports an exact fallback in the project process. Worker errors stop the operation. Explicit `--restore` continues to use the project pin directly.
 
-Image builds install [renvvv 0.10.1](https://github.com/MiguelRodo/renvvv/releases/tag/v0.10.1) by default. To use another published X.Y.Z version, set `renvvvVersion` and rebuild. The CLI checks the loaded versions for policy support. With renvvv 0.9.0 it warns and restores exactly.
+Image builds install [renvvv 0.10.2](https://github.com/MiguelRodo/renvvv/releases/tag/v0.10.2) by default. To use another published X.Y.Z version, set `renvvvVersion` and rebuild. The CLI checks the loaded versions for policy support. With renvvv 0.9.0 it warns and restores exactly.
 
 The summary counts existing installations, cache hits, binary and source installs, unresolved packages and version deviations. Of the successful source installs, `compiled` counts packages containing a native shared library in their installed `libs` directory. This excludes pure R packages and counts each package once. It does not count compiler invocations or failed builds. Older tools can leave the acquisition method unknown. Development startup exits 0 for an exact result or verified usable upgrades. Upgrades remain visible as a partial lockfile match. Exact mode requires an exact result. Other partial results exit 2 and may stop later lifecycle commands. Inspect the report before analysis. No restore writes the lockfile.
 
@@ -245,7 +245,13 @@ by version.
 renv requires BiocManager in the active library when activating a locked
 Bioconductor release. For supplied Bioconductor lockfiles, the build saves
 the Bioconductor release map and verifies each exact CRAN BiocManager pin
-in its own versioned image directory. Before activation, the restore CLI
+in its own versioned image directory. Some historical BiocManager records
+use `RSPM` or `PPM` without declaring a repository by that name. The build
+and CLI accept such a record only when the lockfile declares a recognized
+public CRAN mirror and the remaining source fields agree. An explicit
+repository mapping takes precedence. For a new source installation, the
+Feature records the public HTTPS mirror in BiocManager's installed metadata
+so that renvvv can verify it offline. Before activation, the restore CLI
 links the required package into an empty slot in the project library. It
 uses the site BiocManager when the lockfile leaves that tool unpinned. An
 existing project copy is handled by the normal restore or update.

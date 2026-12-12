@@ -151,7 +151,7 @@ bake_bioc_bootstrap <- function(locks, dest) {
 
     pins <- unique(unlist(lapply(locks, function(lock) {
         record <- lock$Packages$BiocManager
-        if (renv_cache_cran_record(record, lock$R$Repositories)) record$Version
+        if (renv_cache_bioc_cran_record(record, lock$R$Repositories)) record$Version
     })))
     for (pin in pins) {
         lib <- renv_cache_bioc_manager_dir(pin)
@@ -166,6 +166,7 @@ bake_bioc_bootstrap <- function(locks, dest) {
             dir.create(install)
             utils::install.packages(archive, lib = install, repos = NULL, type = "source")
             stopifnot(utils::packageVersion("BiocManager", lib.loc = install) == pin)
+            renv_cache_record_bioc_origin(file.path(install, "BiocManager"), mirror)
             if (file.rename(install, lib))
                 message("[INFO] Baked pinned BiocManager ", pin, " at ", lib)
         }, error = function(e) {
