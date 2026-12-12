@@ -74,6 +74,16 @@ before R starts, for example with
 intact. This does not install renvvv, run a restore, change
 `renv::restore()` or affect build-time warming.
 
+For a locked project, review `renvvv::renvvv_restore(details = TRUE)`
+before analysis. The separate `prefer_cache = TRUE` restore mode can
+accept older cached versions, so it is off by default for locked restores.
+
+If the project has **no lockfile** and renvvv is available, run
+`renvvv::renvvv_init(snapshot = FALSE, details = TRUE)`. This initializes
+the project, prefers cached packages and reports the result without
+requesting a snapshot. Review the installed versions before choosing to
+create a lockfile.
+
 ## Workspace storage
 
 The create hook runs in the workspace, creates a private .r-packages directory with
