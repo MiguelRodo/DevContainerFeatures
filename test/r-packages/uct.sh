@@ -9,7 +9,7 @@ d=$(mktemp -d "$base/r-packages-smoke.XXXXXXXX")
 # renv makes sandbox directories read-only. Never follow their library symlinks.
 trap 'find "$d" -type d -exec chmod u+rwx {} +; rm -rf -- "$d"' EXIT
 cd "$d"
-mkdir tmp cache explicit home scratch probe
+mkdir tmp cache explicit home scratch probe mountpoint
 export APPTAINER_HOME="$d/home"
 cp "$repo"/test/r-packages/{probe.R,exercise.sh,fixture.sh} probe/
 cp -R "$repo"/src/r-packages feature
@@ -24,12 +24,14 @@ curl -fsSL https://raw.githubusercontent.com/MiguelRodo/apptainermjr/2b510f30a1b
 curl -fsSL https://raw.githubusercontent.com/MiguelRodo/setupmjr/220a654fa35fa42a8f33b612f133e79a53fd7c9f/internal/assets/bashrc.d/hpc-scratch.sh -o scratch.sh
 curl -fsSL https://cran.r-project.org/src/contrib/Archive/renv/renv_1.1.5.tar.gz -o renv.tar.gz
 echo '3ee996c65989bc5ea3914fbceb3794b00c7daab7eda49dce64048012ea0406b2  renv.tar.gz' | sha256sum -c -
+# UCT binds /scratch before %post. Writable builds cannot create that destination.
 cat > test.def <<'DEF'
 Bootstrap: docker
 From: docker.io/rocker/r-ver:4.4.3
 %labels
     io.github.miguelrodo.r-packages 1
 %files
+    mountpoint /scratch
     feature /opt/feature
     renv.tar.gz /opt/renv.tar.gz
 %post
