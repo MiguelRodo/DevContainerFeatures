@@ -33,7 +33,9 @@ Use one `.devcontainer/devcontainer.json` with renv-cache 1.19.0 or later.
 
 For older pins such as renv 1.1.4 and 1.1.5, the CLI first verifies the project namespace and library. A fresh R process uses the released image tools for development provisioning with the explicit project library and lockfile, skips renv itself and isolates activation metadata. Ordinary R still loads the project pin. If the image tools also lack policy support, the CLI reports an exact fallback in the project process. Worker errors stop the operation. Explicit `--restore` continues to use the project pin directly.
 
-The default image pin, renvvv 0.9.0, lacks this policy and the CLI warns and restores exactly. After a supporting release ships, set the Feature option `renvvvVersion` to its exact published X.Y.Z version and rebuild. The CLI still respects project tool choices and detects support on the loaded versions. The summary counts existing installations, cache hits, binary and source installs, unresolved packages and version deviations. A source install may be pure R. Older tools can leave the acquisition method unknown. Development startup exits 0 for an exact result or verified usable upgrades. Upgrades remain visible as a partial lockfile match. Exact mode requires an exact result. Other partial results exit 2 and may stop later lifecycle commands. Inspect the report before analysis. No restore writes the lockfile.
+Image builds install [renvvv 0.10.0](https://github.com/MiguelRodo/renvvv/releases/tag/v0.10.0) by default. To use another published X.Y.Z version, set `renvvvVersion` and rebuild. The CLI checks the loaded versions for policy support. With renvvv 0.9.0 it warns and restores exactly.
+
+The summary counts existing installations, cache hits, binary and source installs, unresolved packages and version deviations. A source install may be pure R. Older tools can leave the acquisition method unknown. Development startup exits 0 for an exact result or verified usable upgrades. Upgrades remain visible as a partial lockfile match. Exact mode requires an exact result. Other partial results exit 2 and may stop later lifecycle commands. Inspect the report before analysis. No restore writes the lockfile.
 
 For provider-aware renvvv, set `RENVVV_PROVIDER_PROFILE=none` to disable optional providers, or choose `custom` with comma-separated `RENVVV_PROVIDER_URLS`. See [renvvv](https://miguelrodo.github.io/renvvv/) for compatibility and [the optional SATVI catalogue](https://github.com/SATVILab/r-binaries) for availability.
 
@@ -533,7 +535,7 @@ configuration and bootstrap errors should not be treated as package failures.
 
 | Path | Backend and error policy |
 | --- | --- |
-| Build bootstrap | `scripts/bootstrap.R` installs and verifies the released renvvv 0.9.0 archive and the other image tools. Runtime provisioning reuses the baked namespaces or a compatible project copy. |
+| Build bootstrap | `scripts/bootstrap.R` installs and verifies the selected renvvv release archive and the other image tools. Runtime provisioning reuses the baked namespaces or a compatible project copy. |
 | Build, per lockfile | `renvvv_prewarm` (restore only), `renvvv_update` or `renvvv_restore_and_update`, all with `backend`; an uncaught R error stops the build. Exclusions are recursively removed from the copied lockfile first. |
 | Build, explicit `pkg` prewarming | `renvvv_install`; the surrounding `try()` currently also suppresses unexpected errors. Explicit packages are not filtered by the lockfile exclusion step. |
 | Build, unified project | `renvvv_unify` handles the ordered inputs and explicit packages, and optionally writes a separate updated snapshot. `purgePostUnification` uses `renvvv_cache_purge()` with the selected unified snapshots, keeping the provisioning tools. |

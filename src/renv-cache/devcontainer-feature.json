@@ -52,7 +52,7 @@
         "renvvvVersion": {
             "type": "string",
             "description": "Exact published MiguelRodo/renvvv release to install as an image tool (X.Y.Z, minimum 0.9.0). Does not change project pins.",
-            "default": "0.9.0"
+            "default": "0.10.0"
         },
         "partitionRuntime": {
             "type": "boolean",

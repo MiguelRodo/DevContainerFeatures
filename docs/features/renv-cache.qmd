@@ -28,7 +28,7 @@ The [integration checks](https://github.com/MiguelRodo/DevContainerFeatures/blob
 ## Upgrading to 1.18.0
 
 - Rebuild the dev container to pick up the new CLI. `renv-cache-restore` now defaults to an exact restore of the active profile. Pass `--update` explicitly to update packages.
-- Image builds use [renvvv 0.9.0](https://github.com/MiguelRodo/renvvv/releases/tag/v0.9.0) to produce [combined snapshots](#unified-lockfile-control). In the default `auto` mode, incompatible inputs still prewarm independently.
+- Version 1.18.0 introduced [renvvv 0.9.0](https://github.com/MiguelRodo/renvvv/releases/tag/v0.9.0) to produce [combined snapshots](#unified-lockfile-control). In the default `auto` mode, incompatible inputs still prewarm independently.
 - `renv-cache-copy-lockfile --overwrite` replaces a lockfile atomically after staging the new snapshot. An existing symlink continues to point to its original target.
 
 ## Example Usage
@@ -71,7 +71,7 @@ With multiple inputs and selective package exclusion:
 | `update` | Whether to run package update using renvvv::renvvv_update(). If both restore and update are true, renvvv::renvvv_restore_and_update() is used. Default is false. | boolean | `false` |
 | `createUnifiedLockfile` | Whether to create a unified `renv.lock` with renvvv. The last input lockfile takes precedence when packages conflict. 'auto' tries when multiple lockfiles or explicit packages are provided and skips incompatible inputs with a warning. 'true' requires a unified lockfile. 'false' skips creation. | string | `auto` |
 | `purgePostUnification` | Determines which package versions to keep when purging the global cache to save disk space (if a unified lockfile is created). 'none' disables purging. 'keep-one' retains the update-based lockfile packages if `update` is true and the restore-based lockfile otherwise. 'keep-both' retains both. This option is ignored when no unified lockfile is created. | string | `none` |
-| `renvvvVersion` | Choose an exact published MiguelRodo/renvvv release for the image tool (X.Y.Z, minimum 0.9.0). The default release falls back to exact. | string | `0.9.0` |
+| `renvvvVersion` | Choose an exact published MiguelRodo/renvvv release for the image tool (X.Y.Z, minimum 0.9.0). Release 0.9.0 falls back to exact. | string | `0.10.0` |
 | `partitionRuntime` | Separate writable storage by distribution, architecture, R series and Bioconductor release at image build. Enable on new shared runtimes. | boolean | `false` |
 | `setRLibPaths` | Set image-owned renv path defaults without changing R library variables or user/project startup files. False removes any inherited feature-owned defaults. | boolean | `true` |
 | `overrideTokensAtInstall` | If true, temporarily override GITHUB_TOKEN and set GITHUB_PAT from the best available token (priority: GITHUB_PAT > GH_TOKEN > GITHUB_TOKEN) during the renv package install phase. Tokens are reset to their original values after install completes. Disable if you want to manage tokens manually. | boolean | `true` |

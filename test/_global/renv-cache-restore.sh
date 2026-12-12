@@ -256,12 +256,19 @@ for pin in 1.1.4 1.1.5; do
     sha256sum renv.lock .Rprofile renv/activate.R > startup.sha
     "${OFFLINE[@]}" env CI=false renv-cache-restore --development > restore.log 2>&1 ||
         { cat restore.log; exit 1; }
-    if Rscript --vanilla -e 'quit(status = as.integer(!"binary_policy" %in% names(formals(renvvv::renvvv_restore))))'; then
-        check "development isolates old renv $pin" grep -F "project renv remains $pin" restore.log
-        check "development uses the image cache with $pin" grep -F "cache=1" restore.log
+    check "development isolates old renv $pin" grep -F "project renv remains $pin" restore.log
+    check "development uses the image cache with $pin" grep -F "cache=1" restore.log
+    check "development requests compatible upgrades with $pin" grep -F "binary policy: exact_or_newer" restore.log
+
+    # The lock stays the same while an explicit policy or CI disables upgrades.
+    if [[ $pin == 1.1.4 ]]; then
+        override=(CI=true RENVVV_BINARY_POLICY=exact_or_newer)
     else
-        check "old tools report exact fallback with $pin" grep -F "Restoring exact versions" restore.log
+        override=(CI=false RENVVV_BINARY_POLICY=exact)
     fi
+    "${OFFLINE[@]}" "${override[@]}" renv-cache-restore --development > exact.log 2>&1 ||
+        { cat exact.log; exit 1; }
+    check "development honors ${override[*]}" grep -E 'binary policy: exact$' exact.log
     check "ordinary R keeps its pin and uses the cached package with $pin" "${OFFLINE[@]}" Rscript -e '
         stopifnot(getNamespaceVersion("renv") == commandArgs(TRUE)[1L],
                   assertthat::is.string("warm"),
