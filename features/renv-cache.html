@@ -82,7 +82,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-5de16f5e46225c21e2daa90d340bf64f.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-c6cdd28bb455fb2e53e8d7b125ba43e9.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-41985d161af3c6505be722d383ae3c1c.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -266,7 +266,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
    
   <ul>
   <li><a href="#use-a-prebuilt-image" id="toc-use-a-prebuilt-image" class="nav-link active" data-scroll-target="#use-a-prebuilt-image">Use a prebuilt image</a></li>
-  <li><a href="#development-startup-in-1.19.0" id="toc-development-startup-in-1.19.0" class="nav-link" data-scroll-target="#development-startup-in-1.19.0">Development startup in 1.19.0</a></li>
+  <li><a href="#development-startup-in-1.19.1" id="toc-development-startup-in-1.19.1" class="nav-link" data-scroll-target="#development-startup-in-1.19.1">Development startup in 1.19.1</a></li>
   <li><a href="#custom-mirrors-in-1.18.1" id="toc-custom-mirrors-in-1.18.1" class="nav-link" data-scroll-target="#custom-mirrors-in-1.18.1">Custom mirrors in 1.18.1</a></li>
   <li><a href="#upgrading-to-1.18.0" id="toc-upgrading-to-1.18.0" class="nav-link" data-scroll-target="#upgrading-to-1.18.0">Upgrading to 1.18.0</a></li>
   <li><a href="#example-usage" id="toc-example-usage" class="nav-link" data-scroll-target="#example-usage">Example Usage</a></li>
@@ -331,8 +331,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>The <a href="https://miguelrodo.github.io/devcontainers/">production R and Bioconductor image</a> includes renv-cache 1.18.0. The <a href="https://miguelrodo.github.io/comp/">comp template</a> selects that image directly. Add the feature yourself when starting from a base that does not already include it.</p>
 <p>For a SIF built from the image, <a href="https://miguelrodo.github.io/apptainermjr/">apptainermjr</a> can bind a private directory at <code>/renv/runtime</code>. Keep the project activation files and the same runtime across launches. Test the real project lockfile before going offline.</p>
 </section>
-<section id="development-startup-in-1.19.0" class="level2">
-<h2 class="anchored" data-anchor-id="development-startup-in-1.19.0">Development startup in 1.19.0</h2>
+<section id="development-startup-in-1.19.1" class="level2">
+<h2 class="anchored" data-anchor-id="development-startup-in-1.19.1">Development startup in 1.19.1</h2>
 <p>Follow the <a href="https://github.com/MiguelRodo/DevContainerFeatures/blob/main/src/renv-cache/NOTES.md#development-startup">single project example</a> for Docker, WSL and Codespaces. On Apptainer, bind persistent scratch at <code>/renv/runtime</code>. Keep <code>/renv/cache</code> visible. Use <code>RENV_CACHE_RUNTIME</code> to relocate writable paths together.</p>
 <p><code>renv-cache-restore --development</code> requests <code>exact_or_newer</code> when supported. For project pins without staged restore support (including renv 1.1.4 and 1.1.5) development uses the released image tools in a separate process. Ordinary R and explicit restores keep the project pin. If the image also lacks the policy API, the CLI warns and attempts an exact project restore. CI, explicit <code>--restore</code> and <code>RENVVV_BINARY_POLICY=exact</code> keep locked versions. Only development startup accepts verified usable upgrades with exit 0. Exact mode reports deviations with exit 2. Inspect the summary before analysis. See <a href="https://miguelrodo.github.io/renvvv/">renvvv</a> for policy details.</p>
 </section>
@@ -436,7 +436,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td><code>renvvvVersion</code></td>
 <td>Choose an exact published MiguelRodo/renvvv release for the image tool (X.Y.Z, minimum 0.9.0). Release 0.9.0 falls back to exact.</td>
 <td>string</td>
-<td><code>0.10.1</code></td>
+<td><code>0.10.2</code></td>
 </tr>
 <tr class="odd">
 <td><code>partitionRuntime</code></td>

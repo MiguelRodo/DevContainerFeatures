@@ -1,255 +1,5 @@
 [
   {
-    "objectID": "features/utils.html",
-    "href": "features/utils.html",
-    "title": "utils",
-    "section": "",
-    "text": "Install the repos and setupmjr utilities. This is the current feature to use for multi-repository tooling instead of the deprecated repos feature. Tool versions are pinned by default and can be selected explicitly for reproducible builds.",
-    "crumbs": [
-      "utils"
-    ]
-  },
-  {
-    "objectID": "features/utils.html#example-usage",
-    "href": "features/utils.html#example-usage",
-    "title": "utils",
-    "section": "Example Usage",
-    "text": "Example Usage\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/utils:1\": {}\n  }\n}\nTo install only repos:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/utils:1\": {\n      \"installSetupmjr\": false\n    }\n  }\n}",
-    "crumbs": [
-      "utils"
-    ]
-  },
-  {
-    "objectID": "features/utils.html#options",
-    "href": "features/utils.html#options",
-    "title": "utils",
-    "section": "Options",
-    "text": "Options\n\n\n\n\n\n\n\n\n\nOption\nType\nDefault\nDescription\n\n\n\n\ninstallRepos\nboolean\ntrue\nInstall the repos utility.\n\n\nreposVersion\nstring\n2.8.0\nVersion of repos to install.\n\n\ninstallSetupmjr\nboolean\ntrue\nInstall the setupmjr utility.\n\n\nsetupmjrVersion\nstring\n0.10.0\nVersion of setupmjr to install.\n\n\nrunOnStart\nboolean\nfalse\nAutomatically run repos clone when the container starts. Only applies when installRepos is true.",
-    "crumbs": [
-      "utils"
-    ]
-  },
-  {
-    "objectID": "features/utils.html#migration-from-repos",
-    "href": "features/utils.html#migration-from-repos",
-    "title": "utils",
-    "section": "Migration from repos",
-    "text": "Migration from repos\nExisting repos feature configurations remain supported for backwards compatibility. For new configurations, use utils and leave installRepos enabled. The runOnStart option has the same default of false.",
-    "crumbs": [
-      "utils"
-    ]
-  },
-  {
-    "objectID": "features/utils.html#source",
-    "href": "features/utils.html#source",
-    "title": "utils",
-    "section": "Source",
-    "text": "Source\nsrc/utils",
-    "crumbs": [
-      "utils"
-    ]
-  },
-  {
-    "objectID": "features/mermaid.html",
-    "href": "features/mermaid.html",
-    "title": "mermaid",
-    "section": "",
-    "text": "Install Mermaid CLI (mmdc) to generate diagrams from .mmd files. Sets up a non-root user and Puppeteer configuration for headless rendering.",
-    "crumbs": [
-      "mermaid"
-    ]
-  },
-  {
-    "objectID": "features/mermaid.html#example-usage",
-    "href": "features/mermaid.html#example-usage",
-    "title": "mermaid",
-    "section": "Example Usage",
-    "text": "Example Usage\n{\n  \"image\": \"mcr.microsoft.com/devcontainers/base:ubuntu\",\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/mermaid:1\": {}\n  }\n}\nWith a custom user and Node.js version:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/mermaid:1\": {\n      \"userName\": \"mermaiduser\",\n      \"nodeVersion\": \"20\"\n    }\n  }\n}",
-    "crumbs": [
-      "mermaid"
-    ]
-  },
-  {
-    "objectID": "features/mermaid.html#options",
-    "href": "features/mermaid.html#options",
-    "title": "mermaid",
-    "section": "Options",
-    "text": "Options\n\n\n\n\n\n\n\n\n\nOption\nType\nDefault\nDescription\n\n\n\n\nuserName\nstring\n\"mermaiduser\"\nUsername under which Mermaid CLI will run.\n\n\npuppeteerConfigDir\nstring\n\"/usr/local/share/mermaid-config\"\nDirectory to store Puppeteer configuration files.\n\n\nnodeVersion\nstring\n\"lts\"\nNode.js version to install if not present (e.g., \"lts\", \"20\", \"18\").",
-    "crumbs": [
-      "mermaid"
-    ]
-  },
-  {
-    "objectID": "features/mermaid.html#notes",
-    "href": "features/mermaid.html#notes",
-    "title": "mermaid",
-    "section": "Notes",
-    "text": "Notes\n\nRequires Node.js — the feature will install it if not already present.\nInstalls system libraries required by Puppeteer (Chromium dependencies).\nSince 1.5.5, the feature installs the Chrome Headless Shell revision requested by the Puppeteer bundled with mmdc. Alpine and Fedora use the system Chromium.\nThe non-root mermaiduser is used to run the headless browser safely inside the container.",
-    "crumbs": [
-      "mermaid"
-    ]
-  },
-  {
-    "objectID": "features/mermaid.html#source",
-    "href": "features/mermaid.html#source",
-    "title": "mermaid",
-    "section": "Source",
-    "text": "Source\nsrc/mermaid",
-    "crumbs": [
-      "mermaid"
-    ]
-  },
-  {
-    "objectID": "features/repos.html",
-    "href": "features/repos.html",
-    "title": "repos",
-    "section": "",
-    "text": "WarningDeprecated\n\n\n\nThe repos feature is retained for backwards compatibility. Use utils for new configurations; it installs the same repos CLI and can also install setupmjr.",
-    "crumbs": [
-      "repos"
-    ]
-  },
-  {
-    "objectID": "features/repos.html#existing-usage",
-    "href": "features/repos.html#existing-usage",
-    "title": "repos",
-    "section": "Existing Usage",
-    "text": "Existing Usage\nExisting configurations can continue to use the feature:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/repos:3\": {\n      \"runOnStart\": false\n    }\n  }\n}",
-    "crumbs": [
-      "repos"
-    ]
-  },
-  {
-    "objectID": "features/repos.html#options",
-    "href": "features/repos.html#options",
-    "title": "repos",
-    "section": "Options",
-    "text": "Options\n\n\n\n\n\n\n\n\n\nOption\nType\nDefault\nDescription\n\n\n\n\nrunOnStart\nboolean\nfalse\nAutomatically run repos clone when the container starts.",
-    "crumbs": [
-      "repos"
-    ]
-  },
-  {
-    "objectID": "features/repos.html#migration-to-utils",
-    "href": "features/repos.html#migration-to-utils",
-    "title": "repos",
-    "section": "Migration to utils",
-    "text": "Migration to utils\nReplace the feature identifier and keep runOnStart if you use it:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/utils:1\": {\n      \"installRepos\": true,\n      \"runOnStart\": false\n    }\n  }\n}\nutils enables installRepos and installSetupmjr by default.",
-    "crumbs": [
-      "repos"
-    ]
-  },
-  {
-    "objectID": "features/repos.html#source",
-    "href": "features/repos.html#source",
-    "title": "repos",
-    "section": "Source",
-    "text": "Source\nsrc/repos",
-    "crumbs": [
-      "repos"
-    ]
-  },
-  {
-    "objectID": "features/apptainer.html",
-    "href": "features/apptainer.html",
-    "title": "apptainer",
-    "section": "",
-    "text": "Install Apptainer, a container system widely used in High Performance Computing (HPC) environments.",
-    "crumbs": [
-      "apptainer"
-    ]
-  },
-  {
-    "objectID": "features/apptainer.html#example-usage",
-    "href": "features/apptainer.html#example-usage",
-    "title": "apptainer",
-    "section": "Example Usage",
-    "text": "Example Usage\n{\n  \"image\": \"mcr.microsoft.com/devcontainers/base:ubuntu\",\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/apptainer:1\": {\n      \"timezone\": \"UTC\"\n    }\n  }\n}",
-    "crumbs": [
-      "apptainer"
-    ]
-  },
-  {
-    "objectID": "features/apptainer.html#options",
-    "href": "features/apptainer.html#options",
-    "title": "apptainer",
-    "section": "Options",
-    "text": "Options\n\n\n\n\n\n\n\n\n\nOption\nType\nDefault\nDescription\n\n\n\n\nversion\nstring\n\"1.5.3\"\nApptainer release version for the Debian GitHub-release fallback, or \"latest\".\n\n\ntimezone\nstring\n\"UTC\"\nTimezone to configure in the container (e.g., \"UTC\", \"Europe/London\", \"America/New_York\"). Required for proper Apptainer mount behavior.",
-    "crumbs": [
-      "apptainer"
-    ]
-  },
-  {
-    "objectID": "features/apptainer.html#notes",
-    "href": "features/apptainer.html#notes",
-    "title": "apptainer",
-    "section": "Notes",
-    "text": "Notes\n\nAdds the ppa:apptainer/ppa repository and installs Apptainer from it on Ubuntu.\nDebian falls back to the selected GitHub release only when Apptainer is unavailable from the distribution repositories, and verifies the downloaded package before installation.\nConfigures tzdata because Apptainer containers often inherit the host’s /etc/localtime.",
-    "crumbs": [
-      "apptainer"
-    ]
-  },
-  {
-    "objectID": "features/apptainer.html#source",
-    "href": "features/apptainer.html#source",
-    "title": "apptainer",
-    "section": "Source",
-    "text": "Source\nsrc/apptainer",
-    "crumbs": [
-      "apptainer"
-    ]
-  },
-  {
-    "objectID": "features/cmdstan.html",
-    "href": "features/cmdstan.html",
-    "title": "cmdstan",
-    "section": "",
-    "text": "Install CmdStan, the command-line interface to Stan — a state-of-the-art platform for Bayesian probabilistic programming and statistical inference.\nThe feature downloads the official CmdStan release tarball, pre-compiles the Stan C++ toolchain during the image build, and configures the CMDSTAN environment variable system-wide so that the installation survives container rebuilds without requiring any per-session setup.",
-    "crumbs": [
-      "cmdstan"
-    ]
-  },
-  {
-    "objectID": "features/cmdstan.html#example-usage",
-    "href": "features/cmdstan.html#example-usage",
-    "title": "cmdstan",
-    "section": "Example Usage",
-    "text": "Example Usage\n{\n  \"image\": \"mcr.microsoft.com/devcontainers/base:ubuntu\",\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/cmdstan:1\": {}\n  }\n}\nWith a specific version and R integration disabled:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/cmdstan:1\": {\n      \"version\": \"2.36.0\",\n      \"installRPackage\": false\n    }\n  }\n}\nWith Python integration disabled:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/cmdstan:1\": {\n      \"installPythonPackage\": false\n    }\n  }\n}",
-    "crumbs": [
-      "cmdstan"
-    ]
-  },
-  {
-    "objectID": "features/cmdstan.html#options",
-    "href": "features/cmdstan.html#options",
-    "title": "cmdstan",
-    "section": "Options",
-    "text": "Options\n\n\n\n\n\n\n\n\n\nOption\nType\nDefault\nDescription\n\n\n\n\nversion\nstring\n\"2.36.0\"\nCmdStan version to install (e.g. \"2.36.0\"). Use \"latest\" to always pull the newest release.\n\n\ninstallDir\nstring\n\"/opt/cmdstan\"\nBase directory under which the versioned CmdStan folder is created (e.g. /opt/cmdstan/cmdstan-2.36.0).\n\n\ninstallRPackage\nboolean\ntrue\nWhen true and R is present in the image, install the cmdstanr R package and configure it to use the system CmdStan installation.\n\n\ninstallPythonPackage\nboolean\ntrue\nWhen true and Python/pip is present in the image, install the cmdstanpy Python package and configure it to use the system CmdStan installation.",
-    "crumbs": [
-      "cmdstan"
-    ]
-  },
-  {
-    "objectID": "features/cmdstan.html#notes",
-    "href": "features/cmdstan.html#notes",
-    "title": "cmdstan",
-    "section": "Notes",
-    "text": "Notes\n\nHow the installation survives image builds\nStandard Stan/R workflows (e.g. cmdstanr::install_cmdstan()) download CmdStan into the user’s home directory (~/.cmdstan/), which is often not included in the container image or is overwritten on rebuild. This feature instead:\n\nInstalls CmdStan to &lt;installDir&gt;/cmdstan-&lt;version&gt;/ — a system-wide, persistent location.\nCreates a stable symlink at &lt;installDir&gt;/current for tooling that needs a version-independent path.\nExports CMDSTAN and updates PATH via /etc/profile.d/cmdstan.sh and /etc/environment, so every shell session automatically sees the correct path.\nIf R is available, writes CMDSTAN=&lt;path&gt; to R’s Renviron.site so that cmdstanr picks up the system installation without any runtime configuration.\n\n\n\nCompilation time\nmake build compiles the Stan Math library and several C++ utilities. Expect this step to take 3–10 minutes depending on the number of CPU cores available during the build.\n\n\nUsing CmdStan with R (cmdstanr)\nWhen installRPackage is true and R is present, the feature installs cmdstanr from the Stan universe and persists the path via Renviron.site. No additional R-side configuration is needed:\nlibrary(cmdstanr)\ncmdstan_path()   # returns /opt/cmdstan/cmdstan-&lt;version&gt;\n\n\nUsing CmdStan with Python (cmdstanpy)\nWhen installPythonPackage is true and Python/pip is present, the feature installs cmdstanpy via pip. Because the CMDSTAN environment variable is set system-wide, cmdstanpy automatically picks up the system installation:\nimport cmdstanpy\ncmdstanpy.cmdstan_path()   # returns /opt/cmdstan/cmdstan-&lt;version&gt;\n\n\nUsing CmdStan directly\nAfter the container starts, the stanc compiler and stansummary utility are on PATH:\nstanc --version\nstansummary --help",
-    "crumbs": [
-      "cmdstan"
-    ]
-  },
-  {
-    "objectID": "features/cmdstan.html#source",
-    "href": "features/cmdstan.html#source",
-    "title": "cmdstan",
-    "section": "Source",
-    "text": "Source\nsrc/cmdstan",
-    "crumbs": [
-      "cmdstan"
-    ]
-  },
-  {
     "objectID": "index.html",
     "href": "index.html",
     "title": "DevContainer Features",
@@ -261,7 +11,7 @@
     "href": "index.html#features",
     "title": "DevContainer Features",
     "section": "Features",
-    "text": "Features\nEach feature can be added to devcontainer.json from ghcr.io/MiguelRodo/DevContainerFeatures/&lt;feature-name&gt;. This catalogue is generated from src/&lt;feature&gt;/devcontainer-feature.json.\n\n\n\n\nFeature\nVersion\nStatus\nDescription\n\n\n\n\napptainer\n1.1.7\nCurrent\nInstall Apptainer, a container system for HPC\n\n\nbuild-info\n1.4.2\nCurrent\nBakes build-time release version and date metadata directly into a system-wide command.\n\n\ncmdstan\n1.1.4\nCurrent\nInstalls CmdStan (the Stan probabilistic programming system command-line interface) from the official GitHub release, compiles it during image build, and configures the CMDSTAN environment variable system-wide so the installation survives container rebuilds.\n\n\nfit-sne\n1.1.5\nCurrent\nInstalls FIt-SNE (Fast Interpolation-based t-SNE) by compiling from source.\n\n\ngithub-tokens\n1.1.0\nCurrent\nManage GitHub authentication tokens (GITHUB_PAT, GITHUB_TOKEN) on each shell startup\n\n\nmermaid\n1.5.5\nCurrent\nInstalls Mermaid CLI to generate diagrams. Sets up a non-root user and Puppeteer configuration.\n\n\nrenv-cache\n1.19.0\nCurrent\nConfigure R with renv cache\n\n\nrepos\n3.1.0\nDeprecated\n(DEPRECATED: Use the ‘utils’ feature instead) Installs the ‘repos’ CLI tool to manage multiple Git repositories. Optionally runs ‘repos clone’ when the container starts to clone repositories defined in repos.list.\n\n\nutils\n1.2.2\nCurrent\nInstalls Miguel Rodo’s utilities like ‘repos’ and ‘setupmjr’.\n\n\n\n\nThe deprecated repos feature remains available for existing configurations. Use utils for new work."
+    "text": "Features\nEach feature can be added to devcontainer.json from ghcr.io/MiguelRodo/DevContainerFeatures/&lt;feature-name&gt;. This catalogue is generated from src/&lt;feature&gt;/devcontainer-feature.json.\n\n\n\n\nFeature\nVersion\nStatus\nDescription\n\n\n\n\napptainer\n1.1.7\nCurrent\nInstall Apptainer, a container system for HPC\n\n\nbuild-info\n1.4.2\nCurrent\nBakes build-time release version and date metadata directly into a system-wide command.\n\n\ncmdstan\n1.1.4\nCurrent\nInstalls CmdStan (the Stan probabilistic programming system command-line interface) from the official GitHub release, compiles it during image build, and configures the CMDSTAN environment variable system-wide so the installation survives container rebuilds.\n\n\nfit-sne\n1.1.5\nCurrent\nInstalls FIt-SNE (Fast Interpolation-based t-SNE) by compiling from source.\n\n\ngithub-tokens\n1.1.0\nCurrent\nManage GitHub authentication tokens (GITHUB_PAT, GITHUB_TOKEN) on each shell startup\n\n\nmermaid\n1.5.5\nCurrent\nInstalls Mermaid CLI to generate diagrams. Sets up a non-root user and Puppeteer configuration.\n\n\nrenv-cache\n1.19.1\nCurrent\nConfigure R with renv cache\n\n\nrepos\n3.1.0\nDeprecated\n(DEPRECATED: Use the ‘utils’ feature instead) Installs the ‘repos’ CLI tool to manage multiple Git repositories. Optionally runs ‘repos clone’ when the container starts to clone repositories defined in repos.list.\n\n\nutils\n1.2.2\nCurrent\nInstalls Miguel Rodo’s utilities like ‘repos’ and ‘setupmjr’.\n\n\n\n\nThe deprecated repos feature remains available for existing configurations. Use utils for new work."
   },
   {
     "objectID": "index.html#quick-start",
@@ -276,106 +26,6 @@
     "title": "DevContainer Features",
     "section": "Source",
     "text": "Source\nSource code and issue tracker: https://github.com/MiguelRodo/DevContainerFeatures"
-  },
-  {
-    "objectID": "features/fit-sne.html",
-    "href": "features/fit-sne.html",
-    "title": "fit-sne",
-    "section": "",
-    "text": "Install FIt-SNE (Fast Interpolation-based t-SNE) by compiling it from source, along with the required FFTW 3.3.10 library.",
-    "crumbs": [
-      "fit-sne"
-    ]
-  },
-  {
-    "objectID": "features/fit-sne.html#example-usage",
-    "href": "features/fit-sne.html#example-usage",
-    "title": "fit-sne",
-    "section": "Example Usage",
-    "text": "Example Usage\n{\n  \"image\": \"mcr.microsoft.com/devcontainers/base:ubuntu\",\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/fit-sne:1\": {}\n  }\n}\nWith a specific version:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/fit-sne:1\": {\n      \"version\": \"1.2.1\"\n    }\n  }\n}",
-    "crumbs": [
-      "fit-sne"
-    ]
-  },
-  {
-    "objectID": "features/fit-sne.html#options",
-    "href": "features/fit-sne.html#options",
-    "title": "fit-sne",
-    "section": "Options",
-    "text": "Options\n\n\n\n\n\n\n\n\n\nOption\nType\nDefault\nDescription\n\n\n\n\nversion\nstring\n\"1.2.1\"\nFIt-SNE version tag or commit SHA to install. Use \"latest\" to opt into the current default branch.",
-    "crumbs": [
-      "fit-sne"
-    ]
-  },
-  {
-    "objectID": "features/fit-sne.html#notes",
-    "href": "features/fit-sne.html#notes",
-    "title": "fit-sne",
-    "section": "Notes",
-    "text": "Notes\n\nCompiles FIt-SNE and its FFTW dependency from source, so installation may take a few minutes.\nFFTW 3.3.10 is verified with its pinned SHA-256 checksum before extraction.\nInstalled build dependencies: build-essential, wget, git.",
-    "crumbs": [
-      "fit-sne"
-    ]
-  },
-  {
-    "objectID": "features/fit-sne.html#source",
-    "href": "features/fit-sne.html#source",
-    "title": "fit-sne",
-    "section": "Source",
-    "text": "Source\nsrc/fit-sne",
-    "crumbs": [
-      "fit-sne"
-    ]
-  },
-  {
-    "objectID": "features/github-tokens.html",
-    "href": "features/github-tokens.html",
-    "title": "github-tokens",
-    "section": "",
-    "text": "Manage GitHub authentication tokens (GITHUB_PAT, GITHUB_TOKEN) on each shell startup so that R tools (such as renv) that prioritize GITHUB_TOKEN always have access to the most permissive token available.",
-    "crumbs": [
-      "github-tokens"
-    ]
-  },
-  {
-    "objectID": "features/github-tokens.html#example-usage",
-    "href": "features/github-tokens.html#example-usage",
-    "title": "github-tokens",
-    "section": "Example Usage",
-    "text": "Example Usage\n{\n  \"image\": \"mcr.microsoft.com/devcontainers/base:ubuntu\",\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/github-tokens:1\": {}\n  }\n}",
-    "crumbs": [
-      "github-tokens"
-    ]
-  },
-  {
-    "objectID": "features/github-tokens.html#options",
-    "href": "features/github-tokens.html#options",
-    "title": "github-tokens",
-    "section": "Options",
-    "text": "Options\n\n\n\n\n\n\n\n\n\nOption\nType\nDefault\nDescription\n\n\n\n\nelevateGitHubToken\nboolean\ntrue\nIf true and a more permissive token (GH_TOKEN or GITHUB_PAT) is available, override GITHUB_TOKEN to match it. Helps R tools like renv that prioritize GITHUB_TOKEN.\n\n\noverrideGitHubToken\nboolean\nfalse\nIf true, force GITHUB_TOKEN to be set to either GH_TOKEN or GITHUB_PAT (in priority order), regardless of its existing value. Use only if you always want to override GITHUB_TOKEN.",
-    "crumbs": [
-      "github-tokens"
-    ]
-  },
-  {
-    "objectID": "features/github-tokens.html#notes",
-    "href": "features/github-tokens.html#notes",
-    "title": "github-tokens",
-    "section": "Notes",
-    "text": "Notes\n\nToken priority\nWhen elevateGitHubToken is true, the token used to override GITHUB_TOKEN is chosen in this order:\n\nGITHUB_PAT\nGH_TOKEN\n(no override if neither is available)\n\n\n\nBuild-time vs. session-time token management\nThis feature manages tokens on every shell startup (session-time). For build-time token management during renv package installation, see the renv-cache feature’s overrideTokensAtInstall option.\n\n\nRelated feature\nUse github-tokens together with renv-cache for comprehensive token management:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/renv-cache:1\": {},\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/github-tokens:1\": {}\n  }\n}",
-    "crumbs": [
-      "github-tokens"
-    ]
-  },
-  {
-    "objectID": "features/github-tokens.html#source",
-    "href": "features/github-tokens.html#source",
-    "title": "github-tokens",
-    "section": "Source",
-    "text": "Source\nsrc/github-tokens",
-    "crumbs": [
-      "github-tokens"
-    ]
   },
   {
     "objectID": "features/build-info.html",
@@ -428,6 +78,56 @@
     ]
   },
   {
+    "objectID": "features/utils.html",
+    "href": "features/utils.html",
+    "title": "utils",
+    "section": "",
+    "text": "Install the repos and setupmjr utilities. This is the current feature to use for multi-repository tooling instead of the deprecated repos feature. Tool versions are pinned by default and can be selected explicitly for reproducible builds.",
+    "crumbs": [
+      "utils"
+    ]
+  },
+  {
+    "objectID": "features/utils.html#example-usage",
+    "href": "features/utils.html#example-usage",
+    "title": "utils",
+    "section": "Example Usage",
+    "text": "Example Usage\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/utils:1\": {}\n  }\n}\nTo install only repos:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/utils:1\": {\n      \"installSetupmjr\": false\n    }\n  }\n}",
+    "crumbs": [
+      "utils"
+    ]
+  },
+  {
+    "objectID": "features/utils.html#options",
+    "href": "features/utils.html#options",
+    "title": "utils",
+    "section": "Options",
+    "text": "Options\n\n\n\n\n\n\n\n\n\nOption\nType\nDefault\nDescription\n\n\n\n\ninstallRepos\nboolean\ntrue\nInstall the repos utility.\n\n\nreposVersion\nstring\n2.8.0\nVersion of repos to install.\n\n\ninstallSetupmjr\nboolean\ntrue\nInstall the setupmjr utility.\n\n\nsetupmjrVersion\nstring\n0.10.0\nVersion of setupmjr to install.\n\n\nrunOnStart\nboolean\nfalse\nAutomatically run repos clone when the container starts. Only applies when installRepos is true.",
+    "crumbs": [
+      "utils"
+    ]
+  },
+  {
+    "objectID": "features/utils.html#migration-from-repos",
+    "href": "features/utils.html#migration-from-repos",
+    "title": "utils",
+    "section": "Migration from repos",
+    "text": "Migration from repos\nExisting repos feature configurations remain supported for backwards compatibility. For new configurations, use utils and leave installRepos enabled. The runOnStart option has the same default of false.",
+    "crumbs": [
+      "utils"
+    ]
+  },
+  {
+    "objectID": "features/utils.html#source",
+    "href": "features/utils.html#source",
+    "title": "utils",
+    "section": "Source",
+    "text": "Source\nsrc/utils",
+    "crumbs": [
+      "utils"
+    ]
+  },
+  {
     "objectID": "features/renv-cache.html",
     "href": "features/renv-cache.html",
     "title": "renv-cache",
@@ -448,11 +148,11 @@
     ]
   },
   {
-    "objectID": "features/renv-cache.html#development-startup-in-1.19.0",
-    "href": "features/renv-cache.html#development-startup-in-1.19.0",
+    "objectID": "features/renv-cache.html#development-startup-in-1.19.1",
+    "href": "features/renv-cache.html#development-startup-in-1.19.1",
     "title": "renv-cache",
-    "section": "Development startup in 1.19.0",
-    "text": "Development startup in 1.19.0\nFollow the single project example for Docker, WSL and Codespaces. On Apptainer, bind persistent scratch at /renv/runtime. Keep /renv/cache visible. Use RENV_CACHE_RUNTIME to relocate writable paths together.\nrenv-cache-restore --development requests exact_or_newer when supported. For project pins without staged restore support (including renv 1.1.4 and 1.1.5) development uses the released image tools in a separate process. Ordinary R and explicit restores keep the project pin. If the image also lacks the policy API, the CLI warns and attempts an exact project restore. CI, explicit --restore and RENVVV_BINARY_POLICY=exact keep locked versions. Only development startup accepts verified usable upgrades with exit 0. Exact mode reports deviations with exit 2. Inspect the summary before analysis. See renvvv for policy details.",
+    "section": "Development startup in 1.19.1",
+    "text": "Development startup in 1.19.1\nFollow the single project example for Docker, WSL and Codespaces. On Apptainer, bind persistent scratch at /renv/runtime. Keep /renv/cache visible. Use RENV_CACHE_RUNTIME to relocate writable paths together.\nrenv-cache-restore --development requests exact_or_newer when supported. For project pins without staged restore support (including renv 1.1.4 and 1.1.5) development uses the released image tools in a separate process. Ordinary R and explicit restores keep the project pin. If the image also lacks the policy API, the CLI warns and attempts an exact project restore. CI, explicit --restore and RENVVV_BINARY_POLICY=exact keep locked versions. Only development startup accepts verified usable upgrades with exit 0. Exact mode reports deviations with exit 2. Inspect the summary before analysis. See renvvv for policy details.",
     "crumbs": [
       "renv-cache"
     ]
@@ -492,7 +192,7 @@
     "href": "features/renv-cache.html#options",
     "title": "renv-cache",
     "section": "Options",
-    "text": "Options\n\n\n\n\n\n\n\n\n\nOption\nDescription\nType\nDefault\n\n\n\n\nrepositories\nComma-separated list of GitHub repos whose renv.lock files it will restore, e.g. myUsername/repo1,myUsername/repo2. By default, uses the renv.lock file at the root of the repository. Can specify branch (e.g., myUsername/repo1@branch), renv profile (e.g., myUsername/repo1:renvProfile) or both (e.g., myUsername/repo1@branch:renvProfile)\nstring\n-\n\n\npkg\nComma-separated list of specific packages to cache explicitly.\nstring\n-\n\n\npkgExclude\nComma-separated list of packages to exclude from the renv snapshot restore process.\nstring\n-\n\n\nrestore\nWhether to run package restoration using renvvv::renvvv_restore(). Default is true.\nboolean\ntrue\n\n\nupdate\nWhether to run package update using renvvv::renvvv_update(). If both restore and update are true, renvvv::renvvv_restore_and_update() is used. Default is false.\nboolean\nfalse\n\n\ncreateUnifiedLockfile\nWhether to create a unified renv.lock with renvvv. The last input lockfile takes precedence when packages conflict. ‘auto’ tries when multiple lockfiles or explicit packages are provided and skips incompatible inputs with a warning. ‘true’ requires a unified lockfile. ‘false’ skips creation.\nstring\nauto\n\n\npurgePostUnification\nDetermines which package versions to keep when purging the global cache to save disk space (if a unified lockfile is created). ‘none’ disables purging. ‘keep-one’ retains the update-based lockfile packages if update is true and the restore-based lockfile otherwise. ‘keep-both’ retains both. This option is ignored when no unified lockfile is created.\nstring\nnone\n\n\nrenvvvVersion\nChoose an exact published MiguelRodo/renvvv release for the image tool (X.Y.Z, minimum 0.9.0). Release 0.9.0 falls back to exact.\nstring\n0.10.1\n\n\npartitionRuntime\nSeparate writable storage by distribution, architecture, R series and Bioconductor release at image build. Enable on new shared runtimes.\nboolean\nfalse\n\n\nsetRLibPaths\nSet image-owned renv path defaults without changing R library variables or user/project startup files. False removes any inherited feature-owned defaults.\nboolean\ntrue\n\n\noverrideTokensAtInstall\nIf true, temporarily override GITHUB_TOKEN and set GITHUB_PAT from the best available token (priority: GITHUB_PAT &gt; GH_TOKEN &gt; GITHUB_TOKEN) during the renv package install phase. Tokens are reset to their original values after install completes. Disable if you want to manage tokens manually.\nboolean\ntrue\n\n\nlockfileDir\nPath to the directory containing subdirectories with renv.lock files. Defaults to /usr/local/share/renv-cache/lockfiles.\nstring\n/usr/local/share/renv-cache/lockfiles\n\n\nusePak\nRequest pak for image-build package installation. Native renv is the default and is used if the selected renv lacks pak cache support or a compatible pak is unavailable.\nboolean\nfalse\n\n\npakRecovery\nRequire the isolated cache-aware pak prewarmer. Eligible single-repository locks otherwise prewarm best-effort with the selected build backend. Requires usePak and devProvisioningRenv; incompatible with updates, exclusions or cache purging.\nboolean\nfalse\n\n\npakRecoverySplitDepth\nMaximum pak split rounds per unresolved branch when pakRecovery is enabled. Use 0 to go directly to native renv after the first pak attempt.\nstring\n3\n\n\ndevProvisioningRenv\nUse an experimental, commit-pinned renv from a separate tool library for image provisioning. At runtime opt in with renv-cache-restore –dev-renv; select pak separately.\nboolean\nfalse\n\n\ndebugRenv\nWhether to use verbose renv output. Sets RENV_CONFIG_INSTALL_VERBOSE and RENV_VERBOSE to true when enabled.\nboolean\nfalse\n\n\ninstallSystemRequirements\nUses the Posit API to install apt-dependencies.\nboolean\ntrue\n\n\ncranMirror\nCRAN mirror used for image provisioning.\nstring\nhttps://cloud.r-project.org",
+    "text": "Options\n\n\n\n\n\n\n\n\n\nOption\nDescription\nType\nDefault\n\n\n\n\nrepositories\nComma-separated list of GitHub repos whose renv.lock files it will restore, e.g. myUsername/repo1,myUsername/repo2. By default, uses the renv.lock file at the root of the repository. Can specify branch (e.g., myUsername/repo1@branch), renv profile (e.g., myUsername/repo1:renvProfile) or both (e.g., myUsername/repo1@branch:renvProfile)\nstring\n-\n\n\npkg\nComma-separated list of specific packages to cache explicitly.\nstring\n-\n\n\npkgExclude\nComma-separated list of packages to exclude from the renv snapshot restore process.\nstring\n-\n\n\nrestore\nWhether to run package restoration using renvvv::renvvv_restore(). Default is true.\nboolean\ntrue\n\n\nupdate\nWhether to run package update using renvvv::renvvv_update(). If both restore and update are true, renvvv::renvvv_restore_and_update() is used. Default is false.\nboolean\nfalse\n\n\ncreateUnifiedLockfile\nWhether to create a unified renv.lock with renvvv. The last input lockfile takes precedence when packages conflict. ‘auto’ tries when multiple lockfiles or explicit packages are provided and skips incompatible inputs with a warning. ‘true’ requires a unified lockfile. ‘false’ skips creation.\nstring\nauto\n\n\npurgePostUnification\nDetermines which package versions to keep when purging the global cache to save disk space (if a unified lockfile is created). ‘none’ disables purging. ‘keep-one’ retains the update-based lockfile packages if update is true and the restore-based lockfile otherwise. ‘keep-both’ retains both. This option is ignored when no unified lockfile is created.\nstring\nnone\n\n\nrenvvvVersion\nChoose an exact published MiguelRodo/renvvv release for the image tool (X.Y.Z, minimum 0.9.0). Release 0.9.0 falls back to exact.\nstring\n0.10.2\n\n\npartitionRuntime\nSeparate writable storage by distribution, architecture, R series and Bioconductor release at image build. Enable on new shared runtimes.\nboolean\nfalse\n\n\nsetRLibPaths\nSet image-owned renv path defaults without changing R library variables or user/project startup files. False removes any inherited feature-owned defaults.\nboolean\ntrue\n\n\noverrideTokensAtInstall\nIf true, temporarily override GITHUB_TOKEN and set GITHUB_PAT from the best available token (priority: GITHUB_PAT &gt; GH_TOKEN &gt; GITHUB_TOKEN) during the renv package install phase. Tokens are reset to their original values after install completes. Disable if you want to manage tokens manually.\nboolean\ntrue\n\n\nlockfileDir\nPath to the directory containing subdirectories with renv.lock files. Defaults to /usr/local/share/renv-cache/lockfiles.\nstring\n/usr/local/share/renv-cache/lockfiles\n\n\nusePak\nRequest pak for image-build package installation. Native renv is the default and is used if the selected renv lacks pak cache support or a compatible pak is unavailable.\nboolean\nfalse\n\n\npakRecovery\nRequire the isolated cache-aware pak prewarmer. Eligible single-repository locks otherwise prewarm best-effort with the selected build backend. Requires usePak and devProvisioningRenv; incompatible with updates, exclusions or cache purging.\nboolean\nfalse\n\n\npakRecoverySplitDepth\nMaximum pak split rounds per unresolved branch when pakRecovery is enabled. Use 0 to go directly to native renv after the first pak attempt.\nstring\n3\n\n\ndevProvisioningRenv\nUse an experimental, commit-pinned renv from a separate tool library for image provisioning. At runtime opt in with renv-cache-restore –dev-renv; select pak separately.\nboolean\nfalse\n\n\ndebugRenv\nWhether to use verbose renv output. Sets RENV_CONFIG_INSTALL_VERBOSE and RENV_VERBOSE to true when enabled.\nboolean\nfalse\n\n\ninstallSystemRequirements\nUses the Posit API to install apt-dependencies.\nboolean\ntrue\n\n\ncranMirror\nCRAN mirror used for image provisioning.\nstring\nhttps://cloud.r-project.org",
     "crumbs": [
       "renv-cache"
     ]
@@ -625,6 +325,306 @@
     "text": "Acknowledgments\nThis project incorporates code from AwesomeProject, which is licensed under the MIT License.",
     "crumbs": [
       "renv-cache"
+    ]
+  },
+  {
+    "objectID": "features/apptainer.html",
+    "href": "features/apptainer.html",
+    "title": "apptainer",
+    "section": "",
+    "text": "Install Apptainer, a container system widely used in High Performance Computing (HPC) environments.",
+    "crumbs": [
+      "apptainer"
+    ]
+  },
+  {
+    "objectID": "features/apptainer.html#example-usage",
+    "href": "features/apptainer.html#example-usage",
+    "title": "apptainer",
+    "section": "Example Usage",
+    "text": "Example Usage\n{\n  \"image\": \"mcr.microsoft.com/devcontainers/base:ubuntu\",\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/apptainer:1\": {\n      \"timezone\": \"UTC\"\n    }\n  }\n}",
+    "crumbs": [
+      "apptainer"
+    ]
+  },
+  {
+    "objectID": "features/apptainer.html#options",
+    "href": "features/apptainer.html#options",
+    "title": "apptainer",
+    "section": "Options",
+    "text": "Options\n\n\n\n\n\n\n\n\n\nOption\nType\nDefault\nDescription\n\n\n\n\nversion\nstring\n\"1.5.3\"\nApptainer release version for the Debian GitHub-release fallback, or \"latest\".\n\n\ntimezone\nstring\n\"UTC\"\nTimezone to configure in the container (e.g., \"UTC\", \"Europe/London\", \"America/New_York\"). Required for proper Apptainer mount behavior.",
+    "crumbs": [
+      "apptainer"
+    ]
+  },
+  {
+    "objectID": "features/apptainer.html#notes",
+    "href": "features/apptainer.html#notes",
+    "title": "apptainer",
+    "section": "Notes",
+    "text": "Notes\n\nAdds the ppa:apptainer/ppa repository and installs Apptainer from it on Ubuntu.\nDebian falls back to the selected GitHub release only when Apptainer is unavailable from the distribution repositories, and verifies the downloaded package before installation.\nConfigures tzdata because Apptainer containers often inherit the host’s /etc/localtime.",
+    "crumbs": [
+      "apptainer"
+    ]
+  },
+  {
+    "objectID": "features/apptainer.html#source",
+    "href": "features/apptainer.html#source",
+    "title": "apptainer",
+    "section": "Source",
+    "text": "Source\nsrc/apptainer",
+    "crumbs": [
+      "apptainer"
+    ]
+  },
+  {
+    "objectID": "features/fit-sne.html",
+    "href": "features/fit-sne.html",
+    "title": "fit-sne",
+    "section": "",
+    "text": "Install FIt-SNE (Fast Interpolation-based t-SNE) by compiling it from source, along with the required FFTW 3.3.10 library.",
+    "crumbs": [
+      "fit-sne"
+    ]
+  },
+  {
+    "objectID": "features/fit-sne.html#example-usage",
+    "href": "features/fit-sne.html#example-usage",
+    "title": "fit-sne",
+    "section": "Example Usage",
+    "text": "Example Usage\n{\n  \"image\": \"mcr.microsoft.com/devcontainers/base:ubuntu\",\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/fit-sne:1\": {}\n  }\n}\nWith a specific version:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/fit-sne:1\": {\n      \"version\": \"1.2.1\"\n    }\n  }\n}",
+    "crumbs": [
+      "fit-sne"
+    ]
+  },
+  {
+    "objectID": "features/fit-sne.html#options",
+    "href": "features/fit-sne.html#options",
+    "title": "fit-sne",
+    "section": "Options",
+    "text": "Options\n\n\n\n\n\n\n\n\n\nOption\nType\nDefault\nDescription\n\n\n\n\nversion\nstring\n\"1.2.1\"\nFIt-SNE version tag or commit SHA to install. Use \"latest\" to opt into the current default branch.",
+    "crumbs": [
+      "fit-sne"
+    ]
+  },
+  {
+    "objectID": "features/fit-sne.html#notes",
+    "href": "features/fit-sne.html#notes",
+    "title": "fit-sne",
+    "section": "Notes",
+    "text": "Notes\n\nCompiles FIt-SNE and its FFTW dependency from source, so installation may take a few minutes.\nFFTW 3.3.10 is verified with its pinned SHA-256 checksum before extraction.\nInstalled build dependencies: build-essential, wget, git.",
+    "crumbs": [
+      "fit-sne"
+    ]
+  },
+  {
+    "objectID": "features/fit-sne.html#source",
+    "href": "features/fit-sne.html#source",
+    "title": "fit-sne",
+    "section": "Source",
+    "text": "Source\nsrc/fit-sne",
+    "crumbs": [
+      "fit-sne"
+    ]
+  },
+  {
+    "objectID": "features/github-tokens.html",
+    "href": "features/github-tokens.html",
+    "title": "github-tokens",
+    "section": "",
+    "text": "Manage GitHub authentication tokens (GITHUB_PAT, GITHUB_TOKEN) on each shell startup so that R tools (such as renv) that prioritize GITHUB_TOKEN always have access to the most permissive token available.",
+    "crumbs": [
+      "github-tokens"
+    ]
+  },
+  {
+    "objectID": "features/github-tokens.html#example-usage",
+    "href": "features/github-tokens.html#example-usage",
+    "title": "github-tokens",
+    "section": "Example Usage",
+    "text": "Example Usage\n{\n  \"image\": \"mcr.microsoft.com/devcontainers/base:ubuntu\",\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/github-tokens:1\": {}\n  }\n}",
+    "crumbs": [
+      "github-tokens"
+    ]
+  },
+  {
+    "objectID": "features/github-tokens.html#options",
+    "href": "features/github-tokens.html#options",
+    "title": "github-tokens",
+    "section": "Options",
+    "text": "Options\n\n\n\n\n\n\n\n\n\nOption\nType\nDefault\nDescription\n\n\n\n\nelevateGitHubToken\nboolean\ntrue\nIf true and a more permissive token (GH_TOKEN or GITHUB_PAT) is available, override GITHUB_TOKEN to match it. Helps R tools like renv that prioritize GITHUB_TOKEN.\n\n\noverrideGitHubToken\nboolean\nfalse\nIf true, force GITHUB_TOKEN to be set to either GH_TOKEN or GITHUB_PAT (in priority order), regardless of its existing value. Use only if you always want to override GITHUB_TOKEN.",
+    "crumbs": [
+      "github-tokens"
+    ]
+  },
+  {
+    "objectID": "features/github-tokens.html#notes",
+    "href": "features/github-tokens.html#notes",
+    "title": "github-tokens",
+    "section": "Notes",
+    "text": "Notes\n\nToken priority\nWhen elevateGitHubToken is true, the token used to override GITHUB_TOKEN is chosen in this order:\n\nGITHUB_PAT\nGH_TOKEN\n(no override if neither is available)\n\n\n\nBuild-time vs. session-time token management\nThis feature manages tokens on every shell startup (session-time). For build-time token management during renv package installation, see the renv-cache feature’s overrideTokensAtInstall option.\n\n\nRelated feature\nUse github-tokens together with renv-cache for comprehensive token management:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/renv-cache:1\": {},\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/github-tokens:1\": {}\n  }\n}",
+    "crumbs": [
+      "github-tokens"
+    ]
+  },
+  {
+    "objectID": "features/github-tokens.html#source",
+    "href": "features/github-tokens.html#source",
+    "title": "github-tokens",
+    "section": "Source",
+    "text": "Source\nsrc/github-tokens",
+    "crumbs": [
+      "github-tokens"
+    ]
+  },
+  {
+    "objectID": "features/repos.html",
+    "href": "features/repos.html",
+    "title": "repos",
+    "section": "",
+    "text": "WarningDeprecated\n\n\n\nThe repos feature is retained for backwards compatibility. Use utils for new configurations; it installs the same repos CLI and can also install setupmjr.",
+    "crumbs": [
+      "repos"
+    ]
+  },
+  {
+    "objectID": "features/repos.html#existing-usage",
+    "href": "features/repos.html#existing-usage",
+    "title": "repos",
+    "section": "Existing Usage",
+    "text": "Existing Usage\nExisting configurations can continue to use the feature:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/repos:3\": {\n      \"runOnStart\": false\n    }\n  }\n}",
+    "crumbs": [
+      "repos"
+    ]
+  },
+  {
+    "objectID": "features/repos.html#options",
+    "href": "features/repos.html#options",
+    "title": "repos",
+    "section": "Options",
+    "text": "Options\n\n\n\n\n\n\n\n\n\nOption\nType\nDefault\nDescription\n\n\n\n\nrunOnStart\nboolean\nfalse\nAutomatically run repos clone when the container starts.",
+    "crumbs": [
+      "repos"
+    ]
+  },
+  {
+    "objectID": "features/repos.html#migration-to-utils",
+    "href": "features/repos.html#migration-to-utils",
+    "title": "repos",
+    "section": "Migration to utils",
+    "text": "Migration to utils\nReplace the feature identifier and keep runOnStart if you use it:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/utils:1\": {\n      \"installRepos\": true,\n      \"runOnStart\": false\n    }\n  }\n}\nutils enables installRepos and installSetupmjr by default.",
+    "crumbs": [
+      "repos"
+    ]
+  },
+  {
+    "objectID": "features/repos.html#source",
+    "href": "features/repos.html#source",
+    "title": "repos",
+    "section": "Source",
+    "text": "Source\nsrc/repos",
+    "crumbs": [
+      "repos"
+    ]
+  },
+  {
+    "objectID": "features/mermaid.html",
+    "href": "features/mermaid.html",
+    "title": "mermaid",
+    "section": "",
+    "text": "Install Mermaid CLI (mmdc) to generate diagrams from .mmd files. Sets up a non-root user and Puppeteer configuration for headless rendering.",
+    "crumbs": [
+      "mermaid"
+    ]
+  },
+  {
+    "objectID": "features/mermaid.html#example-usage",
+    "href": "features/mermaid.html#example-usage",
+    "title": "mermaid",
+    "section": "Example Usage",
+    "text": "Example Usage\n{\n  \"image\": \"mcr.microsoft.com/devcontainers/base:ubuntu\",\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/mermaid:1\": {}\n  }\n}\nWith a custom user and Node.js version:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/mermaid:1\": {\n      \"userName\": \"mermaiduser\",\n      \"nodeVersion\": \"20\"\n    }\n  }\n}",
+    "crumbs": [
+      "mermaid"
+    ]
+  },
+  {
+    "objectID": "features/mermaid.html#options",
+    "href": "features/mermaid.html#options",
+    "title": "mermaid",
+    "section": "Options",
+    "text": "Options\n\n\n\n\n\n\n\n\n\nOption\nType\nDefault\nDescription\n\n\n\n\nuserName\nstring\n\"mermaiduser\"\nUsername under which Mermaid CLI will run.\n\n\npuppeteerConfigDir\nstring\n\"/usr/local/share/mermaid-config\"\nDirectory to store Puppeteer configuration files.\n\n\nnodeVersion\nstring\n\"lts\"\nNode.js version to install if not present (e.g., \"lts\", \"20\", \"18\").",
+    "crumbs": [
+      "mermaid"
+    ]
+  },
+  {
+    "objectID": "features/mermaid.html#notes",
+    "href": "features/mermaid.html#notes",
+    "title": "mermaid",
+    "section": "Notes",
+    "text": "Notes\n\nRequires Node.js — the feature will install it if not already present.\nInstalls system libraries required by Puppeteer (Chromium dependencies).\nSince 1.5.5, the feature installs the Chrome Headless Shell revision requested by the Puppeteer bundled with mmdc. Alpine and Fedora use the system Chromium.\nThe non-root mermaiduser is used to run the headless browser safely inside the container.",
+    "crumbs": [
+      "mermaid"
+    ]
+  },
+  {
+    "objectID": "features/mermaid.html#source",
+    "href": "features/mermaid.html#source",
+    "title": "mermaid",
+    "section": "Source",
+    "text": "Source\nsrc/mermaid",
+    "crumbs": [
+      "mermaid"
+    ]
+  },
+  {
+    "objectID": "features/cmdstan.html",
+    "href": "features/cmdstan.html",
+    "title": "cmdstan",
+    "section": "",
+    "text": "Install CmdStan, the command-line interface to Stan — a state-of-the-art platform for Bayesian probabilistic programming and statistical inference.\nThe feature downloads the official CmdStan release tarball, pre-compiles the Stan C++ toolchain during the image build, and configures the CMDSTAN environment variable system-wide so that the installation survives container rebuilds without requiring any per-session setup.",
+    "crumbs": [
+      "cmdstan"
+    ]
+  },
+  {
+    "objectID": "features/cmdstan.html#example-usage",
+    "href": "features/cmdstan.html#example-usage",
+    "title": "cmdstan",
+    "section": "Example Usage",
+    "text": "Example Usage\n{\n  \"image\": \"mcr.microsoft.com/devcontainers/base:ubuntu\",\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/cmdstan:1\": {}\n  }\n}\nWith a specific version and R integration disabled:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/cmdstan:1\": {\n      \"version\": \"2.36.0\",\n      \"installRPackage\": false\n    }\n  }\n}\nWith Python integration disabled:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/cmdstan:1\": {\n      \"installPythonPackage\": false\n    }\n  }\n}",
+    "crumbs": [
+      "cmdstan"
+    ]
+  },
+  {
+    "objectID": "features/cmdstan.html#options",
+    "href": "features/cmdstan.html#options",
+    "title": "cmdstan",
+    "section": "Options",
+    "text": "Options\n\n\n\n\n\n\n\n\n\nOption\nType\nDefault\nDescription\n\n\n\n\nversion\nstring\n\"2.36.0\"\nCmdStan version to install (e.g. \"2.36.0\"). Use \"latest\" to always pull the newest release.\n\n\ninstallDir\nstring\n\"/opt/cmdstan\"\nBase directory under which the versioned CmdStan folder is created (e.g. /opt/cmdstan/cmdstan-2.36.0).\n\n\ninstallRPackage\nboolean\ntrue\nWhen true and R is present in the image, install the cmdstanr R package and configure it to use the system CmdStan installation.\n\n\ninstallPythonPackage\nboolean\ntrue\nWhen true and Python/pip is present in the image, install the cmdstanpy Python package and configure it to use the system CmdStan installation.",
+    "crumbs": [
+      "cmdstan"
+    ]
+  },
+  {
+    "objectID": "features/cmdstan.html#notes",
+    "href": "features/cmdstan.html#notes",
+    "title": "cmdstan",
+    "section": "Notes",
+    "text": "Notes\n\nHow the installation survives image builds\nStandard Stan/R workflows (e.g. cmdstanr::install_cmdstan()) download CmdStan into the user’s home directory (~/.cmdstan/), which is often not included in the container image or is overwritten on rebuild. This feature instead:\n\nInstalls CmdStan to &lt;installDir&gt;/cmdstan-&lt;version&gt;/ — a system-wide, persistent location.\nCreates a stable symlink at &lt;installDir&gt;/current for tooling that needs a version-independent path.\nExports CMDSTAN and updates PATH via /etc/profile.d/cmdstan.sh and /etc/environment, so every shell session automatically sees the correct path.\nIf R is available, writes CMDSTAN=&lt;path&gt; to R’s Renviron.site so that cmdstanr picks up the system installation without any runtime configuration.\n\n\n\nCompilation time\nmake build compiles the Stan Math library and several C++ utilities. Expect this step to take 3–10 minutes depending on the number of CPU cores available during the build.\n\n\nUsing CmdStan with R (cmdstanr)\nWhen installRPackage is true and R is present, the feature installs cmdstanr from the Stan universe and persists the path via Renviron.site. No additional R-side configuration is needed:\nlibrary(cmdstanr)\ncmdstan_path()   # returns /opt/cmdstan/cmdstan-&lt;version&gt;\n\n\nUsing CmdStan with Python (cmdstanpy)\nWhen installPythonPackage is true and Python/pip is present, the feature installs cmdstanpy via pip. Because the CMDSTAN environment variable is set system-wide, cmdstanpy automatically picks up the system installation:\nimport cmdstanpy\ncmdstanpy.cmdstan_path()   # returns /opt/cmdstan/cmdstan-&lt;version&gt;\n\n\nUsing CmdStan directly\nAfter the container starts, the stanc compiler and stansummary utility are on PATH:\nstanc --version\nstansummary --help",
+    "crumbs": [
+      "cmdstan"
+    ]
+  },
+  {
+    "objectID": "features/cmdstan.html#source",
+    "href": "features/cmdstan.html#source",
+    "title": "cmdstan",
+    "section": "Source",
+    "text": "Source\nsrc/cmdstan",
+    "crumbs": [
+      "cmdstan"
     ]
   }
 ]
