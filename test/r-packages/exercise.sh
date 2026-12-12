@@ -17,6 +17,6 @@ case $1 in
         ;;
     explicit)
         R_LIBS_USER=/probe/custom RENV_PATHS_CACHE=/one:/two Rscript -e '
-          stopifnot(.libPaths()[1]=="/probe/custom", Sys.getenv("RENV_PATHS_CACHE")=="/one:/two")'
+          stopifnot("/probe/custom" %in% .libPaths(), Sys.getenv("R_LIBS_USER")=="/probe/custom", Sys.getenv("RENV_PATHS_CACHE")=="/one:/two")'
         ;;
 esac

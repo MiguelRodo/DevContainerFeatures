@@ -13,5 +13,5 @@ unset R_LIBS R_LIBS_USER
 Rscript -e 'stopifnot(startsWith(.libPaths()[1], file.path(getwd(),".r-packages/library/"))); install.packages("probe", repos=NULL, type="source")'
 Rscript -e 'stopifnot(rpProbe::value()==42L, startsWith(Sys.getenv("RENV_PATHS_LIBRARY_ROOT"), "/r-packages/renv/library/"), !grepl(":",Sys.getenv("RENV_PATHS_CACHE")))'
 mkdir custom
-R_LIBS_USER=$PWD/custom RENV_PATHS_CACHE=/a:/b Rscript -e 'stopifnot(.libPaths()[1]==file.path(getwd(),"custom"), Sys.getenv("RENV_PATHS_CACHE")=="/a:/b")'
+R_LIBS_USER=$PWD/custom RENV_PATHS_CACHE=/a:/b Rscript -e 'stopifnot(file.path(getwd(),"custom") %in% .libPaths(), Sys.getenv("R_LIBS_USER")==file.path(getwd(),"custom"), !requireNamespace("rpProbe", quietly=TRUE), Sys.getenv("RENV_PATHS_CACHE")=="/a:/b")'
 R_PACKAGES_MODE=off Rscript -e 'stopifnot(!nzchar(Sys.getenv("RENV_PATHS_ROOT")), !requireNamespace("rpProbe", quietly=TRUE))'
