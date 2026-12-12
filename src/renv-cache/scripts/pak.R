@@ -8,7 +8,7 @@ renv_cache_release <- function(version) {
       url = paste0("https://github.com/MiguelRodo/renvvv/releases/download/v", version,
                    "/renvvv_", version, ".tar.gz"))
 }
-renv_cache_renvvv <- renv_cache_release("0.10.1")
+renv_cache_renvvv <- renv_cache_release("0.10.2")
 renv_cache_share <- "/usr/local/share/renv-cache"
 renv_cache_dev_ref <- "f7cc5022e8d17558d9f4fa4840365e8339a11964"
 
