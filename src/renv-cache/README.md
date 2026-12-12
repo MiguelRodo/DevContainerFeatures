@@ -66,7 +66,13 @@ The image configures R's cache and library paths. On the first R session in an e
 
 Keep provisioning explicit so the editor can open while dependencies are incomplete. Run `renv-cache-restore --restore` from the project to restore exact versions, including cached packages, and request `--update` separately when you want an update. A development configuration can invoke the same explicit restore at a lifecycle stage it owns. A workspace without a lockfile can start R immediately and opt in to renv via `renv-cache-init`.
 
-The full `renv-cache` CI lane runs `bash test/renv-cache-lifecycle/test.sh` with Docker and Dev Container CLI 0.89.0. It creates, reconnects to, stops and restarts, and rebuilds non-root workspaces with a warm library, an absent dependency, and no lockfile under Docker's `none` network. It checks the resolved hooks, exact pin, compiled cache hit, workspace and home startup files, and the status of an explicit restore with a missing dependency. The runner records timings in `timings.tsv` in the printed scratch directory.
+The full `renv-cache` CI lane runs `bash test/renv-cache-lifecycle/test.sh` with Docker and Dev Container CLI 0.89.0. It creates, reconnects to, stops and restarts, and rebuilds non-root workspaces with a warm library, an absent dependency, and no lockfile under Docker's `none` network. It checks the resolved hooks, exact pin, compiled cache hit, workspace and home startup files, and the status of an explicit restore with a missing dependency. The runner prints the results and keeps three files in its scratch directory.
+
+- `timings.tsv` covers a build without Docker layer reuse, explicit offline restore, repeated starts and rebuilds. Build time includes system packages and network transfers. Docker can already have the base image. Setting `RENV_LIFECYCLE_BASE` permits layer reuse so a local image works without a registry pull.
+- `image.txt` records the base, R and CLI versions, Docker image size and apparent bytes under `/renv/cache`.
+- `cache.tsv` counts locked analysis packages linked to the image cache after each explicit restore scenario. It excludes the renv bootstrap. The warm project should have one hit and zero misses. The project with the deliberately unavailable package should have one hit and one miss.
+
+A local run on R 4.4.3 with Dev Container CLI 0.91.0 took 72.8 s to build and 6.7 s to restore offline. The image occupied 2.50 GB and the cache 1.19 MB. Reopening the warm container took 0.58–1.31 s. This run used the pinned base's existing system packages with its Ubuntu mirror disabled after a mirror checksum error. The timings are examples and have no pass threshold.
 
 In one local R 4.4.3 run, reconnecting to a running warm container took 0.70–1.05 s. A warm `Rscript` check took 2.28–2.97 s, including the CLI call, project activation and compiled-package checks. The same CLI check took 1.29–1.54 s in a workspace without a lockfile. The first R launch took 11.25 s with installation of the baked renv pin, and the explicit cached package restore took 5.68 s. Keep the lifecycle on image configuration alone and pay the pin bootstrap cost when a project first opens R.
 
@@ -664,32 +670,45 @@ cache link, loadability, and unchanged lockfile. The initial download and
 feature bootstrap still need external services; the proxy check is not a
 network-namespace isolation test.
 
-This PR is a partial contribution to #319; it does **not** establish image-time
-prewarming, user-facing command or lifecycle-hook behavior, non-root
-provisioning, failure recovery, cache misses, alternative versions,
-retained-workspace rebuilds, exclusions, or purge/unification behavior. Keep
-#319 open until those behaviours have focused coverage.
+### Native prewarming and recovery
 
-One prewarming failure can be reproduced by configuring the scenario with
-`pkg: "jsonlite@1.8.8"`, `createUnifiedLockfile: "false"`, and
-`installSystemRequirements: false`, then running the command above with
-`miguelrodo.r-universe.dev` unavailable. In the observed run, project-local
-`renvvv` installation failed, the explicit package installation reported
-`there is no package called 'renvvv'`, and the feature build still succeeded
-without warming `jsonlite`. The subsequent runtime restore also encountered a
-permissions error under `/renv/local/source/repository` after the container
-user ID changed. Track the bootstrap and independent-package failure cases
-with #322. Add acceptance coverage proving the requested package is either
-cached or reported as failed (never silently skipped), and that a deliberately
-failing package does not prevent independent packages from being installed
-and reported.
+Use Docker, Python 3 and Dev Container CLI 0.89.0 from the repository root.
+The full Linux feature job runs these checks alongside the lifecycle and
+retained-workspace tests.
 
-Separately, running `renv-cache-restore -r` as the image's `rstudio` user on a
-fresh project with an empty lockfile in a `docker run --network none` container
-failed while trying to download `remotes` after project activation. Thus the
-offline runtime-cache test above must not be interpreted as an offline test of
-the user-facing command. Track fixes and non-root lifecycle coverage in #322;
-test older image/workspace permission compatibility under #321.
+```bash
+bash test/renv-cache-native/test.sh
+devcontainer features test --global-scenarios-only . --filter renv-cache
+```
+
+The native build requests `fixture/public@term:course`. A local stand-in
+answers the exact GitHub Contents API request for the branch and profile.
+The image builds real source packages from a local repository. One package
+fails compilation, another is unavailable and its dependant is blocked.
+Two independent packages must survive. The non-root runtime has no network
+or access to the source repository. It must load both packages from
+`/renv/cache`, report the other three by name, exit with status 2 and
+preserve the lockfile. A fatal configuration error returns status 1.
+
+The test inspects saved image layer paths and lockfiles for an excluded
+synthetic package and two levels of dependants. The feature downloads and
+filters the remote input during the same build step. A file copied into an
+earlier Docker layer remains there. Remove private records before copying
+a lockfile into the build context. The test uses no private sources or
+credentials and does not check live GitHub availability, API limits or
+authentication. Image bootstrap still requires network access.
+
+A second build sets `restore: false`, `update: true` and a local `cranMirror`.
+It must cache the newer compiled package without changing the input pin.
+For per-project updates, including restore followed by update, a custom
+`cranMirror` takes precedence over renvvv's Linux binary mirror preference.
+The default CRAN URL retains the existing binary preference.
+
+The global scenarios cover copied and combined lockfiles, explicit extra
+packages, restore with update, cache purging, profile init, exact and relaxed
+restores, and pak recovery. The lifecycle check separately times ordinary R
+startup and explicit restore. An offline restore can retry repository metadata
+even when it ultimately links all requested packages from the cache.
 
 
 ---
