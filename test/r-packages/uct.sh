@@ -38,6 +38,12 @@ From: docker.io/rocker/r-ver:4.4.3
     set -e
     mkdir -p /renv/cache /probe
     R CMD INSTALL /opt/renv.tar.gz
+    # renv 1.1.5 initializes every cache on load, including the read-only fallback.
+    RENV_PATHS_CACHE=/renv/cache Rscript --vanilla -e '
+        path <- renv::paths$cache()
+        stopifnot(startsWith(path, "/renv/cache/"), dir.create(path, recursive = TRUE))
+        writeLines("*", file.path(path, ".renvignore"))'
+
     bash /opt/feature/install.sh
 DEF
 apptainer build --disable-cache smoke.sif test.def
