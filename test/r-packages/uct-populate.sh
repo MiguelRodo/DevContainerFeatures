@@ -37,7 +37,7 @@ echo 'f4d675cc012ebc1a7121698211d67433ba87c024d4e211b3dc89b013ecdbddfb  renvvv.t
 # UCT binds /scratch before %post. Writable builds cannot create that destination.
 cat > test.def <<'DEF'
 Bootstrap: docker
-From: docker.io/rocker/r-ver:4.5.3@sha256:f5a72ffeea7ed592b2a5990f87101beef8ef3cae0e4ff7327088e80368f0aef9
+From: docker.io/rocker/r-ver@sha256:f5a72ffeea7ed592b2a5990f87101beef8ef3cae0e4ff7327088e80368f0aef9
 %labels
     io.github.miguelrodo.r-packages 1
 %files
