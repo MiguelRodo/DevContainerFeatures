@@ -5,13 +5,13 @@ This significantly speeds up container rebuilds by avoiding repeated package dow
 
 ### Development startup
 
-Use one `.devcontainer/devcontainer.json` with renv-cache 1.19.0 or later.
+Use one `.devcontainer/devcontainer.json` with renv-cache 1.19.1 or later.
 
 ```json
 {
   "image": "ghcr.io/rocker-org/devcontainer/r-ver:4.4",
   "features": {
-    "ghcr.io/miguelrodo/devcontainerfeatures/renv-cache:1.19.0": {
+    "ghcr.io/miguelrodo/devcontainerfeatures/renv-cache:1.19.1": {
       "partitionRuntime": true
     }
   },

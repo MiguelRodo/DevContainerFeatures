@@ -13,7 +13,7 @@ The [production R and Bioconductor image](https://miguelrodo.github.io/devcontai
 
 For a SIF built from the image, [apptainermjr](https://miguelrodo.github.io/apptainermjr/) can bind a private directory at `/renv/runtime`. Keep the project activation files and the same runtime across launches. Test the real project lockfile before going offline.
 
-## Development startup in 1.19.0
+## Development startup in 1.19.1
 
 Follow the [single project example](https://github.com/MiguelRodo/DevContainerFeatures/blob/main/src/renv-cache/NOTES.md#development-startup) for Docker, WSL and Codespaces. On Apptainer, bind persistent scratch at `/renv/runtime`. Keep `/renv/cache` visible. Use `RENV_CACHE_RUNTIME` to relocate writable paths together.
 
