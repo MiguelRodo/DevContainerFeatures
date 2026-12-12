@@ -10,7 +10,7 @@ printf 'Package: rpProbe\nVersion: 1.0\nTitle: Test\nDescription: Test.\nAuthor:
 echo 'export(value)' > probe/NAMESPACE
 echo 'value <- function() 42L' > probe/R/value.R
 unset R_LIBS R_LIBS_USER RENVVV_RESTORE_POLICY
-Rscript -e 'stopifnot(Sys.getenv("RENVVV_RESTORE_POLICY") == "exact_or_newer",
+Rscript -e 'stopifnot(is.na(Sys.getenv("RENVVV_RESTORE_POLICY", unset = NA_character_)),
                       is.null(getOption("renvvv.restore_policy")), !"renvvv" %in% loadedNamespaces())'
 RENVVV_RESTORE_POLICY=exact Rscript -e 'stopifnot(Sys.getenv("RENVVV_RESTORE_POLICY") == "exact")'
 Rscript -e 'stopifnot(startsWith(.libPaths()[1], file.path(getwd(),".r-packages/library/"))); install.packages("probe", repos=NULL, type="source")'
