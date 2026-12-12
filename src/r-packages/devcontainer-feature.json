@@ -1,0 +1,14 @@
+{
+    "name": "R package storage",
+    "id": "r-packages",
+    "version": "1.0.0",
+    "description": "Keep ordinary R libraries and isolated renv projects on writable storage.",
+    "options": {
+        "bioconductor": {
+            "type": "string",
+            "default": "auto",
+            "description": "Bioconductor release, e.g. 3.20. Auto detects BiocVersion or BIOCONDUCTOR_VERSION, otherwise uses plain R."
+        }
+    },
+    "onCreateCommand": ["/usr/local/bin/r-packages-connect"]
+}

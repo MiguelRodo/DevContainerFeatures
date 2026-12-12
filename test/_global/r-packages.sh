@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(mktemp -d)/"
+mkdir 'checkout with spaces'
+cd 'checkout with spaces'
+r-packages-connect
+r-packages-connect
+mkdir -p probe/R
+printf 'Package: rpProbe\nVersion: 1.0\nTitle: Test\nDescription: Test.\nAuthor: Test\nMaintainer: Test <test@example.org>\nLicense: MIT\n' > probe/DESCRIPTION
+echo 'export(value)' > probe/NAMESPACE
+echo 'value <- function() 42L' > probe/R/value.R
+unset R_LIBS R_LIBS_USER
+Rscript -e 'stopifnot(startsWith(.libPaths()[1], file.path(getwd(),".r-packages/library/"))); install.packages("probe", repos=NULL, type="source")'
+Rscript -e 'stopifnot(rpProbe::value()==42L, startsWith(Sys.getenv("RENV_PATHS_LIBRARY_ROOT"), "/r-packages/renv/library/"), !grepl(":",Sys.getenv("RENV_PATHS_CACHE")))'
+mkdir custom
+R_LIBS_USER=$PWD/custom RENV_PATHS_CACHE=/a:/b Rscript -e 'stopifnot(.libPaths()[1]==file.path(getwd(),"custom"), Sys.getenv("RENV_PATHS_CACHE")=="/a:/b")'
+R_PACKAGES_MODE=off Rscript -e 'stopifnot(!nzchar(Sys.getenv("RENV_PATHS_ROOT")), !requireNamespace("rpProbe", quietly=TRUE))'
