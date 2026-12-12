@@ -1,0 +1,41 @@
+name: Smoke test the published R package Feature
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/published-r-packages.yml
+
+permissions:
+  contents: read
+
+jobs:
+  published:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build a fresh labelled image from GHCR without a Dockerfile
+        run: |
+          npm install -g @devcontainers/cli@0.89.0
+          work="$RUNNER_TEMP/work"
+          mkdir -p "$work/.devcontainer"
+          jq '."r-packages-prewarm" |
+            .features = {"ghcr.io/miguelrodo/devcontainerfeatures/r-packages:1.0.0": .features."r-packages"}' \
+            test/_global/scenarios.json > "$work/.devcontainer/devcontainer.json"
+          cat "$work/.devcontainer/devcontainer.json"
+          devcontainer build --workspace-folder "$work" --no-cache --image-name local-r-packages \
+            --label io.github.miguelrodo.r-packages=1
+          docker image inspect local-r-packages --format '{{.Id}} {{.Size}} {{json .Config.Labels}}'
+          docker image inspect local-r-packages | jq -e '.[0].Config.Labels["io.github.miguelrodo.r-packages"] == "1"'
+      - name: Verify prewarmed and user-installed packages across disconnected launches
+        run: |
+          mkdir "$RUNNER_TEMP/probe"
+          cp test/r-packages/{fixture.sh,probe.R} test/_global/r-packages-prewarm.sh "$RUNNER_TEMP/probe/"
+          (cd "$RUNNER_TEMP/probe" && bash fixture.sh)
+          for phase in plain warm; do
+            docker run --rm --network none -v packages:/r-packages \
+              -v "$RUNNER_TEMP/probe:/probe:ro" -w /probe local-r-packages \
+              bash -ec 'bash r-packages-prewarm.sh && Rscript probe.R "$1"' -- "$phase"
+          done
