@@ -17,7 +17,7 @@ The catalogue below is generated from `src/<feature>/devcontainer-feature.json`,
 | [`fit-sne`](docs/features/fit-sne.qmd) | `1.1.5` | Current | Installs FIt-SNE (Fast Interpolation-based t-SNE) by compiling from source. |
 | [`github-tokens`](docs/features/github-tokens.qmd) | `1.1.0` | Current | Manage GitHub authentication tokens (GITHUB_PAT, GITHUB_TOKEN) on each shell startup |
 | [`mermaid`](docs/features/mermaid.qmd) | `1.5.5` | Current | Installs Mermaid CLI to generate diagrams. Sets up a non-root user and Puppeteer configuration. |
-| [`renv-cache`](docs/features/renv-cache.qmd) | `1.19.0` | Current | Configure R with renv cache |
+| [`renv-cache`](docs/features/renv-cache.qmd) | `1.19.1` | Current | Configure R with renv cache |
 | [`repos`](docs/features/repos.qmd) | `3.1.0` | Deprecated | (DEPRECATED: Use the 'utils' feature instead) Installs the 'repos' CLI tool to manage multiple Git repositories. Optionally runs 'repos clone' when the container starts to clone repositories defined in repos.list. |
 | [`utils`](docs/features/utils.qmd) | `1.2.2` | Current | Installs Miguel Rodo's utilities like 'repos' and 'setupmjr'. |
 <!-- END GENERATED FEATURE CATALOGUE -->
