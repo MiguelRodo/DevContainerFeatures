@@ -266,6 +266,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
    
   <ul>
   <li><a href="#use-a-prebuilt-image" id="toc-use-a-prebuilt-image" class="nav-link active" data-scroll-target="#use-a-prebuilt-image">Use a prebuilt image</a></li>
+  <li><a href="#custom-mirrors-in-1.18.1" id="toc-custom-mirrors-in-1.18.1" class="nav-link" data-scroll-target="#custom-mirrors-in-1.18.1">Custom mirrors in 1.18.1</a></li>
   <li><a href="#upgrading-to-1.18.0" id="toc-upgrading-to-1.18.0" class="nav-link" data-scroll-target="#upgrading-to-1.18.0">Upgrading to 1.18.0</a></li>
   <li><a href="#example-usage" id="toc-example-usage" class="nav-link" data-scroll-target="#example-usage">Example Usage</a></li>
   <li><a href="#options" id="toc-options" class="nav-link" data-scroll-target="#options">Options</a></li>
@@ -328,6 +329,11 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <h2 class="anchored" data-anchor-id="use-a-prebuilt-image">Use a prebuilt image</h2>
 <p>The <a href="https://miguelrodo.github.io/devcontainers/">production R and Bioconductor image</a> includes renv-cache 1.18.0. The <a href="https://miguelrodo.github.io/comp/">comp template</a> selects that image directly. Add the feature yourself when starting from a base that does not already include it.</p>
 <p>For a SIF built from the image, <a href="https://miguelrodo.github.io/apptainermjr/">apptainermjr</a> can bind a private directory at <code>/renv/runtime</code>. Keep the project activation files and the same runtime across launches. Test the real project lockfile before going offline.</p>
+</section>
+<section id="custom-mirrors-in-1.18.1" class="level2">
+<h2 class="anchored" data-anchor-id="custom-mirrors-in-1.18.1">Custom mirrors in 1.18.1</h2>
+<p>For image builds with <code>update: true</code>, a custom <code>cranMirror</code> now takes precedence over the default Linux binary mirror when updating individual projects. This applies with or without an initial restore. The default CRAN setting keeps the existing binary preference.</p>
+<p>The <a href="https://github.com/MiguelRodo/DevContainerFeatures/blob/main/src/renv-cache/NOTES.md#native-prewarming-and-recovery">integration checks</a> cover offline cache reuse after partial failure and recursive package exclusions. Filter private records before using Docker <code>COPY</code>. Removing a package from a later layer cannot remove its records from an earlier one.</p>
 </section>
 <section id="upgrading-to-1.18.0" class="level2">
 <h2 class="anchored" data-anchor-id="upgrading-to-1.18.0">Upgrading to 1.18.0</h2>

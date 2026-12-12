@@ -261,7 +261,7 @@
     "href": "index.html#features",
     "title": "DevContainer Features",
     "section": "Features",
-    "text": "Features\nEach feature can be added to devcontainer.json from ghcr.io/MiguelRodo/DevContainerFeatures/&lt;feature-name&gt;. This catalogue is generated from src/&lt;feature&gt;/devcontainer-feature.json.\n\n\n\n\nFeature\nVersion\nStatus\nDescription\n\n\n\n\napptainer\n1.1.7\nCurrent\nInstall Apptainer, a container system for HPC\n\n\nbuild-info\n1.4.2\nCurrent\nBakes build-time release version and date metadata directly into a system-wide command.\n\n\ncmdstan\n1.1.4\nCurrent\nInstalls CmdStan (the Stan probabilistic programming system command-line interface) from the official GitHub release, compiles it during image build, and configures the CMDSTAN environment variable system-wide so the installation survives container rebuilds.\n\n\nfit-sne\n1.1.5\nCurrent\nInstalls FIt-SNE (Fast Interpolation-based t-SNE) by compiling from source.\n\n\ngithub-tokens\n1.1.0\nCurrent\nManage GitHub authentication tokens (GITHUB_PAT, GITHUB_TOKEN) on each shell startup\n\n\nmermaid\n1.5.5\nCurrent\nInstalls Mermaid CLI to generate diagrams. Sets up a non-root user and Puppeteer configuration.\n\n\nrenv-cache\n1.18.0\nCurrent\nConfigure R with renv cache\n\n\nrepos\n3.1.0\nDeprecated\n(DEPRECATED: Use the ‘utils’ feature instead) Installs the ‘repos’ CLI tool to manage multiple Git repositories. Optionally runs ‘repos clone’ when the container starts to clone repositories defined in repos.list.\n\n\nutils\n1.2.2\nCurrent\nInstalls Miguel Rodo’s utilities like ‘repos’ and ‘setupmjr’.\n\n\n\n\nThe deprecated repos feature remains available for existing configurations. Use utils for new work."
+    "text": "Features\nEach feature can be added to devcontainer.json from ghcr.io/MiguelRodo/DevContainerFeatures/&lt;feature-name&gt;. This catalogue is generated from src/&lt;feature&gt;/devcontainer-feature.json.\n\n\n\n\nFeature\nVersion\nStatus\nDescription\n\n\n\n\napptainer\n1.1.7\nCurrent\nInstall Apptainer, a container system for HPC\n\n\nbuild-info\n1.4.2\nCurrent\nBakes build-time release version and date metadata directly into a system-wide command.\n\n\ncmdstan\n1.1.4\nCurrent\nInstalls CmdStan (the Stan probabilistic programming system command-line interface) from the official GitHub release, compiles it during image build, and configures the CMDSTAN environment variable system-wide so the installation survives container rebuilds.\n\n\nfit-sne\n1.1.5\nCurrent\nInstalls FIt-SNE (Fast Interpolation-based t-SNE) by compiling from source.\n\n\ngithub-tokens\n1.1.0\nCurrent\nManage GitHub authentication tokens (GITHUB_PAT, GITHUB_TOKEN) on each shell startup\n\n\nmermaid\n1.5.5\nCurrent\nInstalls Mermaid CLI to generate diagrams. Sets up a non-root user and Puppeteer configuration.\n\n\nrenv-cache\n1.18.1\nCurrent\nConfigure R with renv cache\n\n\nrepos\n3.1.0\nDeprecated\n(DEPRECATED: Use the ‘utils’ feature instead) Installs the ‘repos’ CLI tool to manage multiple Git repositories. Optionally runs ‘repos clone’ when the container starts to clone repositories defined in repos.list.\n\n\nutils\n1.2.2\nCurrent\nInstalls Miguel Rodo’s utilities like ‘repos’ and ‘setupmjr’.\n\n\n\n\nThe deprecated repos feature remains available for existing configurations. Use utils for new work."
   },
   {
     "objectID": "index.html#quick-start",
@@ -443,6 +443,16 @@
     "title": "renv-cache",
     "section": "Use a prebuilt image",
     "text": "Use a prebuilt image\nThe production R and Bioconductor image includes renv-cache 1.18.0. The comp template selects that image directly. Add the feature yourself when starting from a base that does not already include it.\nFor a SIF built from the image, apptainermjr can bind a private directory at /renv/runtime. Keep the project activation files and the same runtime across launches. Test the real project lockfile before going offline.",
+    "crumbs": [
+      "renv-cache"
+    ]
+  },
+  {
+    "objectID": "features/renv-cache.html#custom-mirrors-in-1.18.1",
+    "href": "features/renv-cache.html#custom-mirrors-in-1.18.1",
+    "title": "renv-cache",
+    "section": "Custom mirrors in 1.18.1",
+    "text": "Custom mirrors in 1.18.1\nFor image builds with update: true, a custom cranMirror now takes precedence over the default Linux binary mirror when updating individual projects. This applies with or without an initial restore. The default CRAN setting keeps the existing binary preference.\nThe integration checks cover offline cache reuse after partial failure and recursive package exclusions. Filter private records before using Docker COPY. Removing a package from a later layer cannot remove its records from an earlier one.",
     "crumbs": [
       "renv-cache"
     ]
