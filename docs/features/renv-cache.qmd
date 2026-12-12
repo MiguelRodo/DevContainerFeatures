@@ -13,6 +13,12 @@ The [production R and Bioconductor image](https://miguelrodo.github.io/devcontai
 
 For a SIF built from the image, [apptainermjr](https://miguelrodo.github.io/apptainermjr/) can bind a private directory at `/renv/runtime`. Keep the project activation files and the same runtime across launches. Test the real project lockfile before going offline.
 
+## Custom mirrors in 1.18.1
+
+For image builds with `update: true`, a custom `cranMirror` now takes precedence over the default Linux binary mirror when updating individual projects. This applies with or without an initial restore. The default CRAN setting keeps the existing binary preference.
+
+The [integration checks](https://github.com/MiguelRodo/DevContainerFeatures/blob/main/src/renv-cache/NOTES.md#native-prewarming-and-recovery) cover offline cache reuse after partial failure and recursive package exclusions. Filter private records before using Docker `COPY`. Removing a package from a later layer cannot remove its records from an earlier one.
+
 ## Upgrading to 1.18.0
 
 - Rebuild the dev container to pick up the new CLI. `renv-cache-restore` now defaults to an exact restore of the active profile. Pass `--update` explicitly to update packages.

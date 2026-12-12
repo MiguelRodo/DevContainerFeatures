@@ -1,0 +1,11 @@
+{
+    "build": {"dockerfile": "Dockerfile"},
+    "remoteUser": "rstudio",
+    "features": {
+        "./renv-cache": {
+            "repositories": "fixture/public@term:course",
+            "pkgExclude": "dcSecret",
+            "installSystemRequirements": false
+        }
+    }
+}

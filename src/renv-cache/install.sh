@@ -118,7 +118,13 @@ REPOSITORIES="${REPOSITORIES:-""}"
 PKG="${PKG:-""}"
 PKG_EXCLUDE="${PKGEXCLUDE:-""}"
 INSTALL_SYSREQS="${INSTALLSYSTEMREQUIREMENTS:-"true"}"
-CRAN_MIRROR="${CRANMIRROR:-"https://cloud.r-project.org"}"
+DEFAULT_CRAN="https://cloud.r-project.org"
+CRAN_MIRROR="${CRANMIRROR:-$DEFAULT_CRAN}"
+# renvvv's Linux binary preference replaces CRAN with Posit.
+PREFER_BINARIES=TRUE
+if [ "$CRAN_MIRROR" != "$DEFAULT_CRAN" ]; then
+    PREFER_BINARIES=FALSE
+fi
 
 if [ "$PAK_RECOVERY" != "true" ] && [ "$PAK_RECOVERY" != "false" ]; then
     echo "[ERROR] pakRecovery must be true or false."
@@ -303,9 +309,9 @@ process_lockfile_dir() {
     # Construct the robust renvvv command based on feature options
     # Restore-only builds prewarm the cache in disposable libraries (renvvv decides staged vs standard).
     if [ "$RESTORE" = "true" ] && [ "$UPDATE" = "true" ]; then
-        R_CMD="renvvv::renvvv_restore_and_update(skip = $PROVISIONING_SKIP, backend = '$BACKEND')"
+        R_CMD="renvvv::renvvv_restore_and_update(skip = $PROVISIONING_SKIP, prefer_binaries = $PREFER_BINARIES, backend = '$BACKEND')"
     elif [ "$UPDATE" = "true" ]; then
-        R_CMD="renvvv::renvvv_update(skip = $PROVISIONING_SKIP, backend = '$BACKEND')"
+        R_CMD="renvvv::renvvv_update(skip = $PROVISIONING_SKIP, prefer_binaries = $PREFER_BINARIES, backend = '$BACKEND')"
     elif [ "$RESTORE" = "true" ]; then
         R_CMD="renv_cache_summary(renvvv::renvvv_prewarm('renv.lock', backend = '$PREWARM_BACKEND',
                                                          split_depth = $PAK_RECOVERY_SPLIT_DEPTH))"
