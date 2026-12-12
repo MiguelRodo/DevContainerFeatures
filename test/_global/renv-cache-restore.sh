@@ -278,6 +278,30 @@ for pin in 1.1.4 1.1.5; do
 )
 done
 
+check "historical BiocManager labels require a declared public CRAN mirror" "${OFFLINE[@]}" Rscript --vanilla -e '
+    source("/usr/local/share/renv-cache/pak.R")
+    fixture <- "/usr/local/share/renv-cache/lockfiles/bioconductor/renv.lock"
+    lock <- renv::lockfile_read(fixture)
+    lock$R$Repositories <- list(CRAN = "https://cloud.r-project.org")
+    for (label in c("RSPM", "PPM")) {
+        lock$Packages$BiocManager$Repository <- label
+        lib <- tempfile()
+        renv_cache_seed_bioc(lock, lib)
+        pin <- lock$Packages$BiocManager$Version
+        stopifnot(packageVersion("BiocManager", lib.loc = lib) == pin,
+                  identical(normalizePath(file.path(lib, "BiocManager")),
+                            file.path(renv_cache_bioc_manager_dir(pin), "BiocManager")))
+    }
+    record <- lock$Packages$BiocManager
+    public <- lock$R$Repositories
+    private <- "https://example.invalid/repo"
+    stopifnot(!renv_cache_bioc_cran_record(record, list()),
+              !renv_cache_bioc_cran_record(record, list(CRAN = private)),
+              !renv_cache_bioc_cran_record(record, c(public, list(PPM = private))),
+              !renv_cache_bioc_cran_record(c(record, list(RemoteRepos = private)), public),
+              !renv_cache_bioc_cran_record(c(record, list(RemoteSha = "deadbeef")), public))
+'
+
 for mode in pinned unpinned; do
 (
     mkdir -p "$mode/renv"
