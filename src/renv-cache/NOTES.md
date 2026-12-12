@@ -3,6 +3,36 @@
 This feature configures the container to use renv's global package cache, which allows packages to be installed once during the image build and reused when the container runs.
 This significantly speeds up container rebuilds by avoiding repeated package downloads and installations.
 
+### Development startup
+
+Use one `.devcontainer/devcontainer.json` with renv-cache 1.19.0 or later.
+
+```json
+{
+  "image": "ghcr.io/rocker-org/devcontainer/r-ver:4.4",
+  "features": {
+    "ghcr.io/miguelrodo/devcontainerfeatures/renv-cache:1.19.0": {
+      "partitionRuntime": true
+    }
+  },
+  "mounts": ["source=renv-runtime,target=/renv/runtime,type=volume"],
+  "remoteEnv": {
+    "RENV_CACHE_RUNTIME": "${localEnv:RENV_CACHE_RUNTIME:/workspaces/.renv-runtime}"
+  },
+  "postCreateCommand": ["renv-cache-restore", "--development"]
+}
+```
+
+* On Docker and WSL, export `RENV_CACHE_RUNTIME=/renv/runtime` in the host environment that launches the editor or CLI. Keep the named volume private to one trusted user. Reuse it across rebuilds on that Docker host. The image development UID must own the volume.
+* On Codespaces, leave that host variable unset. The workspace drive keeps `/workspaces/.renv-runtime` outside the checkout across rebuilds of the same codespace. A new codespace or a new machine starts without that data. Run R through the editor or Dev Container CLI so `remoteEnv` applies.
+* On Apptainer use [apptainermjr](https://github.com/MiguelRodo/apptainermjr#use-a-private-renv-runtime) with private persistent scratch and the same startup command. Keep `/renv/cache` visible on all platforms.
+
+`RENV_CACHE_RUNTIME` is an absolute directory supplied before R starts. Explicit `RENV_PATHS_*` settings take precedence. For a new shared runtime, `partitionRuntime` separates writable storage by distribution and release, R platform and series, and the BiocVersion release detected at build time (or `BIOCONDUCTOR_VERSION`, otherwise plain R). renv keeps project libraries separate by path and profile. Keep the project path stable and use separate volumes when system library ABIs differ. Existing unpartitioned layouts remain the default. Enabling partitioning starts with fresh writable storage and leaves older entries intact.
+
+`--development` requests `exact_or_newer`. Set `RENVVV_BINARY_POLICY=exact` for a locked run. CI, bare `renv-cache-restore` and `--restore` stay exact. The policy needs renvvv with `binary_policy` and renv with `restore(strict, retry)`. Until the released image tools include both, the CLI warns and restores exactly. The summary counts existing installations, cache hits, binary and source installs, unresolved packages and version deviations. A source install may be pure R. Older tools can leave the acquisition method unknown. Exit 2 signals a partial result, including usable version deviations, and may stop later lifecycle commands. Inspect the report before analysis. No restore writes the lockfile.
+
+For provider-aware renvvv, set `RENVVV_PROVIDER_PROFILE=none` to disable optional providers, or choose `custom` with comma-separated `RENVVV_PROVIDER_URLS`. See [renvvv](https://miguelrodo.github.io/renvvv/) for compatibility and [the optional SATVI catalogue](https://github.com/SATVILab/r-binaries) for availability.
+
 ### Configuration and storage
 
 At build time, the feature adds a marked block to `file.path(R.home(), "etc", "Renviron.site")`. It preserves the base file and uses these defaults only if each variable is unset after the preceding site settings:

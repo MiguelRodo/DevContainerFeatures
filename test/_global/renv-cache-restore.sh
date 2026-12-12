@@ -232,6 +232,14 @@ check "jsonlite can be loaded and used" Rscript -e "library(jsonlite); x <- toJS
                   !length(find.package("gitcreds", quiet = TRUE)))
     '
     check "repeat offline restore reuses the project pin and warmed package" "${OFFLINE[@]}" renv-cache-restore --restore
+    before=$(stat -c '%i %Y' "$fresh_lib/assertthat")
+    "${OFFLINE[@]}" env CI=false renv-cache-restore --development > development.log 2>&1
+    check "development reports acquisitions, failures and deviations" grep -E \
+        'Restore: installed=.* cache=.* binary=.* source=.* failures=0 skipped=.* deviations=0' development.log
+    check "warm development avoids relinking the package" test "$(stat -c '%i %Y' "$fresh_lib/assertthat")" = "$before"
+    check "development retains a loadable package from the image" "${OFFLINE[@]}" Rscript -e '
+        stopifnot(assertthat::is.string("warm"), startsWith(normalizePath(find.package("assertthat")), "/renv/cache/"))
+    '
     check "tool reuse keeps existing startup and lockfile bytes" sha256sum -c startup.sha256
     check "tool reuse keeps the baked package metadata unchanged" sha256sum -c tools.sha256
 )

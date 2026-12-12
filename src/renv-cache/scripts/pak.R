@@ -320,10 +320,23 @@ renv_cache_pak_dir <- function() {
 
 # Report a renvvv details result in the feature's CLI format; TRUE only when complete.
 # `substitutions`: requested cache substitutions (--force-cache-version) count as success.
+renv_cache_development_args <- function(args, restore, engine = renv::restore) {
+    if ("binary_policy" %in% names(formals(restore)) &&
+        all(c("strict", "retry") %in% names(formals(engine)))) {
+        args$binary_policy <- Sys.getenv("RENVVV_BINARY_POLICY")
+        args$prefer_binaries <- TRUE
+        message("[INFO] Development binary policy: ", args$binary_policy)
+    } else {
+        message("[WARN] The selected renv/renvvv pair lacks binary_policy support. Restoring exact versions with existing repositories.")
+    }
+    args
+}
+
 renv_cache_summary <- function(result, hint = FALSE, substitutions = FALSE) {
     if (!is.list(result))
         stop("renvvv returned no provisioning details.", call. = FALSE)
     rows <- result$packages
+    skipped <- sum(vapply(rows, function(row) identical(row$outcome, "skipped"), TRUE))
     rows <- Filter(function(row) !identical(row$outcome, "skipped"), rows)
     # Updates and init installs: renvvv's successful outcomes (see its provisioning results) are resolved.
     by_outcome <- !result$operation %in% c("restore", "prewarm")
@@ -360,6 +373,28 @@ renv_cache_summary <- function(result, hint = FALSE, substitutions = FALSE) {
                 recovery$cache$total, " identities; ", recovery$cache$locked, " at locked versions.")
     if (length(recovery$publication))
         message("[INFO] Target library: ", counts(recovery$publication), "; namespaces: ", counts(recovery$loadability))
+    if (identical(result$operation, "restore")) {
+        methods <- vapply(rows, function(row) {
+            if (length(row$acquisition)) return(row$acquisition)
+            if (startsWith(row$outcome, "cache_hit_")) return("cache")
+            if (identical(row$outcome, "already_satisfied")) return("installed")
+            "unknown"
+        }, "")
+        deviations <- vapply(rows, function(row) {
+            requested <- c(row$requested_version, row$lockfile$version)[1L]
+            actual <- c(row$actual_version, row$after$version)[1L]
+            if (!length(requested) || !length(actual) || is.na(requested) || is.na(actual) || requested == actual)
+                return("")
+            paste0(row$package, " ", requested, " -> ", actual)
+        }, "")
+        deviations <- deviations[nzchar(deviations)]
+        message("[INFO] Restore: installed=", sum(methods == "installed"),
+                " cache=", sum(methods == "cache"), " binary=", sum(methods == "binary"),
+                " source=", sum(methods == "source"), " unknown=", sum(methods == "unknown"),
+                " failures=", sum(!grepl("^(exact$|different@|cached@)", states)),
+                " skipped=", skipped, " deviations=", length(deviations),
+                if (length(deviations)) paste0(" (", paste(deviations, collapse = ", "), ")"))
+    }
     unresolved <- states[states != "exact"]
     complete <- identical(result$status, "complete") ||
         (substitutions && identical(result$status, "partial") && length(unresolved) &&

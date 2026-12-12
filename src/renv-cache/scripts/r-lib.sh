@@ -43,16 +43,37 @@ if [ "${1:-true}" = "false" ]; then
     exit 0
 fi
 
+# Include the distro and Bioconductor line even when an older renv does
+# not prefix Linux cache paths. Leave the image cache in its build layout.
+suffix=
+if [[ ${PARTITIONRUNTIME:-false} == true ]]; then
+    # shellcheck source=/dev/null
+    . /etc/os-release
+    bucket="${ID}-${VERSION_ID:-rolling}-$(Rscript --vanilla -e '
+        bioc <- if (requireNamespace("BiocVersion", quietly = TRUE))
+            as.character(packageVersion("BiocVersion")) else Sys.getenv("BIOCONDUCTOR_VERSION", "plain")
+        series <- function(v) paste(head(strsplit(v, ".", fixed = TRUE)[[1L]], 2L), collapse = ".")
+        cat(R.version$platform, series(as.character(getRversion())), series(bioc), sep = "-")
+    ')"
+    [[ $bucket =~ ^[a-zA-Z0-9._+-]+$ ]] || { echo "Invalid runtime compatibility identifier" >&2; exit 1; }
+    suffix=/$bucket
+fi
+
 begin_managed_block "$site"
 while IFS='=' read -r name value; do
     if ! grep -Eq "^[[:space:]]*${name}[[:space:]]*=" "$site"; then
+        # R expands nested defaults only when the inner variable fills the entire default.
+        if [[ $name == RENV_PATHS_* ]]; then
+            printf 'RENV_CACHE_DEFAULT_%s=%s\n' "${name#RENV_PATHS_}" "$value" >> "$site"
+            value="$(printf '${RENV_CACHE_DEFAULT_%s}' "${name#RENV_PATHS_}")"
+        fi
         printf '%s=${%s-%s}\n' "$name" "$name" "$value" >> "$site"
     fi
-done <<'EOF'
-RENV_PATHS_CACHE=/renv/runtime/cache:/renv/cache
-RENV_PATHS_ROOT=/renv/runtime/state
-RENV_PATHS_LIBRARY_ROOT=/renv/runtime/library
-RENV_PATHS_SANDBOX=/renv/runtime/sandbox
+done <<EOF
+RENV_PATHS_CACHE=\${RENV_CACHE_RUNTIME:-/renv/runtime}/cache$suffix:/renv/cache
+RENV_PATHS_ROOT=\${RENV_CACHE_RUNTIME:-/renv/runtime}/state$suffix
+RENV_PATHS_LIBRARY_ROOT=\${RENV_CACHE_RUNTIME:-/renv/runtime}/library$suffix
+RENV_PATHS_SANDBOX=\${RENV_CACHE_RUNTIME:-/renv/runtime}/sandbox$suffix
 RENV_CONFIG_USER_ENVIRON=FALSE
 EOF
 printf '%s\n' "$end" >> "$site"

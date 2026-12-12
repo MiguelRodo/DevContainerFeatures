@@ -59,6 +59,15 @@ check "renv is installed" Rscript -e "if (!requireNamespace('renv', quietly = TR
                   Sys.getenv("R_LIBS") %in% .libPaths())
     '
     check "plain Rscript uses image defaults without a home startup file" Rscript -e "$defaults"
+    check "one runtime override relocates every writable path and retains the baked cache" \
+        env RENV_CACHE_RUNTIME="$fixture/persistent" Rscript -e '
+            root <- Sys.getenv("RENV_CACHE_RUNTIME")
+            stopifnot(startsWith(renv::paths$cache()[1L], file.path(root, "cache/")),
+                      startsWith(renv::paths$cache()[2L], "/renv/cache/"),
+                      startsWith(renv::paths$library(), file.path(root, "library/")),
+                      startsWith(renv::paths$sandbox(), file.path(root, "sandbox/")),
+                      startsWith(renv::paths$root(), file.path(root, "state")))
+        '
     printf 'RENV_TEST_HOME=home\n' > "$HOME/.Renviron"
     cp "$HOME/.Renviron" "$fixture/home.before"
     check "ordinary R uses the same defaults and loads the unrelated home file" R --slave -e \
