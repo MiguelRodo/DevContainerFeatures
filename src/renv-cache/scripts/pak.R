@@ -8,7 +8,7 @@ renv_cache_release <- function(version) {
       url = paste0("https://github.com/MiguelRodo/renvvv/releases/download/v", version,
                    "/renvvv_", version, ".tar.gz"))
 }
-renv_cache_renvvv <- renv_cache_release("0.10.0")
+renv_cache_renvvv <- renv_cache_release("0.10.1")
 renv_cache_share <- "/usr/local/share/renv-cache"
 renv_cache_dev_ref <- "f7cc5022e8d17558d9f4fa4840365e8339a11964"
 
@@ -388,6 +388,14 @@ renv_cache_development_args <- function(args, restore, policy, engine = renv::re
     args
 }
 
+# A source install can be pure R. Count packages with native output once,
+# independently of the number of libraries they install.
+renv_cache_compiled <- function(row) {
+    if (!identical(row$acquisition, "source") || !length(row$library)) return(FALSE)
+    libs <- file.path(row$library, row$package, "libs", .Platform$r_arch)
+    any(endsWith(list.files(libs), .Platform$dynlib.ext))
+}
+
 # Report exact and explicitly accepted alternatives separately.
 renv_cache_summary <- function(result, hint = FALSE, substitutions = FALSE) {
     if (!is.list(result))
@@ -458,7 +466,8 @@ renv_cache_summary <- function(result, hint = FALSE, substitutions = FALSE) {
         deviations <- deviations[nzchar(deviations)]
         message("[INFO] Restore: installed=", sum(methods == "installed"),
                 " cache=", sum(methods == "cache"), " binary=", sum(methods == "binary"),
-                " source=", sum(methods == "source"), " unknown=", sum(methods == "unknown"),
+                " source=", sum(methods == "source"), " compiled=", sum(vapply(rows, renv_cache_compiled, TRUE)),
+                " unknown=", sum(methods == "unknown"),
                 " failures=", sum(states != "exact" & !upgrades & !(substitutions & startsWith(states, "cached@"))),
                 " skipped=", skipped, " deviations=", length(deviations),
                 if (length(deviations)) paste0(" (", paste(deviations, collapse = ", "), ")"))

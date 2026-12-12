@@ -235,7 +235,7 @@ check "jsonlite can be loaded and used" Rscript -e "library(jsonlite); x <- toJS
     before=$(stat -c '%i %Y' "$fresh_lib/assertthat")
     "${OFFLINE[@]}" env CI=false renv-cache-restore --development > development.log 2>&1
     check "development reports acquisitions, failures and deviations" grep -E \
-        'Restore: installed=.* cache=.* binary=.* source=.* failures=0 skipped=.* deviations=0' development.log
+        'Restore: installed=.* cache=.* binary=.* source=0 compiled=0 .* failures=0 skipped=.* deviations=0' development.log
     check "warm development avoids relinking the package" test "$(stat -c '%i %Y' "$fresh_lib/assertthat")" = "$before"
     check "development retains a loadable package from the image" "${OFFLINE[@]}" Rscript -e '
         stopifnot(assertthat::is.string("warm"), startsWith(normalizePath(find.package("assertthat")), "/renv/cache/"))
@@ -626,6 +626,18 @@ NATIVE_OUTPUT="$(RENV_CONFIG_PAK_ENABLED=TRUE renv-cache-restore -r -d "$TEST_PR
 echo "$NATIVE_OUTPUT"
 check "runtime native restore installs the uncached locked package" \
     Rscript -e "source('renv/activate.R'); stopifnot(as.character(packageVersion('digest')) == '0.6.37')"
+check "compiled source count distinguishes installed native code, pure R and cache hits" Rscript -e '
+    source("renv/activate.R")
+    source("/usr/local/share/renv-cache/pak.R")
+    row <- list(acquisition = "source", library = dirname(find.package("digest")), package = "digest")
+    stopifnot(renv_cache_compiled(row))
+    row$acquisition <- "cache"
+    stopifnot(!renv_cache_compiled(row))
+    row$acquisition <- "source"
+    row$library <- .Library
+    row$package <- "datasets"
+    stopifnot(!renv_cache_compiled(row))
+'
 check "runtime native restore does not invoke pak" \
     bash -c '! grep -Fq "[TEST] pak::pkg_install invoked" <<< "$1"' _ "$NATIVE_OUTPUT"
 
