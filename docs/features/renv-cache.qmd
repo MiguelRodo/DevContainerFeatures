@@ -17,7 +17,7 @@ For a SIF built from the image, [apptainermjr](https://miguelrodo.github.io/appt
 
 Follow the [single project example](https://github.com/MiguelRodo/DevContainerFeatures/blob/main/src/renv-cache/NOTES.md#development-startup) for Docker, WSL and Codespaces. On Apptainer, bind persistent scratch at `/renv/runtime`. Keep `/renv/cache` visible. Use `RENV_CACHE_RUNTIME` to relocate writable paths together.
 
-`renv-cache-restore --development` requests `exact_or_newer` when supported. With older tools the CLI reports its exact fallback. CI, explicit `--restore` and `RENVVV_BINARY_POLICY=exact` keep locked versions. Only development startup accepts verified usable upgrades with exit 0. Exact mode reports deviations with exit 2. Inspect the summary before analysis. See [renvvv](https://miguelrodo.github.io/renvvv/) for policy details.
+`renv-cache-restore --development` requests `exact_or_newer` when supported. For project pins without staged restore support (including renv 1.1.4 and 1.1.5) development uses the released image tools in a separate process. Ordinary R and explicit restores keep the project pin. If the image also lacks the policy API, the CLI warns and attempts an exact project restore. CI, explicit `--restore` and `RENVVV_BINARY_POLICY=exact` keep locked versions. Only development startup accepts verified usable upgrades with exit 0. Exact mode reports deviations with exit 2. Inspect the summary before analysis. See [renvvv](https://miguelrodo.github.io/renvvv/) for policy details.
 
 ## Custom mirrors in 1.18.1
 

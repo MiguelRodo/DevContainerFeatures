@@ -244,6 +244,33 @@ check "jsonlite can be loaded and used" Rscript -e "library(jsonlite); x <- toJS
     check "tool reuse keeps the baked package metadata unchanged" sha256sum -c tools.sha256
 )
 
+# Test released image tools against pinned renv versions that lack strict/retry.
+for pin in 1.1.4 1.1.5; do
+(
+    mkdir -p "$pin/renv"
+    cd "$pin"
+    cp "/usr/local/share/renv-cache/lockfiles/bootstrap/renv/profiles/$pin/renv.lock" .
+    tar -xOzf "/usr/local/share/renv-cache/bootstrap/renv_${pin}.tar.gz" renv/inst/resources/activate.R |
+        sed 's/[.][.]version[.][.]/"'"$pin"'"/g; s/[.][.]sha[.][.]/NULL/g' > renv/activate.R
+    echo 'source("renv/activate.R")' > .Rprofile
+    sha256sum renv.lock .Rprofile renv/activate.R > startup.sha
+    "${OFFLINE[@]}" env CI=false renv-cache-restore --development > restore.log 2>&1 ||
+        { cat restore.log; exit 1; }
+    if Rscript --vanilla -e 'quit(status = as.integer(!"binary_policy" %in% names(formals(renvvv::renvvv_restore))))'; then
+        check "development isolates old renv $pin" grep -F "project renv remains $pin" restore.log
+        check "development uses the image cache with $pin" grep -F "cache=1" restore.log
+    else
+        check "old tools report exact fallback with $pin" grep -F "Restoring exact versions" restore.log
+    fi
+    check "ordinary R keeps its pin and uses the cached package with $pin" "${OFFLINE[@]}" Rscript -e '
+        stopifnot(getNamespaceVersion("renv") == commandArgs(TRUE)[1L],
+                  assertthat::is.string("warm"),
+                  startsWith(normalizePath(find.package("assertthat")), "/renv/cache/"))
+    ' "$pin"
+    check "development preserves activation and lock bytes with $pin" sha256sum -c startup.sha
+)
+done
+
 for mode in pinned unpinned; do
 (
     mkdir -p "$mode/renv"

@@ -325,8 +325,57 @@ renv_cache_pak_dir <- function() {
         Sys.setenv(R_PKG_CACHE_DIR = cache)
 }
 
-# Report a renvvv details result in the feature's CLI format; TRUE only when complete.
-# `substitutions`: requested cache substitutions (--force-cache-version) count as success.
+# A historical project pin may not expose the staged restore API. Load the
+# released image tools in a fresh process, never over the project's namespace.
+renv_cache_image_restore <- function(request) {
+    paths <- renv_cache_tool_paths()
+    for (pkg in c("renv", "cli", "renvvv"))
+        renv_cache_load_tool(pkg, paths)
+    args <- renv_cache_development_args(request$args, renvvv::renvvv_restore, request$policy)
+    if (is.null(args$binary_policy)) return(NULL)
+
+    args$args_restore <- request$target
+    args$skip <- union(args$skip, "renv")
+    args$backend <- "native"
+    options(repos = request$repos, renv.config.user.profile = FALSE)
+    metadata <- tempfile("renv-cache-image-")
+    stopifnot(dir.create(metadata, mode = "0700"))
+    Sys.unsetenv("RENV_PROJECT")
+    Sys.setenv(RENV_PATHS_RENV = metadata, RENV_PATHS_LOCKFILE = request$target$lockfile)
+    if (file.exists(request$settings)) {
+        destination <- renv::paths$settings(project = request$target$project)
+        if (!startsWith(destination, paste0(metadata, "/")))
+            stop("Cannot isolate the project settings file.", call. = FALSE)
+        dir.create(dirname(destination), recursive = TRUE, showWarnings = FALSE)
+        stopifnot(file.copy(request$settings, destination))
+    }
+    message("[INFO] Provisioning with image renv ", getNamespaceVersion("renv"),
+            " and renvvv ", getNamespaceVersion("renvvv"), "; project renv remains ", request$pin)
+    do.call(renvvv::renvvv_restore, args)
+}
+
+renv_cache_development_restore <- function(args, policy) {
+    if (all(c("strict", "retry") %in% names(formals(renv::restore)))) {
+        args <- renv_cache_development_args(args, renvvv::renvvv_restore, policy)
+    } else {
+        request <- tempfile("renv-cache-request-")
+        result <- tempfile("renv-cache-result-")
+        target <- list(project = getwd(), library = Sys.getenv("RENV_PROJECT_LIBRARY"),
+                       lockfile = Sys.getenv("RENV_PROJECT_LOCKFILE"))
+        saveRDS(list(args = args, policy = policy, target = target, pin = getNamespaceVersion("renv"),
+                     repos = getOption("repos"), settings = renv::paths$settings(project = getwd())), request)
+        worker <- 'source("/usr/local/share/renv-cache/pak.R")
+            files <- commandArgs(TRUE)
+            saveRDS(renv_cache_image_restore(readRDS(files[[1L]])), files[[2L]])'
+        status <- system2(file.path(R.home("bin"), "Rscript"),
+                          c("--vanilla", "-e", shQuote(worker), shQuote(c(request, result))))
+        if (status != 0L) stop("Image provisioning failed.", call. = FALSE)
+        details <- readRDS(result)
+        if (!is.null(details)) return(details)
+    }
+    do.call(renvvv::renvvv_restore, args)
+}
+
 renv_cache_development_args <- function(args, restore, policy, engine = renv::restore) {
     if ("binary_policy" %in% names(formals(restore)) &&
         all(c("strict", "retry") %in% names(formals(engine)))) {
@@ -339,6 +388,7 @@ renv_cache_development_args <- function(args, restore, policy, engine = renv::re
     args
 }
 
+# Report exact and explicitly accepted alternatives separately.
 renv_cache_summary <- function(result, hint = FALSE, substitutions = FALSE) {
     if (!is.list(result))
         stop("renvvv returned no provisioning details.", call. = FALSE)

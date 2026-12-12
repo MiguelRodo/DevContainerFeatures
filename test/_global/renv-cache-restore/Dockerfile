@@ -7,6 +7,12 @@ RUN Rscript --vanilla -e ' \
     lock <- list(R = list(Version = "4.4.3", Repositories = list(CRAN = "https://cloud.r-project.org")), \
                  Packages = list(renv = record("renv", "1.3.1"), assertthat = record("assertthat", "0.2.1"))); \
     renv::lockfile_write(lock, file.path(dir, "renv.lock")); \
+    for (pin in c("1.1.4", "1.1.5")) { \
+        historical <- file.path(dir, "renv/profiles", pin); \
+        dir.create(historical); \
+        lock$Packages$renv <- record("renv", pin); \
+        renv::lockfile_write(lock, file.path(historical, "renv.lock")); \
+    }; \
     lock$Packages <- list(renv = record("renv", "1.0.3")); \
     legacy <- lock; \
     legacy$R$Repositories$posit <- "https://packagemanager.posit.co/cran/latest"; \
