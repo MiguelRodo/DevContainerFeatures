@@ -151,7 +151,7 @@ bake_bioc_bootstrap <- function(locks, dest) {
 
     pins <- unique(unlist(lapply(locks, function(lock) {
         record <- lock$Packages$BiocManager
-        if (renv_cache_cran_record(record, lock$R$Repositories)) record$Version
+        if (renv_cache_bioc_cran_record(record, lock$R$Repositories)) record$Version
     })))
     for (pin in pins) {
         lib <- renv_cache_bioc_manager_dir(pin)

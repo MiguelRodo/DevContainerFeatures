@@ -176,6 +176,16 @@ renv_cache_bioc <- function(lock) {
     is.character(version) && length(version) == 1L && !is.na(version) && nzchar(version)
 }
 
+# Historical locks sometimes retain a Posit label on BiocManager while
+# declaring only its public CRAN mirror. Never override a named repository.
+renv_cache_bioc_cran_record <- function(record, repositories) {
+    label <- record$Repository
+    if (isTRUE(label %in% c("RSPM", "PPM")) && !label %in% names(repositories) &&
+        "CRAN" %in% names(repositories))
+        record$Repository <- "CRAN"
+    renv_cache_cran_record(record, repositories)
+}
+
 renv_cache_bioc_manager_dir <- function(pin) {
     file.path(renv_cache_share, "bootstrap", "BiocManager", pin)
 }
@@ -191,7 +201,7 @@ renv_cache_seed_bioc <- function(lock, lib) {
         stop("Existing BiocManager path is incomplete: ", path, ". Repair the project package first.", call. = FALSE)
     paths <- renv_cache_tool_paths()
     record <- lock$Packages$BiocManager
-    if (!is.null(record) && !renv_cache_cran_record(record, lock$R$Repositories))
+    if (!is.null(record) && !renv_cache_bioc_cran_record(record, lock$R$Repositories))
         stop("Install the project's exact non-CRAN BiocManager pin into ", lib,
              " before activating the Bioconductor project.", call. = FALSE)
     pin <- record$Version
