@@ -1,4 +1,17 @@
 {
+    "r-packages": {
+        "image": "rocker/r-ver:4.4.3",
+        "features": { "r-packages": {} }
+    },
+    "r-packages-prewarm": {
+        "image": "rocker/r-ver:4.4.3",
+        "features": {
+            "r-packages": {
+                "repositories": "MiguelRodo/DevContainerFeatures@78f889ae2ee50b88a06459a85281263898e5444e:test/renv-cache-sif/renv.lock",
+                "relaxedPrewarm": false
+            }
+        }
+    },
     "all": {
         "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
         "features": {

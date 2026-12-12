@@ -158,6 +158,7 @@ light_scenario() {
         fit-sne) printf '%s' fit_sne_debian ;;
         github-tokens) printf '%s' github-tokens-functions ;;
         mermaid) printf '%s' mermaid_default ;;
+        r-packages) printf %s r-packages ;;
         renv-cache) printf '%s' renv-cache ;;
         utils|repos) printf '%s' utils_debian ;;
         *) return 1 ;;

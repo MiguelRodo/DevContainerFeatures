@@ -25,6 +25,7 @@ on:
           - fit-sne
           - github-tokens
           - mermaid
+          - r-packages
           - renv-cache
           - utils
         default: all
