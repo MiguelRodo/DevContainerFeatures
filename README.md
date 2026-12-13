@@ -20,14 +20,16 @@ The catalogue below is generated from `src/<feature>/devcontainer-feature.json`,
 | [`r-packages`](docs/features/r-packages.qmd) | `1.0.1` | Current | Keep ordinary R libraries and isolated renv projects on writable storage. |
 | [`renv-cache`](docs/features/renv-cache.qmd) | `1.19.1` | Current | Configure R with renv cache |
 | [`repos`](docs/features/repos.qmd) | `3.1.0` | Deprecated | (DEPRECATED: Use the 'utils' feature instead) Installs the 'repos' CLI tool to manage multiple Git repositories. Optionally runs 'repos clone' when the container starts to clone repositories defined in repos.list. |
-| [`utils`](docs/features/utils.qmd) | `1.2.2` | Current | Installs Miguel Rodo's utilities like 'repos' and 'setupmjr'. |
+| [`utils`](docs/features/utils.qmd) | `2.0.0` | Current | Installs Miguel Rodo's utilities like 'repos' and 'setupmjr'. |
 <!-- END GENERATED FEATURE CATALOGUE -->
 
 `repos` is retained for backwards compatibility. New configurations should use [`utils`](docs/features/utils.qmd).
 
 ## Usage
 
-Add a feature to your `devcontainer.json` using its GHCR identifier:
+The catalogue shows the versions in this checkout. Publication is manual.
+The example uses the [published 1.2.2 release](https://github.com/MiguelRodo/DevContainerFeatures/tree/feature_utils_1.2.2/src/utils)
+to install `repos` and `setupmjr` during the image build.
 
 ```json
 {
@@ -38,7 +40,12 @@ Add a feature to your `devcontainer.json` using its GHCR identifier:
 }
 ```
 
-Use a full version tag to pin the feature, or its major tag (for example, `utils:1`) to follow releases in that major version. See the linked feature page for usage notes and options. The canonical option names and defaults live in each feature's `src/<feature>/devcontainer-feature.json`.
+Version 1.2.2 checks hashes fetched from the same release as each binary.
+For research containers, see the [reproducible build guide](https://miguelrodo.github.io/DevContainerFeatures/features/utils.html#reproducible-builds).
+Once `feature_utils_2.0.0` appears in the [published tags](https://github.com/MiguelRodo/DevContainerFeatures/tags),
+pin `utils:2.0.0` and commit the Dev Container lockfile. Version 2 verifies the Linux
+amd64 and arm64 binaries against [reviewed SHA-256 pins](src/utils/pins.txt).
+It never updates tools at startup.
 
 ## Keeping documentation in sync
 

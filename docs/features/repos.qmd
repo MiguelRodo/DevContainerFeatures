@@ -33,20 +33,26 @@ Existing configurations can continue to use the feature:
 
 ## Migration to `utils`
 
-Replace the feature identifier and keep `runOnStart` if you use it:
+Use the example below after `utils:2.0.0` is published. It installs only
+`repos`. Keep `runOnStart` if you use it. For older configurations, review
+the [version 1 helpers](https://github.com/MiguelRodo/DevContainerFeatures/tree/feature_repos_1.7.0/src/repos)
+before removing authentication or workspace hooks.
 
 ```json
 {
   "features": {
-    "ghcr.io/MiguelRodo/DevContainerFeatures/utils:1": {
-      "installRepos": true,
+    "ghcr.io/MiguelRodo/DevContainerFeatures/utils:2.0.0": {
+      "installSetupmjr": false,
       "runOnStart": false
     }
   }
 }
 ```
 
-`utils` enables `installRepos` and `installSetupmjr` by default.
+The legacy Debian and Ubuntu installer uses a custom APT repository. Other
+systems clone a moving Git branch. Follow the [pinning guide](utils.qmd#reproducible-builds)
+to verify the replacement binary and commit the Feature lockfile. Keep any
+APT source that other packages still need.
 
 ## Source
 

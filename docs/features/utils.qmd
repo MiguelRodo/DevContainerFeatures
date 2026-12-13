@@ -5,14 +5,18 @@ toc: true
 toc-depth: 3
 ---
 
-Install the `repos` and `setupmjr` utilities. This is the current feature to use for multi-repository tooling instead of the deprecated `repos` feature. Tool versions are pinned by default and can be selected explicitly for reproducible builds.
+Install `repos` and `setupmjr` on Linux amd64 or arm64 during the image build.
+The examples and options below describe version 2. Check for
+`feature_utils_2.0.0` in the [published tags](https://github.com/MiguelRodo/DevContainerFeatures/tags)
+before using them. Until publication, [version 1.2.2](../index.qmd#quick-start)
+uses checksums fetched from upstream and lacks the two SHA-256 options.
 
 ## Example Usage
 
 ```json
 {
   "features": {
-    "ghcr.io/MiguelRodo/DevContainerFeatures/utils:1": {}
+    "ghcr.io/MiguelRodo/DevContainerFeatures/utils:2.0.0": {}
   }
 }
 ```
@@ -22,7 +26,7 @@ To install only `repos`:
 ```json
 {
   "features": {
-    "ghcr.io/MiguelRodo/DevContainerFeatures/utils:1": {
+    "ghcr.io/MiguelRodo/DevContainerFeatures/utils:2.0.0": {
       "installSetupmjr": false
     }
   }
@@ -34,14 +38,56 @@ To install only `repos`:
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `installRepos` | boolean | `true` | Install the `repos` utility. |
-| `reposVersion` | string | `2.8.0` | Version of `repos` to install. |
+| `reposVersion` | string | `2.11.0` | Version of `repos` to install. |
+| `reposSha256` | string | - | Trusted SHA-256 for a version outside the pin list, specific to the target architecture. |
 | `installSetupmjr` | boolean | `true` | Install the `setupmjr` utility. |
-| `setupmjrVersion` | string | `0.10.0` | Version of `setupmjr` to install. |
+| `setupmjrVersion` | string | `0.19.0` | Version of `setupmjr` to install. |
+| `setupmjrSha256` | string | - | Trusted SHA-256 for a version outside the pin list, specific to the target architecture. |
 | `runOnStart` | boolean | `false` | Automatically run `repos clone` when the container starts. Only applies when `installRepos` is `true`. |
+
+## Reproducible builds
+
+Pin the Feature to a full version such as `utils:2.0.0`. Commit the Dev Container
+lockfile with its resolved OCI digest and use `devcontainer up --workspace-folder . --frozen-lockfile` on rebuilds.
+The major tag `utils:2` tracks future releases. A full Feature version fixes the
+chosen defaults. The lockfile identifies the Feature image by digest.
+
+Version 2 defaults to immutable releases of both tools. Earlier versions remain available through explicit overrides. Each row of
+[the pin list](https://github.com/MiguelRodo/DevContainerFeatures/blob/main/src/utils/pins.txt)
+records the tool, version, Linux architecture, binary SHA-256, source commit
+and download URL. All nine original releases are mutable. The Feature verifies the actual binary before replacing it
+in `/usr/local/bin`. A changed upstream asset fails the build, even if the
+release checksums also change. System packages and GitHub CLI still come from
+the base image's package manager and follow their own update policy.
+
+When migrating from version 1, check explicit overrides. For example,
+`reposVersion: "2.10.0"` and `setupmjrVersion: "0.15.0"` have pins on amd64
+and arm64. Other releases outside the list require the matching
+`reposSha256` or `setupmjrSha256` in the reviewed container configuration.
+Use the 64 hexadecimal digits for the raw Linux binary on the target
+architecture. A supplied digest cannot replace a built-in pin. For one
+configuration across architectures, propose both pins in a Feature PR.
+
+Before proposing a new version, resolve its tag to the source commit, verify
+any available attestations, compare the downloaded binaries with the published
+checksums and review their provenance. Run `bash test/utils/pins.sh --live`
+to verify all download URLs and hashes before merging. A release owner can
+replace mutable assets, so review changes to the trusted digests independently.
+
+Startup only runs the optional clone command. Keep the root-owned binaries
+under `/usr/local/bin` managed by the image build. Rebuilding restores the
+committed pins after any temporary runtime changes. To retain an upgrade,
+review the configuration and lockfile together. To roll back, restore both
+files from the same commit and rebuild.
 
 ## Migration from `repos`
 
-Existing `repos` feature configurations remain supported for backwards compatibility. For new configurations, use `utils` and leave `installRepos` enabled. The `runOnStart` option has the same default of `false`.
+The deprecated `repos:3` installer uses the custom APT repository on Debian and Ubuntu. Elsewhere it clones the default Git branch. Migrate by replacing the old Feature with the repos-only example above. Remove custom APT sources or pins only after checking whether other packages still need them.
+
+The [legacy Feature](repos.qmd#migration-to-utils) is deprecated.
+`runOnStart` defaults to `false` in both `repos:3` and `utils`.
+Review older configurations for authentication, workspace or clone hooks
+that relied on `repos:1` helpers.
 
 ## Source
 
