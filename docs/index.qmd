@@ -22,7 +22,7 @@ Each feature can be added to `devcontainer.json` from `ghcr.io/MiguelRodo/DevCon
 | [`r-packages`](features/r-packages.qmd) | `1.0.1` | Current | Keep ordinary R libraries and isolated renv projects on writable storage. |
 | [`renv-cache`](features/renv-cache.qmd) | `1.19.1` | Current | Configure R with renv cache |
 | [`repos`](features/repos.qmd) | `3.1.0` | Deprecated | (DEPRECATED: Use the 'utils' feature instead) Installs the 'repos' CLI tool to manage multiple Git repositories. Optionally runs 'repos clone' when the container starts to clone repositories defined in repos.list. |
-| [`utils`](features/utils.qmd) | `1.2.2` | Current | Installs Miguel Rodo's utilities like 'repos' and 'setupmjr'. |
+| [`utils`](features/utils.qmd) | `2.0.0` | Current | Installs Miguel Rodo's utilities like 'repos' and 'setupmjr'. |
 <!-- END GENERATED FEATURE CATALOGUE -->
 
 The deprecated `repos` feature remains available for existing configurations. Use [`utils`](features/utils.qmd) for new work.
@@ -33,14 +33,14 @@ The deprecated `repos` feature remains available for existing configurations. Us
 {
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
   "features": {
-    "ghcr.io/MiguelRodo/DevContainerFeatures/utils:1": {}
+    "ghcr.io/MiguelRodo/DevContainerFeatures/utils:2.0.0": {}
   }
 }
 ```
 
 Feature pages document the available options. Their option names and defaults are checked against the canonical feature metadata in CI.
 
-Use a full version tag to pin a feature, for example `utils:1.2.2`. The major tag `utils:1` follows releases in that major version. See the [published feature tags](https://github.com/MiguelRodo/DevContainerFeatures/tags) for available pins.
+Use a full version tag to pin a feature, for example `utils:2.0.0`. The major tag `utils:2` follows releases in that major version. See the [published feature tags](https://github.com/MiguelRodo/DevContainerFeatures/tags) for available pins.
 
 ## Source
 
