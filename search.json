@@ -4,7 +4,7 @@
     "href": "features/utils.html",
     "title": "utils",
     "section": "",
-    "text": "Install repos and setupmjr on Linux amd64 or arm64 during the image build. The examples and options below describe version 2. Check for feature_utils_2.0.0 in the published tags before using them. Until publication, version 1.2.2 uses checksums fetched from upstream and lacks the two SHA-256 options.",
+    "text": "Install repos and setupmjr on Linux amd64 or arm64 during the image build. The 2.0.0 release verifies the binary for the build architecture against its bundled SHA-256 pins.",
     "crumbs": [
       "utils"
     ]
@@ -144,7 +144,7 @@
     "href": "features/repos.html#migration-to-utils",
     "title": "repos",
     "section": "Migration to utils",
-    "text": "Migration to utils\nUse the example below after utils:2.0.0 is published. It installs only repos. Keep runOnStart if you use it. For older configurations, review the version 1 helpers before removing authentication or workspace hooks.\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/utils:2.0.0\": {\n      \"installSetupmjr\": false,\n      \"runOnStart\": false\n    }\n  }\n}\nThe legacy Debian and Ubuntu installer uses a custom APT repository. Other systems clone a moving Git branch. Follow the pinning guide to verify the replacement binary and commit the Feature lockfile. Keep any APT source that other packages still need.",
+    "text": "Migration to utils\nThis utils:2.0.0 example installs only repos. Keep runOnStart if you use it. For older configurations, review the version 1 helpers before removing authentication or workspace hooks.\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/utils:2.0.0\": {\n      \"installSetupmjr\": false,\n      \"runOnStart\": false\n    }\n  }\n}\nThe legacy Debian and Ubuntu installer uses a custom APT repository. Other systems clone a moving Git branch. Follow the pinning guide to verify the replacement binary and commit the Feature lockfile. Keep any APT source that other packages still need.",
     "crumbs": [
       "repos"
     ]
@@ -278,7 +278,7 @@
     "href": "index.html#quick-start",
     "title": "DevContainer Features",
     "section": "Quick Start",
-    "text": "Quick Start\nThe catalogue reflects repository metadata. Publication is manual. This example uses the published utils:1.2.2, which fetches checksums from the same releases as the binaries.\n{\n  \"image\": \"mcr.microsoft.com/devcontainers/base:ubuntu\",\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/utils:1.2.2\": {}\n  }\n}\nFeature pages document the available options. Their option names and defaults are checked against the canonical feature metadata in CI.\nFor reproducible builds, switch to utils:2.0.0 once feature_utils_2.0.0 appears in the published tags. Version 2 verifies the repos and setupmjr binaries against reviewed SHA-256 pins for Linux amd64 and arm64. Commit the Dev Container lockfile and review version changes in pull requests. Startup leaves the tools alone."
+    "text": "Quick Start\nThe catalogue reflects repository metadata. Publication is manual. The published utils:2.0.0 installs repos 2.11.0 and setupmjr 0.19.0.\n{\n  \"image\": \"mcr.microsoft.com/devcontainers/base:ubuntu\",\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/utils:2.0.0\": {}\n  }\n}\nFeature pages document the available options. Their option names and defaults are checked against the canonical feature metadata in CI.\nFor reproducible builds, pin a full Feature version. Version 2 verifies the repos and setupmjr binaries against reviewed SHA-256 pins for Linux amd64 and arm64. Commit the Dev Container lockfile and review version changes in pull requests. Startup leaves the tools alone."
   },
   {
     "objectID": "index.html#source",

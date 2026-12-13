@@ -310,7 +310,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </header>
 
 
-<p>Install <code>repos</code> and <code>setupmjr</code> on Linux amd64 or arm64 during the image build. The examples and options below describe version 2. Check for <code>feature_utils_2.0.0</code> in the <a href="https://github.com/MiguelRodo/DevContainerFeatures/tags">published tags</a> before using them. Until publication, <a href="../index.html#quick-start">version 1.2.2</a> uses checksums fetched from upstream and lacks the two SHA-256 options.</p>
+<p>Install <code>repos</code> and <code>setupmjr</code> on Linux amd64 or arm64 during the image build. The <a href="https://github.com/MiguelRodo/DevContainerFeatures/tree/feature_utils_2.0.0/src/utils">2.0.0 release</a> verifies the binary for the build architecture against its bundled SHA-256 pins.</p>
 <section id="example-usage" class="level2">
 <h2 class="anchored" data-anchor-id="example-usage">Example Usage</h2>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode json code-with-copy"><code class="sourceCode json"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span></span>
