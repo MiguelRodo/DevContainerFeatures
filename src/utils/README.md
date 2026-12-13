@@ -7,7 +7,7 @@ Installs Miguel Rodo's utilities like 'repos' and 'setupmjr'.
 
 ```json
 "features": {
-    "ghcr.io/MiguelRodo/DevContainerFeatures/utils:1": {}
+    "ghcr.io/MiguelRodo/DevContainerFeatures/utils:2": {}
 }
 ```
 
@@ -16,11 +16,18 @@ Installs Miguel Rodo's utilities like 'repos' and 'setupmjr'.
 | Options Id | Description | Type | Default Value |
 |-----|-----|-----|-----|
 | installRepos | Install the 'repos' utility. | boolean | true |
-| reposVersion | Version of 'repos' to install. | string | 2.8.0 |
+| reposVersion | Version of 'repos' to install. | string | 2.11.0 |
+| reposSha256 | Trusted SHA-256 of the Linux repos binary for this architecture. Required for versions outside pins.txt. | string | - |
 | installSetupmjr | Install the 'setupmjr' utility. | boolean | true |
-| setupmjrVersion | Version of 'setupmjr' to install. | string | 0.10.0 |
+| setupmjrVersion | Version of 'setupmjr' to install. | string | 0.19.0 |
+| setupmjrSha256 | Trusted SHA-256 of the Linux setupmjr binary for this architecture. Required for versions outside pins.txt. | string | - |
 | runOnStart | Automatically run 'repos clone' when the container starts (only applies if installRepos is true). | boolean | false |
 
+Use a full Feature version and commit the Dev Container lockfile for reproducible builds.
+Version 2 verifies the Linux binary against the SHA-256 in `pins.txt`.
+For versions outside that list, supply a trusted `reposSha256` or
+`setupmjrSha256` for the target architecture. See the
+[pinning and migration guide](https://github.com/MiguelRodo/DevContainerFeatures/blob/main/docs/features/utils.qmd).
 
 
 ---
