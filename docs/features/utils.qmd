@@ -6,10 +6,7 @@ toc-depth: 3
 ---
 
 Install `repos` and `setupmjr` on Linux amd64 or arm64 during the image build.
-The examples and options below describe version 2. Check for
-`feature_utils_2.0.0` in the [published tags](https://github.com/MiguelRodo/DevContainerFeatures/tags)
-before using them. Until publication, [version 1.2.2](../index.qmd#quick-start)
-uses checksums fetched from upstream and lacks the two SHA-256 options.
+The [2.0.0 release](https://github.com/MiguelRodo/DevContainerFeatures/tree/feature_utils_2.0.0/src/utils) verifies the binary for the build architecture against its bundled SHA-256 pins.
 
 ## Example Usage
 
