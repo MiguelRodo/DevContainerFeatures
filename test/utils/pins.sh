@@ -9,6 +9,18 @@ trap 'rm -rf "$fixture"' EXIT
 pins=src/utils/pins.txt
 test -s "$pins"
 
+while read -r name version; do
+    for arch in amd64 arm64; do
+        release_digest "$name" "$version" "$arch" '' >/dev/null
+    done
+done < <({
+    # Defaults and versions used by existing downstream configurations must
+    # remain resolvable even if both architecture rows disappear.
+    printf 'repos %s\n' 2.7.0 2.8.0 2.9.0 2.10.0
+    printf 'setupmjr %s\n' 0.7.4 0.10.0 0.12.6 0.14.0 0.15.0
+    cut -d' ' -f1-2 "$pins"
+} | sort -u)
+
 if [[ ${1:-} == --live ]]; then
     while read -r name version arch digest commit url; do
         [[ $commit =~ ^[a-f0-9]{40}$ ]]
@@ -18,12 +30,6 @@ if [[ ${1:-} == --live ]]; then
     done < "$pins"
     exit
 fi
-
-while read -r name version; do
-    for arch in amd64 arm64; do
-        release_digest "$name" "$version" "$arch" '' >/dev/null
-    done
-done < <(cut -d' ' -f1-2 "$pins" | sort -u)
 
 reject() {
     if "$@" 2>"$fixture/error"; then
