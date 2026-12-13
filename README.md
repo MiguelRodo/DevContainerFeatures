@@ -28,22 +28,19 @@ The catalogue below is generated from `src/<feature>/devcontainer-feature.json`,
 ## Usage
 
 The catalogue shows the versions in this checkout. Publication is manual.
-The example uses the [published 1.2.2 release](https://github.com/MiguelRodo/DevContainerFeatures/tree/feature_utils_1.2.2/src/utils)
+The example uses the [published 2.0.0 release](https://github.com/MiguelRodo/DevContainerFeatures/tree/feature_utils_2.0.0/src/utils)
 to install `repos` and `setupmjr` during the image build.
 
 ```json
 {
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
   "features": {
-    "ghcr.io/MiguelRodo/DevContainerFeatures/utils:1.2.2": {}
+    "ghcr.io/MiguelRodo/DevContainerFeatures/utils:2.0.0": {}
   }
 }
 ```
 
-Version 1.2.2 checks hashes fetched from the same release as each binary.
-For research containers, see the [reproducible build guide](https://miguelrodo.github.io/DevContainerFeatures/features/utils.html#reproducible-builds).
-Once `feature_utils_2.0.0` appears in the [published tags](https://github.com/MiguelRodo/DevContainerFeatures/tags),
-pin `utils:2.0.0` and commit the Dev Container lockfile. Version 2 verifies the Linux
+For [reproducible builds](https://miguelrodo.github.io/DevContainerFeatures/features/utils.html#reproducible-builds), commit the Dev Container lockfile. Version 2 verifies the Linux
 amd64 and arm64 binaries against [reviewed SHA-256 pins](src/utils/pins.txt).
 It never updates tools at startup.
 
