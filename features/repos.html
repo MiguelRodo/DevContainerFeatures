@@ -362,16 +362,16 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="migration-to-utils" class="level2">
 <h2 class="anchored" data-anchor-id="migration-to-utils">Migration to <code>utils</code></h2>
-<p>Replace the feature identifier and keep <code>runOnStart</code> if you use it:</p>
+<p>Use the example below after <code>utils:2.0.0</code> is published. It installs only <code>repos</code>. Keep <code>runOnStart</code> if you use it. For older configurations, review the <a href="https://github.com/MiguelRodo/DevContainerFeatures/tree/feature_repos_1.7.0/src/repos">version 1 helpers</a> before removing authentication or workspace hooks.</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode json code-with-copy"><code class="sourceCode json"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span></span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>  <span class="dt">"features"</span><span class="fu">:</span> <span class="fu">{</span></span>
-<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">"ghcr.io/MiguelRodo/DevContainerFeatures/utils:1"</span><span class="fu">:</span> <span class="fu">{</span></span>
-<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>      <span class="dt">"installRepos"</span><span class="fu">:</span> <span class="kw">true</span><span class="fu">,</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">"ghcr.io/MiguelRodo/DevContainerFeatures/utils:2.0.0"</span><span class="fu">:</span> <span class="fu">{</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>      <span class="dt">"installSetupmjr"</span><span class="fu">:</span> <span class="kw">false</span><span class="fu">,</span></span>
 <span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>      <span class="dt">"runOnStart"</span><span class="fu">:</span> <span class="kw">false</span></span>
 <span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>    <span class="fu">}</span></span>
 <span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">}</span></span>
 <span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p><code>utils</code> enables <code>installRepos</code> and <code>installSetupmjr</code> by default.</p>
+<p>The legacy Debian and Ubuntu installer uses a custom APT repository. Other systems clone a moving Git branch. Follow the <a href="../features/utils.html#reproducible-builds">pinning guide</a> to verify the replacement binary and commit the Feature lockfile. Keep any APT source that other packages still need.</p>
 </section>
 <section id="source" class="level2">
 <h2 class="anchored" data-anchor-id="source">Source</h2>

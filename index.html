@@ -296,7 +296,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tr>
 <tr class="even">
 <td><a href="./features/utils.html"><code>utils</code></a></td>
-<td><code>1.2.2</code></td>
+<td><code>2.0.0</code></td>
 <td>Current</td>
 <td>Installs Miguel Rodo’s utilities like ‘repos’ and ‘setupmjr’.</td>
 </tr>
@@ -307,14 +307,15 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="quick-start" class="level2">
 <h2 class="anchored" data-anchor-id="quick-start">Quick Start</h2>
+<p>The catalogue reflects repository metadata. Publication is manual. This example uses the published <code>utils:1.2.2</code>, which fetches checksums from the same releases as the binaries.</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode json code-with-copy"><code class="sourceCode json"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>  <span class="dt">"image"</span><span class="fu">:</span> <span class="st">"mcr.microsoft.com/devcontainers/base:ubuntu"</span><span class="fu">,</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>  <span class="dt">"features"</span><span class="fu">:</span> <span class="fu">{</span></span>
-<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">"ghcr.io/MiguelRodo/DevContainerFeatures/utils:1"</span><span class="fu">:</span> <span class="fu">{}</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">"ghcr.io/MiguelRodo/DevContainerFeatures/utils:1.2.2"</span><span class="fu">:</span> <span class="fu">{}</span></span>
 <span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">}</span></span>
 <span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Feature pages document the available options. Their option names and defaults are checked against the canonical feature metadata in CI.</p>
-<p>Use a full version tag to pin a feature, for example <code>utils:1.2.2</code>. The major tag <code>utils:1</code> follows releases in that major version. See the <a href="https://github.com/MiguelRodo/DevContainerFeatures/tags">published feature tags</a> for available pins.</p>
+<p>For <a href="./features/utils.html#reproducible-builds">reproducible builds</a>, switch to <code>utils:2.0.0</code> once <code>feature_utils_2.0.0</code> appears in the <a href="https://github.com/MiguelRodo/DevContainerFeatures/tags">published tags</a>. Version 2 verifies the <code>repos</code> and <code>setupmjr</code> binaries against reviewed SHA-256 pins for Linux amd64 and arm64. Commit the Dev Container lockfile and review version changes in pull requests. Startup leaves the tools alone.</p>
 </section>
 <section id="source" class="level2">
 <h2 class="anchored" data-anchor-id="source">Source</h2>

@@ -4,7 +4,7 @@
     "href": "features/utils.html",
     "title": "utils",
     "section": "",
-    "text": "Install the repos and setupmjr utilities. This is the current feature to use for multi-repository tooling instead of the deprecated repos feature. Tool versions are pinned by default and can be selected explicitly for reproducible builds.",
+    "text": "Install repos and setupmjr on Linux amd64 or arm64 during the image build. The examples and options below describe version 2. Check for feature_utils_2.0.0 in the published tags before using them. Until publication, version 1.2.2 uses checksums fetched from upstream and lacks the two SHA-256 options.",
     "crumbs": [
       "utils"
     ]
@@ -14,7 +14,7 @@
     "href": "features/utils.html#example-usage",
     "title": "utils",
     "section": "Example Usage",
-    "text": "Example Usage\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/utils:1\": {}\n  }\n}\nTo install only repos:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/utils:1\": {\n      \"installSetupmjr\": false\n    }\n  }\n}",
+    "text": "Example Usage\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/utils:2.0.0\": {}\n  }\n}\nTo install only repos:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/utils:2.0.0\": {\n      \"installSetupmjr\": false\n    }\n  }\n}",
     "crumbs": [
       "utils"
     ]
@@ -24,7 +24,17 @@
     "href": "features/utils.html#options",
     "title": "utils",
     "section": "Options",
-    "text": "Options\n\n\n\n\n\n\n\n\n\nOption\nType\nDefault\nDescription\n\n\n\n\ninstallRepos\nboolean\ntrue\nInstall the repos utility.\n\n\nreposVersion\nstring\n2.8.0\nVersion of repos to install.\n\n\ninstallSetupmjr\nboolean\ntrue\nInstall the setupmjr utility.\n\n\nsetupmjrVersion\nstring\n0.10.0\nVersion of setupmjr to install.\n\n\nrunOnStart\nboolean\nfalse\nAutomatically run repos clone when the container starts. Only applies when installRepos is true.",
+    "text": "Options\n\n\n\n\n\n\n\n\n\nOption\nType\nDefault\nDescription\n\n\n\n\ninstallRepos\nboolean\ntrue\nInstall the repos utility.\n\n\nreposVersion\nstring\n2.11.0\nVersion of repos to install.\n\n\nreposSha256\nstring\n-\nTrusted SHA-256 for a version outside the pin list, specific to the target architecture.\n\n\ninstallSetupmjr\nboolean\ntrue\nInstall the setupmjr utility.\n\n\nsetupmjrVersion\nstring\n0.19.0\nVersion of setupmjr to install.\n\n\nsetupmjrSha256\nstring\n-\nTrusted SHA-256 for a version outside the pin list, specific to the target architecture.\n\n\nrunOnStart\nboolean\nfalse\nAutomatically run repos clone when the container starts. Only applies when installRepos is true.",
+    "crumbs": [
+      "utils"
+    ]
+  },
+  {
+    "objectID": "features/utils.html#reproducible-builds",
+    "href": "features/utils.html#reproducible-builds",
+    "title": "utils",
+    "section": "Reproducible builds",
+    "text": "Reproducible builds\nPin the Feature to a full version such as utils:2.0.0. Commit the Dev Container lockfile with its resolved OCI digest and use devcontainer up --workspace-folder . --frozen-lockfile on rebuilds. The major tag utils:2 tracks future releases. A full Feature version fixes the chosen defaults. The lockfile identifies the Feature image by digest.\nVersion 2 defaults to immutable releases of both tools. Earlier versions remain available through explicit overrides. Each row of the pin list records the tool, version, Linux architecture, binary SHA-256, source commit and download URL. All nine original releases are mutable. The Feature verifies the actual binary before replacing it in /usr/local/bin. A changed upstream asset fails the build, even if the release checksums also change. System packages and GitHub CLI still come from the base image’s package manager and follow their own update policy.\nWhen migrating from version 1, check explicit overrides. For example, reposVersion: \"2.10.0\" and setupmjrVersion: \"0.15.0\" have pins on amd64 and arm64. Other releases outside the list require the matching reposSha256 or setupmjrSha256 in the reviewed container configuration. Use the 64 hexadecimal digits for the raw Linux binary on the target architecture. A supplied digest cannot replace a built-in pin. For one configuration across architectures, propose both pins in a Feature PR.\nBefore proposing a new version, resolve its tag to the source commit, verify any available attestations, compare the downloaded binaries with the published checksums and review their provenance. Run bash test/utils/pins.sh --live to verify all download URLs and hashes before merging. A release owner can replace mutable assets, so review changes to the trusted digests independently.\nStartup only runs the optional clone command. Keep the root-owned binaries under /usr/local/bin managed by the image build. Rebuilding restores the committed pins after any temporary runtime changes. To retain an upgrade, review the configuration and lockfile together. To roll back, restore both files from the same commit and rebuild.",
     "crumbs": [
       "utils"
     ]
@@ -34,7 +44,7 @@
     "href": "features/utils.html#migration-from-repos",
     "title": "utils",
     "section": "Migration from repos",
-    "text": "Migration from repos\nExisting repos feature configurations remain supported for backwards compatibility. For new configurations, use utils and leave installRepos enabled. The runOnStart option has the same default of false.",
+    "text": "Migration from repos\nThe deprecated repos:3 installer uses the custom APT repository on Debian and Ubuntu. Elsewhere it clones the default Git branch. Migrate by replacing the old Feature with the repos-only example above. Remove custom APT sources or pins only after checking whether other packages still need them.\nThe legacy Feature is deprecated. runOnStart defaults to false in both repos:3 and utils. Review older configurations for authentication, workspace or clone hooks that relied on repos:1 helpers.",
     "crumbs": [
       "utils"
     ]
@@ -134,7 +144,7 @@
     "href": "features/repos.html#migration-to-utils",
     "title": "repos",
     "section": "Migration to utils",
-    "text": "Migration to utils\nReplace the feature identifier and keep runOnStart if you use it:\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/utils:1\": {\n      \"installRepos\": true,\n      \"runOnStart\": false\n    }\n  }\n}\nutils enables installRepos and installSetupmjr by default.",
+    "text": "Migration to utils\nUse the example below after utils:2.0.0 is published. It installs only repos. Keep runOnStart if you use it. For older configurations, review the version 1 helpers before removing authentication or workspace hooks.\n{\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/utils:2.0.0\": {\n      \"installSetupmjr\": false,\n      \"runOnStart\": false\n    }\n  }\n}\nThe legacy Debian and Ubuntu installer uses a custom APT repository. Other systems clone a moving Git branch. Follow the pinning guide to verify the replacement binary and commit the Feature lockfile. Keep any APT source that other packages still need.",
     "crumbs": [
       "repos"
     ]
@@ -261,14 +271,14 @@
     "href": "index.html#features",
     "title": "DevContainer Features",
     "section": "Features",
-    "text": "Features\nEach feature can be added to devcontainer.json from ghcr.io/MiguelRodo/DevContainerFeatures/&lt;feature-name&gt;. This catalogue is generated from src/&lt;feature&gt;/devcontainer-feature.json.\n\n\n\n\nFeature\nVersion\nStatus\nDescription\n\n\n\n\napptainer\n1.1.7\nCurrent\nInstall Apptainer, a container system for HPC\n\n\nbuild-info\n1.4.2\nCurrent\nBakes build-time release version and date metadata directly into a system-wide command.\n\n\ncmdstan\n1.1.4\nCurrent\nInstalls CmdStan (the Stan probabilistic programming system command-line interface) from the official GitHub release, compiles it during image build, and configures the CMDSTAN environment variable system-wide so the installation survives container rebuilds.\n\n\nfit-sne\n1.1.5\nCurrent\nInstalls FIt-SNE (Fast Interpolation-based t-SNE) by compiling from source.\n\n\ngithub-tokens\n1.1.0\nCurrent\nManage GitHub authentication tokens (GITHUB_PAT, GITHUB_TOKEN) on each shell startup\n\n\nmermaid\n1.5.5\nCurrent\nInstalls Mermaid CLI to generate diagrams. Sets up a non-root user and Puppeteer configuration.\n\n\nr-packages\n1.0.1\nCurrent\nKeep ordinary R libraries and isolated renv projects on writable storage.\n\n\nrenv-cache\n1.19.1\nCurrent\nConfigure R with renv cache\n\n\nrepos\n3.1.0\nDeprecated\n(DEPRECATED: Use the ‘utils’ feature instead) Installs the ‘repos’ CLI tool to manage multiple Git repositories. Optionally runs ‘repos clone’ when the container starts to clone repositories defined in repos.list.\n\n\nutils\n1.2.2\nCurrent\nInstalls Miguel Rodo’s utilities like ‘repos’ and ‘setupmjr’.\n\n\n\n\nThe deprecated repos feature remains available for existing configurations. Use utils for new work."
+    "text": "Features\nEach feature can be added to devcontainer.json from ghcr.io/MiguelRodo/DevContainerFeatures/&lt;feature-name&gt;. This catalogue is generated from src/&lt;feature&gt;/devcontainer-feature.json.\n\n\n\n\nFeature\nVersion\nStatus\nDescription\n\n\n\n\napptainer\n1.1.7\nCurrent\nInstall Apptainer, a container system for HPC\n\n\nbuild-info\n1.4.2\nCurrent\nBakes build-time release version and date metadata directly into a system-wide command.\n\n\ncmdstan\n1.1.4\nCurrent\nInstalls CmdStan (the Stan probabilistic programming system command-line interface) from the official GitHub release, compiles it during image build, and configures the CMDSTAN environment variable system-wide so the installation survives container rebuilds.\n\n\nfit-sne\n1.1.5\nCurrent\nInstalls FIt-SNE (Fast Interpolation-based t-SNE) by compiling from source.\n\n\ngithub-tokens\n1.1.0\nCurrent\nManage GitHub authentication tokens (GITHUB_PAT, GITHUB_TOKEN) on each shell startup\n\n\nmermaid\n1.5.5\nCurrent\nInstalls Mermaid CLI to generate diagrams. Sets up a non-root user and Puppeteer configuration.\n\n\nr-packages\n1.0.1\nCurrent\nKeep ordinary R libraries and isolated renv projects on writable storage.\n\n\nrenv-cache\n1.19.1\nCurrent\nConfigure R with renv cache\n\n\nrepos\n3.1.0\nDeprecated\n(DEPRECATED: Use the ‘utils’ feature instead) Installs the ‘repos’ CLI tool to manage multiple Git repositories. Optionally runs ‘repos clone’ when the container starts to clone repositories defined in repos.list.\n\n\nutils\n2.0.0\nCurrent\nInstalls Miguel Rodo’s utilities like ‘repos’ and ‘setupmjr’.\n\n\n\n\nThe deprecated repos feature remains available for existing configurations. Use utils for new work."
   },
   {
     "objectID": "index.html#quick-start",
     "href": "index.html#quick-start",
     "title": "DevContainer Features",
     "section": "Quick Start",
-    "text": "Quick Start\n{\n  \"image\": \"mcr.microsoft.com/devcontainers/base:ubuntu\",\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/utils:1\": {}\n  }\n}\nFeature pages document the available options. Their option names and defaults are checked against the canonical feature metadata in CI.\nUse a full version tag to pin a feature, for example utils:1.2.2. The major tag utils:1 follows releases in that major version. See the published feature tags for available pins."
+    "text": "Quick Start\nThe catalogue reflects repository metadata. Publication is manual. This example uses the published utils:1.2.2, which fetches checksums from the same releases as the binaries.\n{\n  \"image\": \"mcr.microsoft.com/devcontainers/base:ubuntu\",\n  \"features\": {\n    \"ghcr.io/MiguelRodo/DevContainerFeatures/utils:1.2.2\": {}\n  }\n}\nFeature pages document the available options. Their option names and defaults are checked against the canonical feature metadata in CI.\nFor reproducible builds, switch to utils:2.0.0 once feature_utils_2.0.0 appears in the published tags. Version 2 verifies the repos and setupmjr binaries against reviewed SHA-256 pins for Linux amd64 and arm64. Commit the Dev Container lockfile and review version changes in pull requests. Startup leaves the tools alone."
   },
   {
     "objectID": "index.html#source",

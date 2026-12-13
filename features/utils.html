@@ -277,6 +277,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <ul>
   <li><a href="#example-usage" id="toc-example-usage" class="nav-link active" data-scroll-target="#example-usage">Example Usage</a></li>
   <li><a href="#options" id="toc-options" class="nav-link" data-scroll-target="#options">Options</a></li>
+  <li><a href="#reproducible-builds" id="toc-reproducible-builds" class="nav-link" data-scroll-target="#reproducible-builds">Reproducible builds</a></li>
   <li><a href="#migration-from-repos" id="toc-migration-from-repos" class="nav-link" data-scroll-target="#migration-from-repos">Migration from <code>repos</code></a></li>
   <li><a href="#source" id="toc-source" class="nav-link" data-scroll-target="#source">Source</a></li>
   </ul>
@@ -309,18 +310,18 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </header>
 
 
-<p>Install the <code>repos</code> and <code>setupmjr</code> utilities. This is the current feature to use for multi-repository tooling instead of the deprecated <code>repos</code> feature. Tool versions are pinned by default and can be selected explicitly for reproducible builds.</p>
+<p>Install <code>repos</code> and <code>setupmjr</code> on Linux amd64 or arm64 during the image build. The examples and options below describe version 2. Check for <code>feature_utils_2.0.0</code> in the <a href="https://github.com/MiguelRodo/DevContainerFeatures/tags">published tags</a> before using them. Until publication, <a href="../index.html#quick-start">version 1.2.2</a> uses checksums fetched from upstream and lacks the two SHA-256 options.</p>
 <section id="example-usage" class="level2">
 <h2 class="anchored" data-anchor-id="example-usage">Example Usage</h2>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode json code-with-copy"><code class="sourceCode json"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>  <span class="dt">"features"</span><span class="fu">:</span> <span class="fu">{</span></span>
-<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">"ghcr.io/MiguelRodo/DevContainerFeatures/utils:1"</span><span class="fu">:</span> <span class="fu">{}</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">"ghcr.io/MiguelRodo/DevContainerFeatures/utils:2.0.0"</span><span class="fu">:</span> <span class="fu">{}</span></span>
 <span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">}</span></span>
 <span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>To install only <code>repos</code>:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode json code-with-copy"><code class="sourceCode json"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span></span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>  <span class="dt">"features"</span><span class="fu">:</span> <span class="fu">{</span></span>
-<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">"ghcr.io/MiguelRodo/DevContainerFeatures/utils:1"</span><span class="fu">:</span> <span class="fu">{</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">"ghcr.io/MiguelRodo/DevContainerFeatures/utils:2.0.0"</span><span class="fu">:</span> <span class="fu">{</span></span>
 <span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>      <span class="dt">"installSetupmjr"</span><span class="fu">:</span> <span class="kw">false</span></span>
 <span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    <span class="fu">}</span></span>
 <span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">}</span></span>
@@ -353,20 +354,32 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <tr class="even">
 <td><code>reposVersion</code></td>
 <td>string</td>
-<td><code>2.8.0</code></td>
+<td><code>2.11.0</code></td>
 <td>Version of <code>repos</code> to install.</td>
 </tr>
 <tr class="odd">
+<td><code>reposSha256</code></td>
+<td>string</td>
+<td>-</td>
+<td>Trusted SHA-256 for a version outside the pin list, specific to the target architecture.</td>
+</tr>
+<tr class="even">
 <td><code>installSetupmjr</code></td>
 <td>boolean</td>
 <td><code>true</code></td>
 <td>Install the <code>setupmjr</code> utility.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>setupmjrVersion</code></td>
 <td>string</td>
-<td><code>0.10.0</code></td>
+<td><code>0.19.0</code></td>
 <td>Version of <code>setupmjr</code> to install.</td>
+</tr>
+<tr class="even">
+<td><code>setupmjrSha256</code></td>
+<td>string</td>
+<td>-</td>
+<td>Trusted SHA-256 for a version outside the pin list, specific to the target architecture.</td>
 </tr>
 <tr class="odd">
 <td><code>runOnStart</code></td>
@@ -377,9 +390,18 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tbody>
 </table>
 </section>
+<section id="reproducible-builds" class="level2">
+<h2 class="anchored" data-anchor-id="reproducible-builds">Reproducible builds</h2>
+<p>Pin the Feature to a full version such as <code>utils:2.0.0</code>. Commit the Dev Container lockfile with its resolved OCI digest and use <code>devcontainer up --workspace-folder . --frozen-lockfile</code> on rebuilds. The major tag <code>utils:2</code> tracks future releases. A full Feature version fixes the chosen defaults. The lockfile identifies the Feature image by digest.</p>
+<p>Version 2 defaults to immutable releases of both tools. Earlier versions remain available through explicit overrides. Each row of <a href="https://github.com/MiguelRodo/DevContainerFeatures/blob/main/src/utils/pins.txt">the pin list</a> records the tool, version, Linux architecture, binary SHA-256, source commit and download URL. All nine original releases are mutable. The Feature verifies the actual binary before replacing it in <code>/usr/local/bin</code>. A changed upstream asset fails the build, even if the release checksums also change. System packages and GitHub CLI still come from the base image’s package manager and follow their own update policy.</p>
+<p>When migrating from version 1, check explicit overrides. For example, <code>reposVersion: "2.10.0"</code> and <code>setupmjrVersion: "0.15.0"</code> have pins on amd64 and arm64. Other releases outside the list require the matching <code>reposSha256</code> or <code>setupmjrSha256</code> in the reviewed container configuration. Use the 64 hexadecimal digits for the raw Linux binary on the target architecture. A supplied digest cannot replace a built-in pin. For one configuration across architectures, propose both pins in a Feature PR.</p>
+<p>Before proposing a new version, resolve its tag to the source commit, verify any available attestations, compare the downloaded binaries with the published checksums and review their provenance. Run <code>bash test/utils/pins.sh --live</code> to verify all download URLs and hashes before merging. A release owner can replace mutable assets, so review changes to the trusted digests independently.</p>
+<p>Startup only runs the optional clone command. Keep the root-owned binaries under <code>/usr/local/bin</code> managed by the image build. Rebuilding restores the committed pins after any temporary runtime changes. To retain an upgrade, review the configuration and lockfile together. To roll back, restore both files from the same commit and rebuild.</p>
+</section>
 <section id="migration-from-repos" class="level2">
 <h2 class="anchored" data-anchor-id="migration-from-repos">Migration from <code>repos</code></h2>
-<p>Existing <code>repos</code> feature configurations remain supported for backwards compatibility. For new configurations, use <code>utils</code> and leave <code>installRepos</code> enabled. The <code>runOnStart</code> option has the same default of <code>false</code>.</p>
+<p>The deprecated <code>repos:3</code> installer uses the custom APT repository on Debian and Ubuntu. Elsewhere it clones the default Git branch. Migrate by replacing the old Feature with the repos-only example above. Remove custom APT sources or pins only after checking whether other packages still need them.</p>
+<p>The <a href="../features/repos.html#migration-to-utils">legacy Feature</a> is deprecated. <code>runOnStart</code> defaults to <code>false</code> in both <code>repos:3</code> and <code>utils</code>. Review older configurations for authentication, workspace or clone hooks that relied on <code>repos:1</code> helpers.</p>
 </section>
 <section id="source" class="level2">
 <h2 class="anchored" data-anchor-id="source">Source</h2>
