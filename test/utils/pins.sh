@@ -16,8 +16,8 @@ while read -r name version; do
 done < <({
     # Defaults and versions used by existing downstream configurations must
     # remain resolvable even if both architecture rows disappear.
-    printf 'repos %s\n' 2.7.0 2.8.0 2.9.0 2.10.0
-    printf 'setupmjr %s\n' 0.7.4 0.10.0 0.12.6 0.14.0 0.15.0
+    printf 'repos %s\n' 2.7.0 2.8.0 2.9.0 2.10.0 2.11.0
+    printf 'setupmjr %s\n' 0.7.4 0.10.0 0.12.6 0.14.0 0.15.0 0.19.0
     cut -d' ' -f1-2 "$pins"
 } | sort -u)
 

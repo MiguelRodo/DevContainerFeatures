@@ -38,10 +38,10 @@ To install only `repos`:
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `installRepos` | boolean | `true` | Install the `repos` utility. |
-| `reposVersion` | string | `2.8.0` | Version of `repos` to install. |
+| `reposVersion` | string | `2.11.0` | Version of `repos` to install. |
 | `reposSha256` | string | - | Trusted SHA-256 for a version outside the pin list, specific to the target architecture. |
 | `installSetupmjr` | boolean | `true` | Install the `setupmjr` utility. |
-| `setupmjrVersion` | string | `0.10.0` | Version of `setupmjr` to install. |
+| `setupmjrVersion` | string | `0.19.0` | Version of `setupmjr` to install. |
 | `setupmjrSha256` | string | - | Trusted SHA-256 for a version outside the pin list, specific to the target architecture. |
 | `runOnStart` | boolean | `false` | Automatically run `repos clone` when the container starts. Only applies when `installRepos` is `true`. |
 
@@ -52,7 +52,7 @@ lockfile with its resolved OCI digest and use `devcontainer up --workspace-folde
 The major tag `utils:2` tracks future releases. A full Feature version fixes the
 chosen defaults. The lockfile identifies the Feature image by digest.
 
-Version 2 keeps the default versions from 1.2.2. Each row of
+Version 2 defaults to immutable releases of both tools. Earlier versions remain available through explicit overrides. Each row of
 [the pin list](https://github.com/MiguelRodo/DevContainerFeatures/blob/main/src/utils/pins.txt)
 records the tool, version, Linux architecture, binary SHA-256, source commit
 and download URL. All nine original releases are mutable. The Feature verifies the actual binary before replacing it

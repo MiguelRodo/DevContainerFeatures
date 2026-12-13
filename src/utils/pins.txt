@@ -6,6 +6,8 @@ repos 2.9.0 amd64 3c856cff214f79b71e3093590cf1ec7ee8bd2a34c337f6163ab89f8a90b031
 repos 2.9.0 arm64 fce0c6e681f7308d18e6ed80b4b7a95b042a225b432e9aeb0e075300bd51b15b a71e22f26dd8088c0991716f287350d646bcdb97 https://github.com/MiguelRodo/repos/releases/download/v2.9.0/repos_linux_arm64
 repos 2.10.0 amd64 0556ed3c9628fce9044f800c72417af4afc6846ad19a69a934dd29df4a231efa 854080bab40d36fa2ce9a2e12726b4866bbc3a3e https://github.com/MiguelRodo/repos/releases/download/v2.10.0/repos_linux_amd64
 repos 2.10.0 arm64 bb818c39c874946d06438449998fc217dbdaeb267e1fe8b41ceeb6ef4638a2db 854080bab40d36fa2ce9a2e12726b4866bbc3a3e https://github.com/MiguelRodo/repos/releases/download/v2.10.0/repos_linux_arm64
+repos 2.11.0 amd64 93084da3e3225db06bac218c9111f91aa78d9677ef2a537c13bc9ee8736eb3c4 b350e83b6a6f9b184a3606b042b0d60487a15ce4 https://github.com/MiguelRodo/repos/releases/download/v2.11.0/repos_linux_amd64
+repos 2.11.0 arm64 7718e34d3ca9ab7c457b62a61d241fd5bd4636376d13ca467dde8e98f32c0608 b350e83b6a6f9b184a3606b042b0d60487a15ce4 https://github.com/MiguelRodo/repos/releases/download/v2.11.0/repos_linux_arm64
 setupmjr 0.7.4 amd64 79c880d94f4d9ef4cf976efcdd3803bd859c107d629f7360c9fd4615a67aeeb5 2b6abc0d84e6b3c60c36e57fdaf9f8c00689dc0a https://github.com/MiguelRodo/setupmjr/releases/download/v0.7.4/setupmjr_linux_amd64
 setupmjr 0.7.4 arm64 fbe664c17a8554b3344f7b4f441dff840e9b01c59dbdf1573f0d9d384fae9b05 2b6abc0d84e6b3c60c36e57fdaf9f8c00689dc0a https://github.com/MiguelRodo/setupmjr/releases/download/v0.7.4/setupmjr_linux_arm64
 setupmjr 0.10.0 amd64 12394fbb07dbb4cc5cb0b4a60abce0da898ba09e21c5a5949c8a7d870dd649cb 1f73e2fbaebfca34afed944eaf8a3ece91b0f01f https://github.com/MiguelRodo/setupmjr/releases/download/v0.10.0/setupmjr_linux_amd64
@@ -16,3 +18,5 @@ setupmjr 0.14.0 amd64 12435fcd97538818441fba86bd732646c8c6b5bebf3354cb2ddf8e87e6
 setupmjr 0.14.0 arm64 d36b0cc82a1e2d86cded4fe54413f602751c3326919662d47562bd5243e9b787 a8a01ec9e4bd33f0749418cdf7c81642b0489bc3 https://github.com/MiguelRodo/setupmjr/releases/download/v0.14.0/setupmjr_linux_arm64
 setupmjr 0.15.0 amd64 8cac427ab835985a4348c0bc0ce53d79047ea93dddfd1c69514a1f2731f10687 660c236a7738d2547119360651ee31645981bbd1 https://github.com/MiguelRodo/setupmjr/releases/download/v0.15.0/setupmjr_linux_amd64
 setupmjr 0.15.0 arm64 51517a109a98d8c821acf7cc1293dbc8bc6b61a16dc60dbaeac52fee9819dcab 660c236a7738d2547119360651ee31645981bbd1 https://github.com/MiguelRodo/setupmjr/releases/download/v0.15.0/setupmjr_linux_arm64
+setupmjr 0.19.0 amd64 f2eb370332e62e6b7c5e2bb639fe8099fe72b6605ef79d24b49a029e6828055e f729775a8335a74093ab89c9a7f6613bb6d6a704 https://github.com/MiguelRodo/setupmjr/releases/download/v0.19.0/setupmjr_linux_amd64
+setupmjr 0.19.0 arm64 e86602aa936e5e84260889b39df613c7b52aeec211f2e39c4d14bb3f377b595e f729775a8335a74093ab89c9a7f6613bb6d6a704 https://github.com/MiguelRodo/setupmjr/releases/download/v0.19.0/setupmjr_linux_arm64
