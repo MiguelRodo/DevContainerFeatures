@@ -29,18 +29,26 @@ The deprecated `repos` feature remains available for existing configurations. Us
 
 ## Quick Start
 
+The catalogue reflects repository metadata. Publication is manual.
+This example uses the published `utils:1.2.2`, which fetches checksums from
+the same releases as the binaries.
+
 ```json
 {
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
   "features": {
-    "ghcr.io/MiguelRodo/DevContainerFeatures/utils:2.0.0": {}
+    "ghcr.io/MiguelRodo/DevContainerFeatures/utils:1.2.2": {}
   }
 }
 ```
 
 Feature pages document the available options. Their option names and defaults are checked against the canonical feature metadata in CI.
 
-Use a full version tag to pin a feature, for example `utils:2.0.0`. The major tag `utils:2` follows releases in that major version. See the [published feature tags](https://github.com/MiguelRodo/DevContainerFeatures/tags) for available pins.
+For [reproducible builds](features/utils.qmd#reproducible-builds), switch to
+`utils:2.0.0` once `feature_utils_2.0.0` appears in the [published tags](https://github.com/MiguelRodo/DevContainerFeatures/tags).
+Version 2 verifies the `repos` and `setupmjr` binaries against reviewed
+SHA-256 pins for Linux amd64 and arm64. Commit the Dev Container lockfile
+and review version changes in pull requests. Startup leaves the tools alone.
 
 ## Source
 

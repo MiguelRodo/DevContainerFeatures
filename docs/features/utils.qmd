@@ -5,7 +5,11 @@ toc: true
 toc-depth: 3
 ---
 
-Install the `repos` and `setupmjr` utilities. This is the current feature to use for multi-repository tooling instead of the deprecated `repos` feature. Tool versions are pinned by default and can be selected explicitly for reproducible builds.
+Install `repos` and `setupmjr` on Linux amd64 or arm64 during the image build.
+The examples and options below describe version 2. Check for
+`feature_utils_2.0.0` in the [published tags](https://github.com/MiguelRodo/DevContainerFeatures/tags)
+before using them. Until publication, [version 1.2.2](../index.qmd#quick-start)
+uses checksums fetched from upstream and lacks the two SHA-256 options.
 
 ## Example Usage
 
@@ -45,7 +49,8 @@ To install only `repos`:
 
 Pin the Feature to a full version such as `utils:2.0.0`. Commit the Dev Container
 lockfile with its resolved OCI digest and use `devcontainer up --workspace-folder . --frozen-lockfile` on rebuilds.
-The major tag `utils:2` tracks future releases.
+The major tag `utils:2` tracks future releases. A full Feature version fixes the
+chosen defaults. The lockfile identifies the Feature image by digest.
 
 Version 2 keeps the default versions from 1.2.2. Each row of
 [the pin list](https://github.com/MiguelRodo/DevContainerFeatures/blob/main/src/utils/pins.txt)
@@ -69,15 +74,20 @@ checksums and review their provenance. Run `bash test/utils/pins.sh --live`
 to verify all download URLs and hashes before merging. A release owner can
 replace mutable assets, so review changes to the trusted digests independently.
 
-Startup only runs the optional clone command. An explicit runtime change to a
-root-owned binary requires administrator access. Rebuilding restores the
-committed pins. To retain an upgrade, review an updated configuration.
+Startup only runs the optional clone command. Keep the root-owned binaries
+under `/usr/local/bin` managed by the image build. Rebuilding restores the
+committed pins after any temporary runtime changes. To retain an upgrade,
+review the configuration and lockfile together. To roll back, restore both
+files from the same commit and rebuild.
 
 ## Migration from `repos`
 
 The deprecated `repos:3` installer uses the custom APT repository on Debian and Ubuntu. Elsewhere it clones the default Git branch. Migrate by replacing the old Feature with the repos-only example above. Remove custom APT sources or pins only after checking whether other packages still need them.
 
-Existing `repos` feature configurations remain supported for backwards compatibility. For new configurations, use `utils` and leave `installRepos` enabled. The `runOnStart` option has the same default of `false`.
+The [legacy Feature](repos.qmd#migration-to-utils) is deprecated.
+`runOnStart` defaults to `false` in both `repos:3` and `utils`.
+Review older configurations for authentication, workspace or clone hooks
+that relied on `repos:1` helpers.
 
 ## Source
 
