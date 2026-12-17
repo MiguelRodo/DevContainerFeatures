@@ -23,8 +23,8 @@ install -m 644 profile.R /usr/local/share/r-packages/
 install -m 755 connect.sh /usr/local/bin/r-packages-connect
 user=${_REMOTE_USER:-root}
 if [[ ! -e /r-packages && ! -L /r-packages ]]; then
-    if [[ $(id -u "$user") == 0 ]]; then
-        install -d -m 0700 /r-packages
+    if [[ $user =~ ^[0-9]+$ || $(id -u "$user") == 0 ]]; then
+        install -d -m 0700 -o "$user" /r-packages
     else
         # Dev Containers can remap the remote user's UID and primary GID at creation.
         groupadd --system r-packages
