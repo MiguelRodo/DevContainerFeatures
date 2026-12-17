@@ -24,16 +24,6 @@ curl -fsSL https://raw.githubusercontent.com/MiguelRodo/apptainermjr/2b510f30a1b
 curl -fsSL https://raw.githubusercontent.com/MiguelRodo/setupmjr/220a654fa35fa42a8f33b612f133e79a53fd7c9f/internal/assets/bashrc.d/hpc-scratch.sh -o scratch.sh
 echo '57f8f1035b1e2897fa9e909e6d5970882fb5644a33b60485e50da170dc65ab6d  apptainer-run' | sha256sum -c -
 echo '4c61b014e13f75fb4bb8ea4d0b6ea34265d3673349a9812685449d0900290db7  scratch.sh' | sha256sum -c -
-cran() {
-    local archive=$1_$2.tar.gz root=https://cloud.r-project.org/src/contrib
-    curl -fsSL "$root/$archive" -o "$1.tar.gz" ||
-        curl -fsSL "$root/Archive/$1/$archive" -o "$1.tar.gz"
-    echo "$3  $1.tar.gz" | sha256sum -c -
-}
-cran renv 1.3.1 e16281908ddf0ed6f8f6f8ad3f2cc4788af6de04c1ab223517aa1cc9acb30731
-cran cli 3.6.6 b2b58d6dd82f5798b335e39c00591686a01fd3e94399ef898e146173e36f18f9
-curl -fsSL https://codeload.github.com/MiguelRodo/renvvv/tar.gz/148f16138bcdb6e3cb04df12d1f90dbc7c3b6212 -o renvvv.tar.gz
-echo 'f4d675cc012ebc1a7121698211d67433ba87c024d4e211b3dc89b013ecdbddfb  renvvv.tar.gz' | sha256sum -c -
 # UCT binds /scratch before %post. Writable builds cannot create that destination.
 cat > test.def <<'DEF'
 Bootstrap: docker
@@ -43,17 +33,11 @@ From: docker.io/rocker/r-ver@sha256:f5a72ffeea7ed592b2a5990f87101beef8ef3cae0e4f
 %files
     mountpoint /scratch
     feature /opt/feature
-    renv.tar.gz /opt/renv.tar.gz
-    cli.tar.gz /opt/cli.tar.gz
-    renvvv.tar.gz /opt/renvvv.tar.gz
 %post
     umask 022
     set -e
     mkdir -p /renv/cache /probe
-    R CMD INSTALL /opt/renv.tar.gz
-    R CMD INSTALL /opt/cli.tar.gz
-    R CMD INSTALL /opt/renvvv.tar.gz
-    INSTALLRENV3=false bash /opt/feature/install.sh
+    bash /opt/feature/install.sh
 DEF
 apptainer build --disable-cache smoke.sif test.def
 apptainer inspect --labels smoke.sif | grep -Fx 'io.github.miguelrodo.r-packages: 1'
@@ -67,12 +51,16 @@ if [[ $1 == cold ]]; then
     Rscript -e '
         stopifnot(as.character(getRversion()) == "4.5.3", !file.exists("renv.lock"),
                   !file.exists(".Rprofile"), !requireNamespace("rpProject", quietly = TRUE))
-        tools::write_PACKAGES("../repo/src/contrib", type = "source")
-        options(repos = c(CRAN = paste0("file://", normalizePath("../repo"))))
-        result <- renvvv::renv3_populate()
-        print(result$status)
-        stopifnot(result$status == "complete", file.exists(".Rprofile"),
-                  file.exists("renv/activate.R"), !file.exists("renv.lock"))'
+        tools::write_PACKAGES("../repo/src/contrib", type = "source")'
+    RENV_CONFIG_REPOS_OVERRIDE=file:///probe/repo RENV_CONFIG_PPM_ENABLED=FALSE \
+        renv3 populate --json > ../population.json
+    Rscript --vanilla -e '
+        result <- jsonlite::read_json("../population.json")
+        lib <- result$packages[[1L]]$library
+        stopifnot(result$status == "complete", result$packages[[1L]]$package == "rpProject",
+                  startsWith(lib, "/r-packages/renv/library/"),
+                  file.exists(".Rprofile"), file.exists("renv/activate.R"), !file.exists("renv.lock"))
+        writeLines(lib, "../library")'
     mv ../repo ../hidden
     sha256sum .Rprofile renv/activate.R > ../project.sha256
 else
@@ -82,7 +70,7 @@ else
         stopifnot(!dir.exists("../repo"), !file.exists("renv.lock"),
                   nzchar(Sys.getenv("RENV_PROJECT")),
                   normalizePath(Sys.getenv("RENV_PROJECT")) == getwd(),
-                  startsWith(.libPaths()[1], "/r-packages/renv/library/"),
+                  identical(.libPaths()[1], readLines("../library")),
                   find.package("rpProject") == file.path(.libPaths()[1], "rpProject"))
         source("analysis.R")
         cat("Loaded", find.package("rpProject"), "\n")'

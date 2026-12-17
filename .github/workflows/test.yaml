@@ -175,6 +175,13 @@ jobs:
         if: matrix.feature != 'none'
         run: npm install -g @devcontainers/cli@0.89.0
 
+      - name: "Test r-packages release integrity, UID remapping and tool reuse"
+        if: matrix.feature == 'r-packages'
+        run: |
+          bash test/r-packages/pins.sh
+          bash test/r-packages/remap.sh
+          bash test/r-packages/reuse.sh
+
       - name: "Test native renv-cache failure recovery and layer exclusions"
         if: matrix.feature == 'renv-cache' && matrix.mode == 'full'
         run: bash test/renv-cache-native/test.sh

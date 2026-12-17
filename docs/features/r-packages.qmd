@@ -32,9 +32,9 @@ setupmjr configuration is needed. For **storage only**, use
 `{"installRenv3": false}` and omit `repositories`. This also lets you
 manage the tools yourself or use an unsupported platform.
 
-The default release is 0.16.0 for Linux amd64. The build needs curl,
-SHA-256 utilities, tar and a compatible R image with system libraries
-and compilation tools for missing packages. The Feature verifies the
+The default release is 0.16.0 for Linux amd64. The build needs a
+compatible R image with trusted CA certificates, curl or R with libcurl,
+sha256sum, tar, gzip and build tools for missing packages. The Feature verifies the
 GitHub release bundle before running its installer under `/opt/renv3`.
 The installer copies existing renv, cli and jsonlite packages or installs
 missing ones from CRAN. Missing R packages are linked into the site

@@ -34,9 +34,18 @@ export HOME=$work TMPDIR=$work R_PACKAGES_MODE=off
 if [[ -e $prefix || -L $prefix ]]; then
     [[ ! -L $prefix && -f $prefix/bundle.sha256 && $(<"$prefix/bundle.sha256") == "${digest,,}" ]] ||
         fail "Expected a matching installation at $prefix"
+    env -u RENV3_TOOL_LIBRARY "$prefix/bin/renv3" --project "$work" doctor
 else
     url="https://github.com/MiguelRodo/renvvv/releases/download/v$version/renv3-linux-amd64.tar.gz"
-    curl -fsSL --retry 3 "$url" -o "$work/bundle.tar.gz"
+    if command -v curl >/dev/null; then
+        curl -fsSL --retry 3 "$url" -o "$work/bundle.tar.gz"
+    else
+        Rscript --vanilla -e '
+            args <- commandArgs(TRUE)
+            options(timeout = 300)
+            stopifnot(utils::download.file(args[1L], args[2L], method = "libcurl", mode = "wb") == 0L)
+        ' "$url" "$work/bundle.tar.gz"
+    fi
     printf '%s  %s\n' "$digest" "$work/bundle.tar.gz" | sha256sum -c -
     tar -xzf "$work/bundle.tar.gz" -C "$work" --no-same-owner
     [[ $("$work/renv3" --version) == "renv3 $version" ]] || fail 'Incompatible release or system libraries'
