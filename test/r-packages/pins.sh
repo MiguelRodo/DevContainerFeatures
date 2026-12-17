@@ -20,6 +20,7 @@ reject() {
 }
 digest=$(printf '%064d' 0)
 reject FAILED
+reject FAILED RENVVVVERSION=0.16.0
 reject FAILED RENVVVVERSION=0.15.0
 reject conflicts RENVVVSHA256="$digest"
 reject trusted RENVVVVERSION=9.9.9

@@ -27,14 +27,21 @@ setupmjr configuration is needed. For **storage only**, use
 `{"installRenv3": false}` and omit `repositories`. This also lets you
 manage the tools yourself or use an unsupported platform.
 
-The default release is 0.16.0 for Linux amd64. The build needs a
+Feature 1.2.0 defaults to renvvv 0.17.0 on Linux amd64. Feature 1.1.0
+defaults to 0.16.0. **Starting with renvvv 0.17.0, `renv3 setup` snapshots
+by default. Even a partial run can change the lockfile.** Use
+`renv3 setup --no-snapshot` or `renvvv::renv3_setup(snapshot = FALSE)`
+to skip the final write. An explicit renv upgrade can still change the pin.
+The Feature itself never runs setup.
+
+The build needs a
 compatible R image with trusted CA certificates, curl or R with libcurl,
 sha256sum, tar, gzip and build tools for missing packages. The Feature verifies the
 GitHub release bundle before running its installer under `/opt/renv3`.
 The installer copies existing renv, cli and jsonlite packages or installs
 missing ones from CRAN. Missing R packages are linked into the site
 library. Use a clean image without conflicting commands or versions.
-Set `renvvvVersion` to `0.15.0` to use the previous pinned release.
+Set `renvvvVersion` to `0.16.0` or `0.15.0` to use an older pinned release.
 Other compatible releases require a trusted `renvvvSha256` for
 `renv3-linux-amd64.tar.gz`. A supplied digest must agree with built-in pins.
 
@@ -89,7 +96,7 @@ are added to R startup.
 ## Development restores
 
 From Feature 1.0.1, the installed version of renvvv chooses the default
-restore policy. With renvvv 0.11.0, `exact_then_newer` tries the locked
+restore policy. With renvvv 0.17.0, `exact_then_newer` tries the locked
 versions first and allows compatible newer versions for unresolved
 packages. Older renvvv versions keep their own defaults.
 
