@@ -1,7 +1,7 @@
 {
     "name": "MiguelRodo Utils",
     "id": "utils",
-    "version": "2.0.0",
+    "version": "2.0.1",
     "description": "Installs Miguel Rodo's utilities like 'repos' and 'setupmjr'.",
     "options": {
         "installRepos": {
@@ -26,7 +26,7 @@
         },
         "setupmjrVersion": {
             "type": "string",
-            "default": "0.19.0",
+            "default": "0.20.1",
             "description": "Version of 'setupmjr' to install."
         },
         "setupmjrSha256": {
@@ -40,5 +40,6 @@
             "description": "Automatically run 'repos clone' when the container starts (only applies if installRepos is true)."
         }
     },
+    "onCreateCommand": "/usr/local/bin/utils-ensure",
     "postStartCommand": "/usr/local/bin/utils-post-start"
 }

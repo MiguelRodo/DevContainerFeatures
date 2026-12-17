@@ -6,7 +6,7 @@ set -e
 INSTALL_REPOS=${INSTALLREPOS:-true}
 REPOS_VERSION=${REPOSVERSION:-2.11.0}
 INSTALL_SETUPMJR=${INSTALLSETUPMJR:-true}
-SETUPMJR_VERSION=${SETUPMJRVERSION:-0.19.0}
+SETUPMJR_VERSION=${SETUPMJRVERSION:-0.20.1}
 RUN_ON_START=${RUNONSTART:-false}
 
 for opt_pair in "installRepos:$INSTALL_REPOS" "installSetupmjr:$INSTALL_SETUPMJR" "runOnStart:$RUN_ON_START"; do
@@ -22,6 +22,7 @@ POST_START_SCRIPT=/usr/local/bin/utils-post-start
 
 if [ "$INSTALL_REPOS" = "false" ] && [ "$INSTALL_SETUPMJR" = "false" ]; then
     printf '#!/usr/bin/env bash\n' > "$POST_START_SCRIPT"
+    install -m 755 "$POST_START_SCRIPT" /usr/local/bin/utils-ensure
     chmod +x "$POST_START_SCRIPT"
     echo "Both installRepos and installSetupmjr are false. Nothing to do."
     exit 0
@@ -65,13 +66,48 @@ fi
 
 command -v sha256sum >/dev/null 2>&1 || { echo "Error: sha256sum is required." >&2; exit 1; }
 
+seed=/usr/local/share/mjr-utils
+mkdir -p "$seed" /etc/profile.d
+tools=()
 if [ "$INSTALL_REPOS" = "true" ]; then
-    install_release_binary repos "${REPOS_VERSION#v}" "$arch" "$repos_digest" /usr/local/bin
+    install_release_binary repos "${REPOS_VERSION#v}" "$arch" "$repos_digest" "$seed"
+    tools+=(repos)
 fi
 
 if [ "$INSTALL_SETUPMJR" = "true" ]; then
-    install_release_binary setupmjr "${SETUPMJR_VERSION#v}" "$arch" "$setupmjr_digest" /usr/local/bin
+    install_release_binary setupmjr "${SETUPMJR_VERSION#v}" "$arch" "$setupmjr_digest" "$seed"
+    tools+=(setupmjr)
 fi
+
+# Use the same unprivileged copy step during build and at container creation.
+{
+    printf '#!/usr/bin/env bash\nset -eu\nset -- %s\n' "${tools[*]}"
+    cat <<'EOF'
+bin="${HOME:?}/.local/bin"
+mkdir -p "$bin"
+for tool in "$@"; do
+    target="$bin/$tool"
+    if [[ ! -e $target && ! -L $target ]]; then
+        tmp=$(mktemp "$bin/.$tool.XXXXXX")
+        trap 'rm -f "$tmp"' EXIT
+        cp "/usr/local/share/mjr-utils/$tool" "$tmp"
+        chmod 755 "$tmp"
+        ln "$tmp" "$target"
+        rm -f "$tmp"
+        trap - EXIT
+    fi
+done
+EOF
+} > /usr/local/bin/utils-ensure
+chmod 755 /usr/local/bin/utils-ensure
+su -s /bin/bash -c /usr/local/bin/utils-ensure "${_REMOTE_USER:-root}"
+
+install -m 644 "$feature_dir/path.sh" /etc/profile.d/mjr-utils.sh
+for rc in /etc/bash.bashrc /etc/bash/bashrc /etc/zsh/zshrc /etc/zshrc; do
+    if [[ -f $rc ]] && ! grep -Fqx '. /etc/profile.d/mjr-utils.sh' "$rc"; then
+        printf '\n. /etc/profile.d/mjr-utils.sh\n' >> "$rc"
+    fi
+done
 
 if command -v apt-get >/dev/null 2>&1; then
     apt-get clean
@@ -80,6 +116,10 @@ fi
 
 cat > "$POST_START_SCRIPT" << 'EOF'
 #!/usr/bin/env bash
+set -e
+/usr/local/bin/utils-ensure
+# shellcheck source=/dev/null
+. /etc/profile.d/mjr-utils.sh
 EOF
 
 if [ "$INSTALL_REPOS" = "true" ] && [ "$RUN_ON_START" = "true" ]; then
