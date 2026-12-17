@@ -1,3 +1,10 @@
+## Deprecated
+
+Use [r-packages](https://miguelrodo.github.io/DevContainerFeatures/features/r-packages.html)
+for new images. The final renv-cache version is 1.19.1. Existing GHCR
+versions remain available for rebuilds. Use only one R storage Feature per
+image. See the [migration guide](https://miguelrodo.github.io/DevContainerFeatures/features/renv-cache.html).
+
 ## renv Global Cache Configuration
 
 This feature configures the container to use renv's global package cache, which allows packages to be installed once during the image build and reused when the container runs.
@@ -5,7 +12,7 @@ This significantly speeds up container rebuilds by avoiding repeated package dow
 
 ### Development startup
 
-Use one `.devcontainer/devcontainer.json` with renv-cache 1.19.1 or later.
+Use one `.devcontainer/devcontainer.json` with renv-cache 1.19.1.
 
 ```json
 {

@@ -18,10 +18,14 @@ The catalogue below is generated from `src/<feature>/devcontainer-feature.json`,
 | [`github-tokens`](docs/features/github-tokens.qmd) | `1.1.0` | Current | Manage GitHub authentication tokens (GITHUB_PAT, GITHUB_TOKEN) on each shell startup |
 | [`mermaid`](docs/features/mermaid.qmd) | `1.5.5` | Current | Installs Mermaid CLI to generate diagrams. Sets up a non-root user and Puppeteer configuration. |
 | [`r-packages`](docs/features/r-packages.qmd) | `1.1.0` | Current | Keep ordinary R libraries and isolated renv projects on writable storage. |
-| [`renv-cache`](docs/features/renv-cache.qmd) | `1.19.1` | Current | Configure R with renv cache |
+| [`renv-cache`](docs/features/renv-cache.qmd) | `1.19.1` | Deprecated | Deprecated. Use r-packages for new images. Retained for existing renv-cache builds. |
 | [`repos`](docs/features/repos.qmd) | `3.1.0` | Deprecated | (DEPRECATED: Use the 'utils' feature instead) Installs the 'repos' CLI tool to manage multiple Git repositories. Optionally runs 'repos clone' when the container starts to clone repositories defined in repos.list. |
 | [`utils`](docs/features/utils.qmd) | `2.0.1` | Current | Installs Miguel Rodo's utilities like 'repos' and 'setupmjr'. |
 <!-- END GENERATED FEATURE CATALOGUE -->
+
+`renv-cache` is deprecated. Use [`r-packages`](docs/features/r-packages.qmd)
+for new R images. See the [migration guide](docs/features/renv-cache.qmd)
+before changing a pinned analysis.
 
 `repos` is retained for backwards compatibility. New configurations should use [`utils`](docs/features/utils.qmd).
 

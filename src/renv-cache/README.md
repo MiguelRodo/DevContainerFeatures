@@ -1,7 +1,9 @@
+### **IMPORTANT NOTE**
+- **This Feature is deprecated, and will no longer receive any further updates/support.**
 
 # renv cache (renv-cache)
 
-Configure R with renv cache
+Deprecated. Use r-packages for new images. Retained for existing renv-cache builds.
 
 ## Example Usage
 
@@ -35,6 +37,13 @@ Configure R with renv cache
 | installSystemRequirements | Uses the Posit API to install apt-dependencies. | boolean | true |
 | cranMirror | - | string | https://cloud.r-project.org |
 
+## Deprecated
+
+Use [r-packages](https://miguelrodo.github.io/DevContainerFeatures/features/r-packages.html)
+for new images. The final renv-cache version is 1.19.1. Existing GHCR
+versions remain available for rebuilds. Use only one R storage Feature per
+image. See the [migration guide](https://miguelrodo.github.io/DevContainerFeatures/features/renv-cache.html).
+
 ## renv Global Cache Configuration
 
 This feature configures the container to use renv's global package cache, which allows packages to be installed once during the image build and reused when the container runs.
@@ -42,7 +51,7 @@ This significantly speeds up container rebuilds by avoiding repeated package dow
 
 ### Development startup
 
-Use one `.devcontainer/devcontainer.json` with renv-cache 1.19.1 or later.
+Use one `.devcontainer/devcontainer.json` with renv-cache 1.19.1.
 
 ```json
 {
@@ -757,4 +766,4 @@ even when it ultimately links all requested packages from the cache.
 
 ---
 
-_Note: This file was auto-generated from the [devcontainer-feature.json](https://github.com/MiguelRodo/DevContainerFeatures/blob/main/src/renv-cache/devcontainer-feature.json).  Add additional notes to a `NOTES.md`._
+_Note: This file was auto-generated from the [devcontainer-feature.json](https://github.com/MiguelRodo/DevContainerFeatures/blob/main//tmp/renvvv-016-1043/dcf-docgen/src/renv-cache/devcontainer-feature.json).  Add additional notes to a `NOTES.md`._

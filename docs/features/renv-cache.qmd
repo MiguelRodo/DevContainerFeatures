@@ -1,15 +1,50 @@
 ---
-title: "renv-cache"
-description: "Configure R with renv cache for VS Code development"
+title: "renv-cache (deprecated)"
+description: "Migration to r-packages and reference for existing renv-cache images."
 toc: true
 toc-depth: 3
 ---
 
-Prewarm an renv package cache during the image build and reuse it when provisioning an R project. The image configures storage and startup defaults. Run restore or init explicitly once the workspace is mounted, or add the command to a lifecycle hook you control.
+::: {.callout-warning}
+## Use r-packages for new images
+
+`renv-cache` is deprecated. Version 1.19.1 is the final release.
+Published versions remain in GHCR so existing references can still resolve.
+A built image already contains the installed files. Keep historical
+analyses pinned to the image or Feature version they were tested with.
+:::
+
+## Migrate a development image
+
+1. Choose a base image without `renv-cache`. Remove any explicit
+   `renv-cache` entry. Use only one R storage Feature in the image.
+2. Add [r-packages](r-packages.qmd) and review its options. A simple
+   configuration for a Linux amd64 image with R is shown below.
+3. Review mounts and lifecycle commands. Preserve the old volume until
+   the new library is verified. The new writable root is `/r-packages`.
+   For Apptainer, follow the [runtime instructions](r-packages.qmd).
+4. Replace old `renv-cache-restore` and `renv-cache-init` calls as
+   appropriate. Run `renv3 doctor` to check storage, then `renv3 restore --exact`
+   to test a trusted lockfile or `renv3 populate` for development without
+   a snapshot. Starting in renvvv 0.17.0, `renv3 setup` takes a snapshot
+   by default. Use `--no-snapshot` to skip that write.
+
+```json
+{
+  "image": "rocker/r-ver:4.4.3",
+  "features": {
+    "ghcr.io/miguelrodo/devcontainerfeatures/r-packages:1": {}
+  }
+}
+```
+
+The remaining sections describe existing `renv-cache` installations.
 
 ## Use a prebuilt image
 
-The [production R and Bioconductor image](https://miguelrodo.github.io/devcontainers/) includes renv-cache 1.18.0. The [comp template](https://miguelrodo.github.io/comp/) selects that image directly. Add the feature yourself when starting from a base that does not already include it.
+Check the version of your [R or Bioconductor image](https://miguelrodo.github.io/devcontainers/)
+before changing storage. Images that already include `renv-cache` can
+continue to use their original runtime configuration.
 
 For a SIF built from the image, [apptainermjr](https://miguelrodo.github.io/apptainermjr/) can bind a private directory at `/renv/runtime`. Keep the project activation files and the same runtime across launches. Test the real project lockfile before going offline.
 
