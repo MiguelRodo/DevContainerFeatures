@@ -5,6 +5,7 @@ on:
     paths:
       - .github/workflows/published-r-packages.yml
       - src/r-packages/**
+      - test/_global/scenarios.json
       - test/_global/r-packages-prewarm.sh
       - test/r-packages/fixture.sh
       - test/r-packages/probe.R
