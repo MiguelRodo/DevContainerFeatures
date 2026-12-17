@@ -79,6 +79,8 @@ Creation and startup restore missing files offline before the optional clone.
 Existing files and links are preserved, including updates in a mounted home.
 
 Run `setupmjr self-update` or `repos self-update` as the remote user.
+For online release verification, check `gh auth status` and sign in with
+`gh auth login` if needed.
 Fresh homes start from the image pins. To keep a change across clean builds,
 update the version and lockfile together. Avoid installing another copy
 on `PATH` because the updaters reject ambiguous locations.
