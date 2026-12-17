@@ -82,7 +82,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-5de16f5e46225c21e2daa90d340bf64f.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-41985d161af3c6505be722d383ae3c1c.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-2c2c71ed3e9d7aa2c840215b154d918b.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -276,6 +276,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
    
   <ul>
   <li><a href="#one-file-for-dev-containers-docker-on-wsl-and-codespaces" id="toc-one-file-for-dev-containers-docker-on-wsl-and-codespaces" class="nav-link active" data-scroll-target="#one-file-for-dev-containers-docker-on-wsl-and-codespaces">One file for Dev Containers, Docker on WSL and Codespaces</a></li>
+  <li><a href="#cli-and-r-package" id="toc-cli-and-r-package" class="nav-link" data-scroll-target="#cli-and-r-package">CLI and R package</a></li>
   <li><a href="#choose-which-lockfile-to-use" id="toc-choose-which-lockfile-to-use" class="nav-link" data-scroll-target="#choose-which-lockfile-to-use">Choose which lockfile to use</a></li>
   <li><a href="#development-restores" id="toc-development-restores" class="nav-link" data-scroll-target="#development-restores">Development restores</a></li>
   <li><a href="#workspace-storage" id="toc-workspace-storage" class="nav-link" data-scroll-target="#workspace-storage">Workspace storage</a></li>
@@ -324,7 +325,13 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    <span class="fu">}</span></span>
 <span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>  <span class="fu">}</span></span>
 <span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>For storage alone, replace the Feature options with <code>{}</code>. That path does not download lockfiles or install tools. Use an official Bioconductor image matching the project release when Bioconductor is required.</p>
+<p>Use an official Bioconductor image matching the project release when Bioconductor is required.</p>
+</section>
+<section id="cli-and-r-package" class="level2">
+<h2 class="anchored" data-anchor-id="cli-and-r-package">CLI and R package</h2>
+<p>From Feature 1.1.0, <code>{}</code> provides writable storage, the <code>renv3</code> command, its <code>renvvv</code> alias and the matching renvvv R package. No utils Feature or setupmjr configuration is needed. For <strong>storage only</strong>, use <code>{"installRenv3": false}</code> and omit <code>repositories</code>. This also lets you manage the tools yourself or use an unsupported platform.</p>
+<p>The default release is 0.16.0 for Linux amd64. The build needs a compatible R image with trusted CA certificates, curl or R with libcurl, sha256sum, tar, gzip and build tools for missing packages. The Feature verifies the GitHub release bundle before running its installer under <code>/opt/renv3</code>. The installer copies existing renv, cli and jsonlite packages or installs missing ones from CRAN. Missing R packages are linked into the site library. Use a clean image without conflicting commands or versions. Set <code>renvvvVersion</code> to <code>0.15.0</code> to use the previous pinned release. Other compatible releases require a trusted <code>renvvvSha256</code> for <code>renv3-linux-amd64.tar.gz</code>. A supplied digest must agree with built-in pins.</p>
+<p>After connecting storage, run <code>renv3 doctor</code> to inspect versions and caches, then <code>renv3 status</code> in the project directory. Run <code>renv3 restore --exact</code> for a locked analysis. The launcher reads this Feature’s storage defaults and passes them to the CLI’s isolated R process. Explicit storage paths take precedence. Set <code>R_PACKAGES_MODE=off</code> to skip the defaults while retaining the tools.</p>
 </section>
 <section id="choose-which-lockfile-to-use" class="level2">
 <h2 class="anchored" data-anchor-id="choose-which-lockfile-to-use">Choose which lockfile to use</h2>
@@ -333,21 +340,21 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li><strong>Checkout at creation.</strong> The Feature’s create hook connects storage to the mounted workspace. It does not restore, update or snapshot the checkout. If the project supplies renv and should restore automatically, add <code>"postCreateCommand": ["Rscript", "-e", "renv::restore(prompt = FALSE)"]</code> at the top level. Otherwise restore explicitly when ready.</li>
 <li><strong>Local files baked into an image.</strong> The Feature cannot see the future checkout during a build. A custom Dockerfile or image pipeline can <code>COPY</code> a local lock or use a build-time bind, then run its own prewarm step before adding this Feature. Keep the image cache at <code>/renv/cache</code> and provide renv in that image so the Feature can prepare its paths.</li>
 </ul>
-<p>Use only trusted lockfiles, repositories and catalogues. Building packages can execute their installation code. The Feature downloads lockfiles only, logs their SHA-256 digests and uses a temporary build library with verified tool archives. It does not run repository setup scripts or install renvvv into the runtime. Supply system dependencies in the base image as needed. Project renv installation and activation remain separate.</p>
+<p>Use only trusted lockfiles, repositories and catalogues. Building packages can execute their installation code. Prewarming downloads lockfiles only, logs their SHA-256 digests and uses a temporary build library. It reuses the runtime package when enabled and otherwise installs verified tool archives temporarily. It does not run repository setup scripts. Supply system dependencies in the base image as needed. Project renv installation and activation remain separate.</p>
 <p>The default build tries exact packages first. It can try compatible newer binaries for unresolved records. Set <code>relaxedPrewarm</code> to <code>false</code> for exact warming only. Both settings keep useful partial caches and report missing packages and version differences in the build log. Review these before use. A failed input download, invalid catalogue or failed integrity check stops the build. Warming never changes the lock or commits a project to the cached alternatives.</p>
 <p>Optionally set <code>releaseCatalogue</code> to a trusted public HTTPS URL for a <a href="https://github.com/MiguelRodo/renvvv">renvvv release catalogue</a>. This requires <code>repositories</code>. Only compatible locked assets participate, and the catalogue is scoped to the build. No provider or registry settings are added to R startup.</p>
 </section>
 <section id="development-restores" class="level2">
 <h2 class="anchored" data-anchor-id="development-restores">Development restores</h2>
 <p>From Feature 1.0.1, the installed version of renvvv chooses the default restore policy. With renvvv 0.11.0, <code>exact_then_newer</code> tries the locked versions first and allows compatible newer versions for unresolved packages. Older renvvv versions keep their own defaults.</p>
-<p>An explicit argument wins, followed by the R option <code>options(renvvv.restore_policy = "exact")</code>, then the environment. For reproducible runs set <code>RENVVV_RESTORE_POLICY=exact</code> before R starts, for example with <code>"containerEnv": {"RENVVV_RESTORE_POLICY": "exact"}</code> in devcontainer.json. The Feature does not install renvvv for runtime use, run a restore or change <code>renv::restore()</code>. Build-time warming is separate.</p>
-<p>For a locked project, review <code>renvvv::renvvv_restore(details = TRUE)</code> before analysis. The separate <code>prefer_cache = TRUE</code> restore mode can accept older cached versions, so it is off by default for locked restores.</p>
-<p>If the project has <strong>no lockfile</strong> and renvvv is available, run <code>renvvv::renvvv_init(snapshot = FALSE, details = TRUE)</code>. This initializes the project, prefers cached packages and reports the result without requesting a snapshot. Review the installed versions before choosing to create a lockfile.</p>
+<p>An explicit argument wins, followed by the R option <code>options(renvvv.restore_policy = "exact")</code>, then the environment. For reproducible runs set <code>RENVVV_RESTORE_POLICY=exact</code> before R starts, for example with <code>"containerEnv": {"RENVVV_RESTORE_POLICY": "exact"}</code> in devcontainer.json. The Feature does not run a project restore or change <code>renv::restore()</code>. Build-time warming is separate.</p>
+<p>For a locked project, review <code>renvvv::renv3_restore(details = TRUE)</code> before analysis. The separate <code>prefer_cache = TRUE</code> restore mode can accept older cached versions, so it is off by default for locked restores.</p>
+<p>If the project has <strong>no lockfile</strong> and renvvv is available, run <code>renvvv::renv3_init(snapshot = FALSE, details = TRUE)</code>. This initializes the project, prefers cached packages and reports the result without requesting a snapshot. Review the installed versions before choosing to create a lockfile.</p>
 </section>
 <section id="workspace-storage" class="level2">
 <h2 class="anchored" data-anchor-id="workspace-storage">Workspace storage</h2>
 <p>The create hook runs in the workspace, creates a private .r-packages directory with its own Git ignore file and links its library and renv subdirectories into /r-packages. Rebuilding reconnects the same checkout. Removing the checkout removes its storage. An existing mount takes priority. Run r-packages-connect from the workspace to repeat the hook. Native WSL needs no Feature.</p>
-<p>R uses /r-packages/library for ordinary installs. Install renv in the image or activate it as usual in the project. The Feature supplies separate state, sandbox, project library root and writable cache under /r-packages/renv. A prepared, readable <code>/renv/cache</code> comes second. The build initializes the versioned cache directory when renv is available. Startup ignores uninitialized empty roots and does not load renv to discover the cache. Keep writable storage on <code>/r-packages</code>. Never mount over the baked cache. Use this Feature on its own, outside images already configured by renv-cache.</p>
+<p>R uses /r-packages/library for ordinary installs. When opting out of the CLI, provide renv in the image or activate it in the project. The Feature supplies separate state, sandbox, project library root and writable cache under /r-packages/renv. A prepared, readable <code>/renv/cache</code> comes second. The build initializes the versioned cache directory when renv is available. Startup ignores uninitialized empty roots and does not load renv to discover the cache. Keep writable storage on <code>/r-packages</code>. Never mount over the baked cache. Use this Feature on its own, outside images already configured by renv-cache.</p>
 <p>The storage key includes the OS release, R platform and major.minor version, and Bioconductor release. Set the bioconductor option explicitly on custom images without BiocVersion or a release variable. A compatible shared cache can be supplied via RENV_PATHS_CACHE. Keep project libraries and state private.</p>
 </section>
 <section id="hpc-with-apptainer" class="level2">
@@ -404,6 +411,24 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td>boolean</td>
 <td><code>true</code></td>
 <td>Try compatible newer binaries for unresolved records after exact warming.</td>
+</tr>
+<tr class="odd">
+<td><code>installRenv3</code></td>
+<td>boolean</td>
+<td><code>true</code></td>
+<td>Install the renv3 CLI, renvvv alias and R package.</td>
+</tr>
+<tr class="even">
+<td><code>renvvvVersion</code></td>
+<td>string</td>
+<td><code>"0.16.0"</code></td>
+<td>Version of the renvvv release bundle.</td>
+</tr>
+<tr class="odd">
+<td><code>renvvvSha256</code></td>
+<td>string</td>
+<td><code>""</code></td>
+<td>Trusted SHA-256 for a release without a built-in pin.</td>
 </tr>
 </tbody>
 </table>
