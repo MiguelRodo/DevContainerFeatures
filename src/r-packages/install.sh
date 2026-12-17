@@ -22,8 +22,15 @@ printf '%s\n' "$abi" > /usr/local/share/r-packages/abi
 install -m 644 profile.R /usr/local/share/r-packages/
 install -m 755 connect.sh /usr/local/bin/r-packages-connect
 user=${_REMOTE_USER:-root}
-if [[ ! -e /r-packages ]]; then
-    install -d -m 0700 -o "$user" /r-packages
+if [[ ! -e /r-packages && ! -L /r-packages ]]; then
+    if [[ $(id -u "$user") == 0 ]]; then
+        install -d -m 0700 /r-packages
+    else
+        # Dev Containers can remap the remote user's UID and primary GID at creation.
+        groupadd --system r-packages
+        usermod -aG r-packages "$user"
+        install -d -m 0770 -g r-packages /r-packages
+    fi
 fi
 # Record inherited library choices before R expands its own user default.
 envfile=$(realpath "$etc/Renviron")
@@ -36,6 +43,12 @@ line='source("/usr/local/share/r-packages/profile.R", local = TRUE)'
 if ! grep -Fqx "$line" "$etc/Rprofile.site" 2>/dev/null; then
     printf '\n%s\n' "$line" >> "$etc/Rprofile.site"
 fi
+
+case ${INSTALLRENV3:-true} in
+    true) bash install-renv3.sh ;;
+    false) ;;
+    *) echo "Expected installRenv3 true or false" >&2; exit 1 ;;
+esac
 
 # Only build-time tools and downloaded locks live in this directory.
 if [[ -n ${RELEASECATALOGUE:-} && -z ${REPOSITORIES:-} ]]; then

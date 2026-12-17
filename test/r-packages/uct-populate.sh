@@ -53,7 +53,7 @@ From: docker.io/rocker/r-ver@sha256:f5a72ffeea7ed592b2a5990f87101beef8ef3cae0e4f
     R CMD INSTALL /opt/renv.tar.gz
     R CMD INSTALL /opt/cli.tar.gz
     R CMD INSTALL /opt/renvvv.tar.gz
-    bash /opt/feature/install.sh
+    INSTALLRENV3=false bash /opt/feature/install.sh
 DEF
 apptainer build --disable-cache smoke.sif test.def
 apptainer inspect --labels smoke.sif | grep -Fx 'io.github.miguelrodo.r-packages: 1'

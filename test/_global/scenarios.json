@@ -7,6 +7,7 @@
         "image": "rocker/r-ver:4.4.3",
         "features": {
             "r-packages": {
+                "installRenv3": false,
                 "repositories": "MiguelRodo/DevContainerFeatures@78f889ae2ee50b88a06459a85281263898e5444e:test/renv-cache-sif/renv.lock",
                 "relaxedPrewarm": false
             }

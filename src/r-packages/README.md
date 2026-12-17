@@ -19,6 +19,9 @@ Keep ordinary R libraries and isolated renv projects on writable storage.
 | repositories | Comma-separated trusted public GitHub repositories to prewarm at build time. Use owner/repo, optionally @full-commit and :path/to/renv.lock. | string | - |
 | releaseCatalogue | Optional trusted HTTPS release catalogue for prewarming compatible locked binaries. Requires repositories. | string | - |
 | relaxedPrewarm | Allow relaxed recovery after exact prewarming. Set false to warm only exact matches. | boolean | true |
+| installRenv3 | Install the renv3 CLI, renvvv alias and R package on Linux amd64. | boolean | true |
+| renvvvVersion | renvvv release version for the CLI and R package. | string | 0.16.0 |
+| renvvvSha256 | Trusted bundle SHA-256 for an unlisted version. Must match any built-in pin. | string | - |
 
 ## One file for Dev Containers, Docker on WSL and Codespaces
 
@@ -38,9 +41,34 @@ needs the published Feature and no project Dockerfile.
 }
 ```
 
-For storage alone, replace the Feature options with `{}`. That path does
-not download lockfiles or install tools. Use an official Bioconductor
-image matching the project release when Bioconductor is required.
+Use an official Bioconductor image matching the project release when
+Bioconductor is required.
+
+## CLI and R package
+
+From Feature 1.1.0, `{}` provides writable storage, the `renv3` command,
+its `renvvv` alias and the matching renvvv R package. No utils Feature or
+setupmjr configuration is needed. For **storage only**, use
+`{"installRenv3": false}` and omit `repositories`. This also lets you
+manage the tools yourself or use an unsupported platform.
+
+The default release is 0.16.0 for Linux amd64. The build needs curl,
+SHA-256 utilities, tar and a compatible R image with system libraries
+and compilation tools for missing packages. The Feature verifies the
+GitHub release bundle before running its installer under `/opt/renv3`.
+The installer copies existing renv, cli and jsonlite packages or installs
+missing ones from CRAN. Missing R packages are linked into the site
+library. Use a clean image without conflicting commands or versions.
+Set `renvvvVersion` to `0.15.0` to use the previous pinned release.
+Other compatible releases require a trusted `renvvvSha256` for
+`renv3-linux-amd64.tar.gz`. A supplied digest must agree with built-in pins.
+
+After connecting storage, run `renv3 doctor` to inspect versions and caches,
+then `renv3 status` in the project directory. Run `renv3 restore --exact` for
+a locked analysis. The launcher reads this Feature's storage defaults and
+passes them to the CLI's isolated R process. Explicit storage paths take
+precedence. Set `R_PACKAGES_MODE=off` to skip the defaults while retaining
+the tools.
 
 ## Choose which lockfile to use
 
@@ -62,10 +90,11 @@ image matching the project release when Bioconductor is required.
   and provide renv in that image so the Feature can prepare its paths.
 
 Use only trusted lockfiles, repositories and catalogues. Building packages
-can execute their installation code. The Feature downloads lockfiles only,
-logs their SHA-256 digests and uses a temporary build library with verified
-tool archives. It does not run repository setup scripts or install renvvv
-into the runtime. Supply system dependencies in the base image as needed.
+can execute their installation code. Prewarming downloads lockfiles only,
+logs their SHA-256 digests and uses a temporary build library. It reuses the
+runtime package when enabled and otherwise installs verified tool archives
+temporarily. It does not run repository setup scripts. Supply system
+dependencies in the base image as needed.
 Project renv installation and activation remain separate.
 
 The default build tries exact packages first. It can try compatible newer
@@ -93,15 +122,15 @@ An explicit argument wins, followed by the R option
 `options(renvvv.restore_policy = "exact")`, then the environment. For
 reproducible runs set `RENVVV_RESTORE_POLICY=exact` before R starts, for
 example with `"containerEnv": {"RENVVV_RESTORE_POLICY": "exact"}` in
-devcontainer.json. The Feature does not install renvvv for runtime use,
-run a restore or change `renv::restore()`. Build-time warming is separate.
+devcontainer.json. The Feature does not run a project restore or change
+`renv::restore()`. Build-time warming is separate.
 
-For a locked project, review `renvvv::renvvv_restore(details = TRUE)`
+For a locked project, review `renvvv::renv3_restore(details = TRUE)`
 before analysis. The separate `prefer_cache = TRUE` restore mode can
 accept older cached versions, so it is off by default for locked restores.
 
 If the project has **no lockfile** and renvvv is available, run
-`renvvv::renvvv_init(snapshot = FALSE, details = TRUE)`. This initializes
+`renvvv::renv3_init(snapshot = FALSE, details = TRUE)`. This initializes
 the project, prefers cached packages and reports the result without
 requesting a snapshot. Review the installed versions before choosing to
 create a lockfile.
@@ -114,8 +143,9 @@ its own Git ignore file and links its library and renv subdirectories into
 removes its storage. An existing mount takes priority. Run r-packages-connect
 from the workspace to repeat the hook. Native WSL needs no Feature.
 
-R uses /r-packages/library for ordinary installs. Install renv in the image
-or activate it as usual in the project. The Feature supplies separate state,
+R uses /r-packages/library for ordinary installs. When opting out of the CLI,
+provide renv in the image or activate it in the project. The Feature supplies
+separate state,
 sandbox, project library root and writable cache under /r-packages/renv.
 A prepared, readable `/renv/cache` comes second. The build initializes the
 versioned cache directory when renv is available. Startup ignores uninitialized

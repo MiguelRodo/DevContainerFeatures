@@ -58,9 +58,10 @@ cran <- function(package, version, checksum) {
 cran("cli", "3.6.6", "b2b58d6dd82f5798b335e39c00591686a01fd3e94399ef898e146173e36f18f9")
 cran("jsonlite", "2.0.0", "75eb910c82b350ec33f094779da0f87bff154c232e4ae39c9896a9b89f3ac82d")
 cran("renv", "1.3.1", "e16281908ddf0ed6f8f6f8ad3f2cc4788af6de04c1ab223517aa1cc9acb30731")
-install_tool("renvvv",
-             "https://codeload.github.com/MiguelRodo/renvvv/tar.gz/3898ae719b3d669ed3d8ed512eddade40c18a2ae",
-             "44caccf1163cdc34ebbea4c5184914f2777a22ccab4075bb401469d499c0a5cb")
+if (Sys.getenv("INSTALLRENV3", "true") == "false")
+    install_tool("renvvv",
+                 "https://codeload.github.com/MiguelRodo/renvvv/tar.gz/3898ae719b3d669ed3d8ed512eddade40c18a2ae",
+                 "44caccf1163cdc34ebbea4c5184914f2777a22ccab4075bb401469d499c0a5cb")
 result <- renvvv::renvvv_prewarm_github_release_binaries(
     locks, catalogue = catalogue, cache = Sys.getenv("RENV_PATHS_CACHE"), relaxed = relaxed == "true")
 for (i in seq_along(locks)) {

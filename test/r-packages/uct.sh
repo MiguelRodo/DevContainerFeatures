@@ -44,7 +44,7 @@ From: docker.io/rocker/r-ver:4.4.3
         stopifnot(startsWith(path, "/renv/cache/"), dir.create(path, recursive = TRUE))
         writeLines("*", file.path(path, ".renvignore"))'
 
-    bash /opt/feature/install.sh
+    INSTALLRENV3=false bash /opt/feature/install.sh
 DEF
 apptainer build --disable-cache smoke.sif test.def
 apptainer inspect --labels smoke.sif | grep -Fx 'io.github.miguelrodo.r-packages: 1'
