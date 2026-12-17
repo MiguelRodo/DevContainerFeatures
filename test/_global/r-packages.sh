@@ -33,8 +33,13 @@ Rscript --vanilla -e '
     doctor <- jsonlite::read_json("doctor.json", simplifyVector = TRUE)
     explicit <- jsonlite::read_json("explicit.json", simplifyVector = TRUE)
     off <- jsonlite::read_json("off.json", simplifyVector = TRUE)
-    stopifnot("rpProbe" %in% status$packages$package,
-              startsWith(status$libraries[1], file.path(getwd(), ".r-packages/renv/library/")),
+    probe <- match("rpProbe", status$packages$package)
+    stopifnot(identical(status$library_context, "ambient"),
+              startsWith(status$libraries[1], file.path(getwd(), ".r-packages/library/")),
+              status$packages$discovered[probe],
+              identical(status$packages$installed[probe], "1.0"),
+              startsWith(status$restore_target, file.path(getwd(), ".r-packages/renv/library/")),
+              identical(status$restore_target, doctor$library),
               identical(doctor$versions$renvvv, "0.17.0"),
               startsWith(doctor$cache[1], "/r-packages/renv/cache/"),
               length(explicit$cache) == 2L,
