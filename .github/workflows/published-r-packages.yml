@@ -4,6 +4,11 @@ on:
   pull_request:
     paths:
       - .github/workflows/published-r-packages.yml
+      - src/r-packages/**
+      - test/_global/scenarios.json
+      - test/_global/r-packages-prewarm.sh
+      - test/r-packages/fixture.sh
+      - test/r-packages/probe.R
 
 permissions:
   contents: read
@@ -12,6 +17,8 @@ jobs:
   published:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      RENVVV_VERSION: "0.17.0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -21,8 +28,12 @@ jobs:
           npm install -g @devcontainers/cli@0.89.0
           work="$RUNNER_TEMP/work"
           mkdir -p "$work/.devcontainer"
-          jq '."r-packages-prewarm" |
-            .features = {"ghcr.io/miguelrodo/devcontainerfeatures/r-packages:1.0.0": .features."r-packages"}' \
+          jq --arg version "$RENVVV_VERSION" '."r-packages-prewarm" |
+            .features = {"ghcr.io/miguelrodo/devcontainerfeatures/r-packages:1.1.0": (.features."r-packages" + {
+              installRenv3: true,
+              renvvvVersion: $version,
+              renvvvSha256: "e55d33a9b2a2ff5bfdc1d4d2090c668a5f967cb3d7cd336041d506efde886cf1"
+            })}' \
             test/_global/scenarios.json > "$work/.devcontainer/devcontainer.json"
           cat "$work/.devcontainer/devcontainer.json"
           devcontainer build --workspace-folder "$work" --no-cache --image-name local-r-packages \
@@ -37,5 +48,5 @@ jobs:
           for phase in plain warm; do
             docker run --rm --network none -v packages:/r-packages \
               -v "$RUNNER_TEMP/probe:/probe:ro" -w /probe local-r-packages \
-              bash -ec 'bash r-packages-prewarm.sh && Rscript probe.R "$1"' -- "$phase"
+              bash -ec 'bash r-packages-prewarm.sh "$1" && Rscript probe.R "$2"' -- "$RENVVV_VERSION" "$phase"
           done

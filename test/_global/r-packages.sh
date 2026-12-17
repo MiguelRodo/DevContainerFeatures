@@ -20,7 +20,7 @@ R_LIBS_USER=$PWD/custom RENV_PATHS_CACHE=/a:/b Rscript -e 'stopifnot(file.path(g
 R_PACKAGES_MODE=off Rscript -e 'stopifnot(is.na(Sys.getenv("RENVVV_RESTORE_POLICY", unset = NA_character_)), !nzchar(Sys.getenv("RENV_PATHS_ROOT")), !requireNamespace("rpProbe", quietly=TRUE))'
 
 # The Feature works on plain R, without utils or setupmjr.
-Rscript --vanilla -e 'library(renvvv); stopifnot(packageVersion("renvvv") == "0.16.0")'
+Rscript --vanilla -e 'library(renvvv); stopifnot(packageVersion("renvvv") == "0.17.0")'
 mkdir cli-project
 echo 'library(rpProbe)' > cli-project/example.R
 renv3 --project cli-project status --json > status.json
@@ -33,9 +33,14 @@ Rscript --vanilla -e '
     doctor <- jsonlite::read_json("doctor.json", simplifyVector = TRUE)
     explicit <- jsonlite::read_json("explicit.json", simplifyVector = TRUE)
     off <- jsonlite::read_json("off.json", simplifyVector = TRUE)
-    stopifnot("rpProbe" %in% status$packages$package,
-              startsWith(status$libraries[1], file.path(getwd(), ".r-packages/renv/library/")),
-              doctor$versions$renvvv == "0.16.0",
+    probe <- match("rpProbe", status$packages$package)
+    stopifnot(identical(status$library_context, "ambient"),
+              startsWith(status$libraries[1], file.path(getwd(), ".r-packages/library/")),
+              status$packages$discovered[probe],
+              identical(status$packages$installed[probe], "1.0"),
+              startsWith(status$restore_target, file.path(getwd(), ".r-packages/renv/library/")),
+              identical(status$restore_target, doctor$library),
+              identical(doctor$versions$renvvv, "0.17.0"),
               startsWith(doctor$cache[1], "/r-packages/renv/cache/"),
               length(explicit$cache) == 2L,
               all(startsWith(explicit$cache, file.path(getwd(), c("custom/", "second/")))),

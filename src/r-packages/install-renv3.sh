@@ -2,7 +2,7 @@
 set -euo pipefail
 fail() { echo "renv3: $* (set installRenv3=false for storage only)" >&2; exit 1; }
 
-version=${RENVVVVERSION:-0.16.0}
+version=${RENVVVVERSION:-0.17.0}
 version=${version#v}
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'Expected renvvvVersion X.Y.Z'
 case "$(uname -sm)" in
@@ -10,6 +10,7 @@ case "$(uname -sm)" in
     *) fail 'The release bundle supports Linux amd64 only' ;;
 esac
 case $version in
+    0.17.0) digest=e55d33a9b2a2ff5bfdc1d4d2090c668a5f967cb3d7cd336041d506efde886cf1 ;;
     0.16.0) digest=46155478900af5ade6db87e1ee42c41896f18adbb71aca6d452b5d09a6c522d1 ;;
     0.15.0) digest=ae66365970adfb4fcbd15ad514630c957cbf38acf483b1237e7956ea8636d170 ;;
     *) digest=${RENVVVSHA256:-} ;;
