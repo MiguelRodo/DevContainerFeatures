@@ -27,7 +27,7 @@ website:
             href: features/mermaid.qmd
           - text: "r-packages"
             href: features/r-packages.qmd
-          - text: "renv-cache"
+          - text: "renv-cache (deprecated)"
             href: features/renv-cache.qmd
           - text: "repos (deprecated)"
             href: features/repos.qmd

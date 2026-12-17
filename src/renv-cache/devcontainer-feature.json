@@ -2,7 +2,8 @@
     "name": "renv cache",
     "id": "renv-cache",
     "version": "1.19.1",
-    "description": "Configure R with renv cache",
+    "deprecated": true,
+    "description": "Deprecated. Use r-packages for new images. Retained for existing renv-cache builds.",
     "options": {
         "repositories": {
             "type": "string",

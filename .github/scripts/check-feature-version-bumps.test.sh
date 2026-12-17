@@ -47,3 +47,40 @@ if bash "${guard}" "${bumped}" "${multi}" >output 2>&1; then
     exit 1
 fi
 grep -q 'b shipped files changed' output
+
+mkdir -p src/renv-cache
+metadata=src/renv-cache/devcontainer-feature.json
+printf '%s\n' '{"version":"1.19.1","description":"Cache"}' > "${metadata}"
+git add src && git commit -qm published
+published=$(git rev-parse HEAD)
+
+expect_cache_failure() {
+    if bash "${guard}" "$1" HEAD >output 2>&1; then
+        echo 'expected an unbumped renv-cache change to fail'
+        exit 1
+    fi
+    grep -q 'renv-cache shipped files changed' output
+}
+
+printf '%s\n' '{"version":"1.19.1","description":"Deprecated"}' > "${metadata}"
+git commit -qam description-only
+expect_cache_failure "${published}"
+
+printf '%s\n' '{"version":"1.19.1","description":"Deprecated","deprecated":true}' > "${metadata}"
+echo '# Deprecated' > src/renv-cache/README.md
+git add src && git commit -qm retired
+bash "${guard}" "${published}" HEAD
+expect_cache_failure HEAD~
+
+sed -i 's/Deprecated/Archived/' "${metadata}"
+git commit -qam already-retired
+expect_cache_failure HEAD~
+
+sed -i 's/}$/,"options":{}}/' "${metadata}"
+git commit -qam options
+expect_cache_failure "${published}"
+
+git restore --source=HEAD~ "${metadata}"
+echo 'echo changed' > src/renv-cache/install.sh
+git add src && git commit -qm installer
+expect_cache_failure "${published}"

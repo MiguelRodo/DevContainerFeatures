@@ -35,22 +35,18 @@ When `elevateGitHubToken` is `true`, the token used to override `GITHUB_TOKEN` i
 2. `GH_TOKEN`
 3. (no override if neither is available)
 
-### Build-time vs. session-time token management
+### Using GitHub credentials with R
 
-This feature manages tokens **on every shell startup** (session-time). For build-time token management during `renv` package installation, see the [`renv-cache`](renv-cache.qmd) feature's `overrideTokensAtInstall` option.
+`github-tokens` manages credentials at shell startup. Its settings do
+not supply credentials during an image build.
 
-### Related feature
+For new R images, use [r-packages](r-packages.qmd) for storage and the
+`renv3` CLI. Build-time prewarming accepts trusted public repositories.
+Install private dependencies after the workspace opens and the shell has
+access to the credentials it needs.
 
-Use `github-tokens` together with `renv-cache` for comprehensive token management:
-
-```json
-{
-  "features": {
-    "ghcr.io/MiguelRodo/DevContainerFeatures/renv-cache:1": {},
-    "ghcr.io/MiguelRodo/DevContainerFeatures/github-tokens:1": {}
-  }
-}
-```
+The [deprecated renv-cache Feature](renv-cache.qmd) has a separate
+`overrideTokensAtInstall` option for historical configurations.
 
 ## Source
 

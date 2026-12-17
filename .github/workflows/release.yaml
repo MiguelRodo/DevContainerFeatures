@@ -15,6 +15,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Keep the archived source and existing GHCR tags available for rebuilds.
+      - name: Exclude deprecated renv-cache from publication
+        run: mv src/renv-cache "$RUNNER_TEMP/renv-cache"
+
       - name: "Publish Features"
         uses: devcontainers/action@bef2cf2d1a019b00b45e184f83035e01bd1972f3 # v1.4.4
         with:
@@ -24,6 +28,9 @@ jobs:
           
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Restore archived source before collecting documentation
+        run: mv "$RUNNER_TEMP/renv-cache" src/renv-cache
 
       - name: Create PR for Documentation
         id: push_image_info
