@@ -18,3 +18,25 @@ Rscript -e 'stopifnot(rpProbe::value()==42L, startsWith(Sys.getenv("RENV_PATHS_L
 mkdir custom
 R_LIBS_USER=$PWD/custom RENV_PATHS_CACHE=/a:/b Rscript -e 'stopifnot(file.path(getwd(),"custom") %in% .libPaths(), Sys.getenv("R_LIBS_USER")==file.path(getwd(),"custom"), !requireNamespace("rpProbe", quietly=TRUE), Sys.getenv("RENV_PATHS_CACHE")=="/a:/b")'
 R_PACKAGES_MODE=off Rscript -e 'stopifnot(is.na(Sys.getenv("RENVVV_RESTORE_POLICY", unset = NA_character_)), !nzchar(Sys.getenv("RENV_PATHS_ROOT")), !requireNamespace("rpProbe", quietly=TRUE))'
+
+# The Feature works on plain R, without utils or setupmjr.
+Rscript --vanilla -e 'library(renvvv); stopifnot(packageVersion("renvvv") == "0.16.0")'
+mkdir cli-project
+echo 'library(rpProbe)' > cli-project/example.R
+renv3 --project cli-project status --json > status.json
+renvvv --project cli-project doctor --json > doctor.json
+RENV_PATHS_CACHE="$PWD/custom:$PWD/second" renv3 doctor --json > explicit.json
+R_PACKAGES_MODE=off renv3 doctor --json > off.json
+# shellcheck disable=SC2016
+Rscript --vanilla -e '
+    status <- jsonlite::read_json("status.json", simplifyVector = TRUE)
+    doctor <- jsonlite::read_json("doctor.json", simplifyVector = TRUE)
+    explicit <- jsonlite::read_json("explicit.json", simplifyVector = TRUE)
+    off <- jsonlite::read_json("off.json", simplifyVector = TRUE)
+    stopifnot("rpProbe" %in% status$packages$package,
+              startsWith(status$libraries[1], file.path(getwd(), ".r-packages/renv/library/")),
+              doctor$versions$renvvv == "0.16.0",
+              startsWith(doctor$cache[1], "/r-packages/renv/cache/"),
+              length(explicit$cache) == 2L,
+              all(startsWith(explicit$cache, file.path(getwd(), c("custom/", "second/")))),
+              !any(startsWith(off$cache, "/r-packages/")))'

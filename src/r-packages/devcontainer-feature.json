@@ -1,7 +1,7 @@
 {
     "name": "R package storage",
     "id": "r-packages",
-    "version": "1.0.1",
+    "version": "1.1.0",
     "description": "Keep ordinary R libraries and isolated renv projects on writable storage.",
     "options": {
         "bioconductor": {
@@ -23,6 +23,21 @@
             "type": "boolean",
             "default": true,
             "description": "Allow relaxed recovery after exact prewarming. Set false to warm only exact matches."
+        },
+        "installRenv3": {
+            "type": "boolean",
+            "default": true,
+            "description": "Install the renv3 CLI, renvvv alias and R package on Linux amd64."
+        },
+        "renvvvVersion": {
+            "type": "string",
+            "default": "0.16.0",
+            "description": "renvvv release version for the CLI and R package."
+        },
+        "renvvvSha256": {
+            "type": "string",
+            "default": "",
+            "description": "Trusted bundle SHA-256 for an unlisted version. Must match any built-in pin."
         }
     },
     "onCreateCommand": ["/usr/local/bin/r-packages-connect"]
