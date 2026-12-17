@@ -128,9 +128,11 @@ def validate_feature_pages(features: list[dict]) -> list[str]:
 
         if feature.get("deprecated"):
             page_text = page.read_text(encoding="utf-8").lower()
-            if "deprecated" not in page_text or "utils" not in page_text:
+            replacement = {"repos": "utils", "renv-cache": "r-packages"}.get(feature_id)
+            if "deprecated" not in page_text or (replacement and replacement not in page_text):
                 errors.append(
-                    f"deprecated feature docs must direct users to utils: docs/features/{feature_id}.qmd"
+                    f"docs/features/{feature_id}.qmd must explain deprecation"
+                    + (f" and direct users to {replacement}" if replacement else "")
                 )
     return errors
 

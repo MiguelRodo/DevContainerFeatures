@@ -10,8 +10,12 @@ This repository publishes reusable Dev Container Features to GHCR. Feature metad
 - `fit-sne`
 - `github-tokens`
 - `mermaid`
-- `renv-cache`
+- `r-packages`
 - `utils`
+
+`renv-cache` is deprecated. Use `r-packages` for new images. Keep the archived
+feature and published GHCR tags available for rebuilds. The release workflow
+excludes `renv-cache` from new publications.
 
 `repos` is deprecated. New work should target `utils` unless maintaining backwards compatibility for existing `repos` users.
 
@@ -108,7 +112,7 @@ Publishing is manual via `.github/workflows/release.yaml` from `main`. Do not cr
 
 For GitHub Actions agent sessions, use the setup workflow at `.github/workflows/copilot-setup-steps.yml`. Match the devcontainer CLI version pinned in `test.yaml` when changing setup. Use `python3 scripts/docs_catalogue.py --check` for catalogue changes, `quarto render docs` for website changes, and the same actionlint Docker image/flags as the static CI job for workflow edits. Report tests actually executed and distinguish skipped/unavailable Docker scenarios from successful tests. Instructions-only changes do not require building every feature image.
 
-For `renv-cache` specifically:
+When maintaining compatibility with the deprecated `renv-cache` feature, follow these checks.
 
 - Distinguish image-build cache population, post-create/runtime provisioning, manual restore/init and exact reproducible analysis. Recoverable package failures must not stop independent packages being attempted; do not hide fatal configuration or security failures. Verify installed versions, loadability, cache paths, permissions and offline cache hits rather than only successful exit status.
 - Delegate package provisioning to released, compatible public renv/renvvv APIs where possible; do not duplicate the installation engine or rely on unmerged renvvv APIs. Do not silently rewrite workspace lockfiles or override pinned renv versions for strict restoration.
