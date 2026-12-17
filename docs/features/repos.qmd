@@ -33,7 +33,7 @@ Existing configurations can continue to use the feature:
 
 ## Migration to `utils`
 
-This `utils:2.0.0` example installs only
+This `utils:2.0.1` example installs only
 `repos`. Keep `runOnStart` if you use it. For older configurations, review
 the [version 1 helpers](https://github.com/MiguelRodo/DevContainerFeatures/tree/feature_repos_1.7.0/src/repos)
 before removing authentication or workspace hooks.
@@ -41,7 +41,7 @@ before removing authentication or workspace hooks.
 ```json
 {
   "features": {
-    "ghcr.io/MiguelRodo/DevContainerFeatures/utils:2.0.0": {
+    "ghcr.io/MiguelRodo/DevContainerFeatures/utils:2.0.1": {
       "installSetupmjr": false,
       "runOnStart": false
     }

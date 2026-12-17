@@ -6,14 +6,14 @@ toc-depth: 3
 ---
 
 Install `repos` and `setupmjr` on Linux amd64 or arm64 during the image build.
-The [2.0.0 release](https://github.com/MiguelRodo/DevContainerFeatures/tree/feature_utils_2.0.0/src/utils) verifies the binary for the build architecture against its bundled SHA-256 pins.
+The [2.0.1 release](https://github.com/MiguelRodo/DevContainerFeatures/tree/feature_utils_2.0.1/src/utils) verifies the binary for the build architecture against its bundled SHA-256 pins.
 
 ## Example Usage
 
 ```json
 {
   "features": {
-    "ghcr.io/MiguelRodo/DevContainerFeatures/utils:2.0.0": {}
+    "ghcr.io/MiguelRodo/DevContainerFeatures/utils:2.0.1": {}
   }
 }
 ```
@@ -23,7 +23,7 @@ To install only `repos`:
 ```json
 {
   "features": {
-    "ghcr.io/MiguelRodo/DevContainerFeatures/utils:2.0.0": {
+    "ghcr.io/MiguelRodo/DevContainerFeatures/utils:2.0.1": {
       "installSetupmjr": false
     }
   }
@@ -38,13 +38,13 @@ To install only `repos`:
 | `reposVersion` | string | `2.11.0` | Version of `repos` to install. |
 | `reposSha256` | string | - | Trusted SHA-256 for a version outside the pin list, specific to the target architecture. |
 | `installSetupmjr` | boolean | `true` | Install the `setupmjr` utility. |
-| `setupmjrVersion` | string | `0.19.0` | Version of `setupmjr` to install. |
+| `setupmjrVersion` | string | `0.20.1` | Version of `setupmjr` to install. |
 | `setupmjrSha256` | string | - | Trusted SHA-256 for a version outside the pin list, specific to the target architecture. |
 | `runOnStart` | boolean | `false` | Automatically run `repos clone` when the container starts. Only applies when `installRepos` is `true`. |
 
 ## Reproducible builds
 
-Pin the Feature to a full version such as `utils:2.0.0`. Commit the Dev Container
+Pin the Feature to a full version such as `utils:2.0.1`. Commit the Dev Container
 lockfile with its resolved OCI digest and use `devcontainer up --workspace-folder . --frozen-lockfile` on rebuilds.
 The major tag `utils:2` tracks future releases. A full Feature version fixes the
 chosen defaults. The lockfile identifies the Feature image by digest.
@@ -52,8 +52,8 @@ chosen defaults. The lockfile identifies the Feature image by digest.
 Version 2 defaults to immutable releases of both tools. Earlier versions remain available through explicit overrides. Each row of
 [the pin list](https://github.com/MiguelRodo/DevContainerFeatures/blob/main/src/utils/pins.txt)
 records the tool, version, Linux architecture, binary SHA-256, source commit
-and download URL. All nine original releases are mutable. The Feature verifies the actual binary before replacing it
-in `/usr/local/bin`. A changed upstream asset fails the build, even if the
+and download URL. All nine original releases are mutable. The Feature verifies the actual binary before storing it
+in `/usr/local/share/mjr-utils`, outside `PATH`. A changed upstream asset fails the build, even if the
 release checksums also change. System packages and GitHub CLI still come from
 the base image's package manager and follow their own update policy.
 
@@ -71,11 +71,23 @@ checksums and review their provenance. Run `bash test/utils/pins.sh --live`
 to verify all download URLs and hashes before merging. A release owner can
 replace mutable assets, so review changes to the trusted digests independently.
 
-Startup only runs the optional clone command. Keep the root-owned binaries
-under `/usr/local/bin` managed by the image build. Rebuilding restores the
-committed pins after any temporary runtime changes. To retain an upgrade,
-review the configuration and lockfile together. To roll back, restore both
-files from the same commit and rebuild.
+## User updates
+
+Version 2.0.1 installs the selected binaries as the remote user in
+`~/.local/bin` during the build. It keeps a verified copy outside `PATH`.
+Creation and startup restore missing files offline before the optional clone.
+Existing files and links are preserved, including updates in a mounted home.
+
+Run `setupmjr self-update` or `repos self-update` as the remote user.
+Fresh homes start from the image pins. To keep a change across clean builds,
+update the version and lockfile together. Avoid installing another copy
+on `PATH` because the updaters reject ambiguous locations.
+
+Login shells and supported interactive Bash and Zsh shells include
+`~/.local/bin`. In scripts that bypass shell startup, use the full path or
+run `export PATH="$HOME/.local/bin:$PATH"`. Image checks that used
+`/usr/local/bin/setupmjr` or `/usr/local/bin/repos` should check the
+user's executable instead.
 
 ## Migration from `repos`
 

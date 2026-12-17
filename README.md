@@ -20,7 +20,7 @@ The catalogue below is generated from `src/<feature>/devcontainer-feature.json`,
 | [`r-packages`](docs/features/r-packages.qmd) | `1.0.1` | Current | Keep ordinary R libraries and isolated renv projects on writable storage. |
 | [`renv-cache`](docs/features/renv-cache.qmd) | `1.19.1` | Current | Configure R with renv cache |
 | [`repos`](docs/features/repos.qmd) | `3.1.0` | Deprecated | (DEPRECATED: Use the 'utils' feature instead) Installs the 'repos' CLI tool to manage multiple Git repositories. Optionally runs 'repos clone' when the container starts to clone repositories defined in repos.list. |
-| [`utils`](docs/features/utils.qmd) | `2.0.0` | Current | Installs Miguel Rodo's utilities like 'repos' and 'setupmjr'. |
+| [`utils`](docs/features/utils.qmd) | `2.0.1` | Current | Installs Miguel Rodo's utilities like 'repos' and 'setupmjr'. |
 <!-- END GENERATED FEATURE CATALOGUE -->
 
 `repos` is retained for backwards compatibility. New configurations should use [`utils`](docs/features/utils.qmd).
@@ -28,14 +28,14 @@ The catalogue below is generated from `src/<feature>/devcontainer-feature.json`,
 ## Usage
 
 The catalogue shows the versions in this checkout. Publication is manual.
-The example uses the [published 2.0.0 release](https://github.com/MiguelRodo/DevContainerFeatures/tree/feature_utils_2.0.0/src/utils)
+The example uses the [published 2.0.1 release](https://github.com/MiguelRodo/DevContainerFeatures/tree/feature_utils_2.0.1/src/utils)
 to install `repos` and `setupmjr` during the image build.
 
 ```json
 {
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
   "features": {
-    "ghcr.io/MiguelRodo/DevContainerFeatures/utils:2.0.0": {}
+    "ghcr.io/MiguelRodo/DevContainerFeatures/utils:2.0.1": {}
   }
 }
 ```

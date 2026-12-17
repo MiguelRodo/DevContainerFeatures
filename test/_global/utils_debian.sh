@@ -74,7 +74,8 @@ test_user_updates() (
         # No backup exists in this fresh home. Exercise the real offline ownership check.
         result=$(PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" "$tool" self-update --rollback 2>&1) && return 1
         [[ $result == *method=standalone* ]] || return 1
-        printf 'user update\n' > "$HOME/.local/bin/$tool"
+        printf "user update\n" > replacement
+        mv replacement "$HOME/.local/bin/$tool" || return 1
     done
     /usr/local/bin/utils-post-start
     for tool in setupmjr repos; do

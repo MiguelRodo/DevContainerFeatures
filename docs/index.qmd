@@ -22,7 +22,7 @@ Each feature can be added to `devcontainer.json` from `ghcr.io/MiguelRodo/DevCon
 | [`r-packages`](features/r-packages.qmd) | `1.0.1` | Current | Keep ordinary R libraries and isolated renv projects on writable storage. |
 | [`renv-cache`](features/renv-cache.qmd) | `1.19.1` | Current | Configure R with renv cache |
 | [`repos`](features/repos.qmd) | `3.1.0` | Deprecated | (DEPRECATED: Use the 'utils' feature instead) Installs the 'repos' CLI tool to manage multiple Git repositories. Optionally runs 'repos clone' when the container starts to clone repositories defined in repos.list. |
-| [`utils`](features/utils.qmd) | `2.0.0` | Current | Installs Miguel Rodo's utilities like 'repos' and 'setupmjr'. |
+| [`utils`](features/utils.qmd) | `2.0.1` | Current | Installs Miguel Rodo's utilities like 'repos' and 'setupmjr'. |
 <!-- END GENERATED FEATURE CATALOGUE -->
 
 The deprecated `repos` feature remains available for existing configurations. Use [`utils`](features/utils.qmd) for new work.
@@ -30,13 +30,13 @@ The deprecated `repos` feature remains available for existing configurations. Us
 ## Quick Start
 
 The catalogue reflects repository metadata. Publication is manual.
-The published `utils:2.0.0` installs `repos` 2.11.0 and `setupmjr` 0.19.0.
+The published `utils:2.0.1` installs `repos` 2.11.0 and `setupmjr` 0.20.1.
 
 ```json
 {
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
   "features": {
-    "ghcr.io/MiguelRodo/DevContainerFeatures/utils:2.0.0": {}
+    "ghcr.io/MiguelRodo/DevContainerFeatures/utils:2.0.1": {}
   }
 }
 ```
@@ -45,7 +45,7 @@ Feature pages document the available options. Their option names and defaults ar
 
 For [reproducible builds](features/utils.qmd#reproducible-builds), pin a full Feature version. Version 2 verifies the `repos` and `setupmjr` binaries against reviewed
 SHA-256 pins for Linux amd64 and arm64. Commit the Dev Container lockfile
-and review version changes in pull requests. Startup leaves the tools alone.
+and review version changes in pull requests. Startup restores missing tools offline and preserves user updates.
 
 ## Source
 
